@@ -1,51 +1,43 @@
 # Business & Finance Club — MH Orbs
 
-A static frontend prototype for a school club's **simulated** virtual economy. It does not process real money or execute real financial trades.
+MH Orbs is a school-club economy prototype. Its currency is **simulated**; it does not process real money or execute real financial trades.
 
-## Backend choice: Firebase
+## Active backend: Supabase
 
-Use **Firebase Authentication + Cloud Firestore + callable Cloud Functions** for the shared, cross-device backend. The existing `index.html` remains the client-side demo for now; it has not been connected to Firebase.
+The project direction is **Supabase**, not Firebase. The first backend increment provides:
 
-The first backend slice is intentionally small:
+- club and member identity records linked to Supabase Auth;
+- wallet, savings, and system-clearing account structure;
+- an append-only double-entry ledger in integer cents, with balances derived from ledger legs;
+- atomic, idempotent `rpc_transfer` and `rpc_move` operations;
+- default-deny row-level security (RLS), owner-scoped reads, and no direct client money writes.
 
-- `rpcTransfer`: authenticated member-to-member wallet transfers within one club.
-- `rpcMove`: authenticated wallet-to-savings and savings-to-wallet moves.
-- All amounts are positive integer cents; no floating-point money values.
-- Each operation appends one balanced, double-entry document. Balances are recalculated from ledger legs and are not stored as authoritative account values.
-- Firestore transaction lock markers serialize concurrent updates to the same accounts. They store only revisions, never balances.
-- Request UUIDs make operations idempotent. Clients cannot directly create, update, or delete ledger entries, member roles, lock markers, or processed-request records.
-- Firebase Auth and Firestore emulators are configured for local testing. No members, clubs, invitations, or student records have been created or seeded.
+Project: `ufmrdfymocbpvqmkhooi` (`https://ufmrdfymocbpvqmkhooi.supabase.co`). The migrations create schema only: **no clubs, members, student records, accounts, invitations, balances, or demo data are seeded**. There is no public enrollment path. Member and account provisioning must be done by a trusted operator until an invite-only onboarding flow is designed and reviewed. Browser code may use only the project URL and a publishable/anon key; a service-role credential must never be added to client code.
 
-The rules currently expect an approved server-provisioned `members/{uid}` document with `clubId`, `status: "active"`, `displayName`, and `role`. Enrollment, invitation-code issuance, initial simulated balances, and the final club-role policy remain deliberately unimplemented until they are agreed. The current demo seed data is not migrated.
+Admin powers, broader enrollment, marketplace/business operations, and other ledger activity are later phases. These RPCs are for the simulated club ledger only, not a complete production financial system.
 
-## Local checks
+## Preview and hosting
 
-From the repository root:
+- Netlify preview: <https://mh-orbs-business-and-finance-club.netlify.app>
+- Hosted under the owner's existing **Free** Netlify team. No payment method was added and no billing was enabled.
+- The first hosted version is the original demo page. Its sample personas/balances are not connected to Supabase and are not real account records.
+
+## Database files and checks
+
+- `supabase/migrations/20261012201000_core_wallet_foundation.sql` — identity, account, ledger, RLS, integrity triggers, and RPCs.
+- `supabase/migrations/20261012201500_explicit_request_deny.sql` — explicit fail-closed policy for internal idempotency markers.
+- `supabase/tests/database/core_wallet.sql` — rollback-only test using synthetic fixtures for transfers, moves, replay/overdraft/self/cross-club rejection, RLS/grants, append-only behavior, and ledger integrity.
+
+Run the SQL test only against a disposable/local Supabase database as a trusted database owner:
 
 ```sh
-cp .firebaserc.example .firebaserc
-cd functions
-npm install
-npm test
-cd ..
-npx firebase-tools emulators:start --only auth,firestore,functions
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/database/core_wallet.sql
 ```
 
-The `demo-mh-orbs-local` project alias is for Emulator Suite use only and cannot be deployed as a real Firebase project. Emulator services use ports 9099 (Auth), 8080 (Firestore), 5001 (Functions), and 4000 (emulator UI). Local tests do not need a Firebase login or real project credentials.
+The test ends with `ROLLBACK`; do not remove that line. The live validation used synthetic data in a transaction and confirmed all application tables were empty afterward.
 
-## Real Firebase project setup
+## Legacy Firebase emulator scaffold
 
-A project still needs to be selected in the owner's Google account before it can be connected to a live environment. Do not commit `.firebaserc`, service-account credentials, or private keys. Firebase web configuration is designed to be public, but the client should only be connected after the rules and Auth settings are deployed and reviewed.
+Firebase Auth/Firestore/Functions files remain on `main` from earlier work, for local emulator reference only. They are **not** the active backend, the client is not connected to them, and their demo fixtures are not being migrated. Emulator-only tests can be run from `functions/` with `npm test`; local emulators can be started with `npx firebase-tools emulators:start --only auth,firestore,functions` after installing Firebase CLI.
 
-**Do not deploy to a real project or enable pay-as-you-go billing yet.** Firebase Cloud Functions deployment requires the Blaze pay-as-you-go plan; the user has not authorized billing. Keep using local emulators until the owner explicitly chooses whether to proceed with billing and provides the Firebase project/account context.
-
-## Backend files
-
-- `firebase.json` — emulator and deployment configuration.
-- `firestore.rules` — default-deny access, member-scoped reads, and no direct client ledger writes.
-- `firestore.indexes.json` — index declarations.
-- `functions/index.js` — callable transfer and move operations.
-- `functions/ledger.js` — pure integer-cent and double-entry logic.
-- `functions/test/ledger.test.js` — unit tests for the core ledger invariants.
-
-Official references: [Firestore Security Rules](https://firebase.google.com/docs/firestore/security/get-started), [Cloud Functions for Firebase](https://firebase.google.com/docs/functions), and [Local Emulator Suite](https://firebase.google.com/docs/emulator-suite).
+Do **not** select a real Firebase project, deploy Firebase Functions, migrate demo/student data, add a card, or enable billing. The Firebase emulator alias is local-only. No service-account credentials or private keys belong in the repository.
