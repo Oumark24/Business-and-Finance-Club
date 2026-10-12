@@ -6,6 +6,34 @@
 
 BEGIN;
 
+-- A pre-existing project event-trigger helper must not be directly callable
+-- through app roles, while its automatic RLS behavior remains intact.
+DO $event_trigger_test$
+DECLARE
+  v_function oid := to_regprocedure('public.rls_auto_enable()')::oid;
+  v_rls_enabled boolean;
+BEGIN
+  IF v_function IS NOT NULL THEN
+    IF has_function_privilege('anon', v_function, 'EXECUTE')
+        OR has_function_privilege('authenticated', v_function, 'EXECUTE')
+        OR has_function_privilege('service_role', v_function, 'EXECUTE') THEN
+      RAISE EXCEPTION 'assertion_failed: app role can directly execute rls_auto_enable';
+    END IF;
+
+    EXECUTE 'CREATE TABLE public.rls_auto_enable_security_test (id integer PRIMARY KEY)';
+    SELECT c.relrowsecurity INTO v_rls_enabled
+    FROM pg_catalog.pg_class AS c
+    JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relname = 'rls_auto_enable_security_test'
+    LIMIT 1;
+    IF NOT COALESCE(v_rls_enabled, false) THEN
+      RAISE EXCEPTION 'assertion_failed: RLS event trigger stopped enabling RLS';
+    END IF;
+    EXECUTE 'DROP TABLE public.rls_auto_enable_security_test';
+  END IF;
+END;
+$event_trigger_test$;
+
 INSERT INTO auth.users (id, aud, role, email, email_confirmed_at, created_at, updated_at)
 VALUES
   ('10000000-0000-4000-8000-000000000001', 'authenticated', 'authenticated', 'wallet-sender-test@example.invalid', now(), now(), now()),

@@ -32,7 +32,8 @@ Before testing password recovery, add `https://mh-orbs-business-and-finance-club
 
 - `supabase/migrations/20261012201000_core_wallet_foundation.sql` — identity, account, ledger, RLS, integrity triggers, and RPCs.
 - `supabase/migrations/20261012201500_explicit_request_deny.sql` — explicit fail-closed policy for internal idempotency markers.
-- `supabase/tests/database/core_wallet.sql` — rollback-only test using synthetic fixtures for transfers, moves, replay/overdraft/self/cross-club rejection, RLS/grants, append-only behavior, and ledger integrity.
+- `supabase/migrations/20261012202500_restrict_rls_event_helper.sql` — revokes app-role API execution from the pre-existing auto-RLS helper while preserving its `ensure_rls` event trigger.
+- `supabase/tests/database/core_wallet.sql` — rollback-only test using synthetic fixtures for the RLS event trigger, transfers, moves, replay/overdraft/self/cross-club rejection, RLS/grants, append-only behavior, and ledger integrity.
 
 Run the SQL test only against a disposable/local Supabase database as a trusted database owner:
 
