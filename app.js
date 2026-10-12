@@ -10,7 +10,8 @@
     const $ = (id) => document.getElementById(id);
     const state = {
       session: null, member: null, accounts: [], balances: new Map(), loadId: 0,
-      marketAssets: [], quoteBySymbol: new Map(), positions: [], recentTrades: [], tradeFeeBps: 50
+      marketAssets: [], quoteBySymbol: new Map(), positions: [], recentTrades: [], tradeFeeBps: 50,
+      proposals: []
     };
     const accountName = { wallet: 'Wallet', savings: 'Savings' };
 
@@ -68,11 +69,17 @@
       if (raw.includes('invalid_symbol') || raw.includes('symbol_not_available')) return 'That fictional classroom asset is not available.';
       if (raw.includes('fee_exceeds_proceeds')) return 'The configured fee is too high for this tiny trade. Choose a larger order or contact a club officer.';
       if (raw.includes('recipient_wallet_not_provisioned')) return 'The recipient does not have a wallet set up yet. Please contact a club officer.';
+      if (raw.includes('invalid_business_name')) return 'Enter a business name between 2 and 80 characters.';
+      if (raw.includes('invalid_proposal_category')) return 'Choose a valid business category.';
+      if (raw.includes('invalid_problem_statement')) return 'Describe the customer need in 20 to 1,000 characters.';
+      if (raw.includes('invalid_proposal_offering')) return 'Describe the product or service in 20 to 1,200 characters.';
+      if (raw.includes('invalid_operating_plan')) return 'Describe the first steps in 20 to 1,500 characters.';
       return 'That action could not be completed. Please refresh and try again, or contact a club officer.';
     }
     function showSignedOut() {
       state.session = null; state.member = null; state.accounts = []; state.balances.clear(); state.loadId++;
       state.marketAssets = []; state.quoteBySymbol.clear(); state.positions = []; state.recentTrades = [];
+      state.proposals = [];
       setViews(false);
       $('user-email').textContent = '';
       $('user-avatar').textContent = 'M';
@@ -83,6 +90,9 @@
     async function loadPortal(session) {
       const thisLoad = ++state.loadId;
       state.session = session;
+      state.proposals = [];
+      $('proposals-view').hidden = true;
+      $('proposal-list').replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Loading your proposals…' }));
       setViews(true);
       $('user-email').textContent = session.user.email || '';
       $('user-avatar').textContent = initials(session.user.email || 'Member');
@@ -97,6 +107,7 @@
       if (memberError) throw memberError;
       if (!member) {
         state.member = null; state.accounts = [];
+        $('proposals-view').hidden = true;
         $('member-name').textContent = 'member';
         $('activity-list').replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No activity is available until your membership is activated.' }));
         $('wallet-balance').textContent = '—'; $('savings-balance').textContent = '—';
@@ -110,6 +121,7 @@
 
       state.member = member;
       $('investing-view').hidden = false;
+      $('proposals-view').hidden = false;
       $('member-name').textContent = member.display_name;
       $('profile-name').textContent = member.display_name;
       $('profile-role').textContent = member.role;
@@ -146,6 +158,7 @@
         : 'Your profile is active, but a wallet and savings account still need to be provisioned by a club officer.';
       await loadMarket(thisLoad);
       await loadActivity(accountIds, thisLoad);
+      await loadProposals(thisLoad);
     }
 
     async function loadActivity(accountIds, loadId = state.loadId) {
@@ -213,6 +226,53 @@
       renderTrades();
       updateTradeEstimate();
       $('trade-button').disabled = !state.accounts.some((account) => account.kind === 'wallet') || !state.marketAssets.some((asset) => state.quoteBySymbol.has(asset.symbol));
+    }
+
+    async function loadProposals(loadId = state.loadId) {
+      if (!state.member) return;
+      const { data, error } = await supabase.from('business_proposals')
+        .select('id,business_name,category,problem_statement,offering,operating_plan,status,created_at')
+        .order('created_at', { ascending: false }).limit(20);
+      if (loadId !== state.loadId) return;
+      if (error) throw error;
+      state.proposals = data || [];
+      renderProposals();
+    }
+
+    function renderProposals() {
+      const list = $('proposal-list');
+      if (!state.proposals.length) {
+        list.replaceChildren(Object.assign(document.createElement('div'), {
+          className: 'empty', textContent: 'No proposals yet. Submit a non-financial idea for club-leader review.'
+        }));
+        return;
+      }
+      const labels = {
+        submitted: 'Submitted', under_review: 'Under review', approved: 'Approved',
+        changes_requested: 'Changes requested', declined: 'Not approved'
+      };
+      const fragment = document.createDocumentFragment();
+      for (const proposal of state.proposals) {
+        const row = document.createElement('article'); row.className = 'proposal-row';
+        const head = document.createElement('div'); head.className = 'proposal-head';
+        const title = document.createElement('strong'); title.className = 'proposal-name'; title.textContent = proposal.business_name;
+        const status = document.createElement('span'); status.className = `proposal-status ${proposal.status}`;
+        status.textContent = labels[proposal.status] || 'Status pending';
+        head.append(title, status);
+        const meta = document.createElement('div'); meta.className = 'proposal-meta';
+        const date = new Date(proposal.created_at);
+        const category = String(proposal.category || 'other').replaceAll('_', ' ');
+        meta.textContent = `${category.charAt(0).toUpperCase()}${category.slice(1)} · ${Number.isNaN(date.getTime()) ? '' : date.toLocaleString()}`;
+        const problem = document.createElement('p'); problem.className = 'proposal-copy'; problem.textContent = proposal.problem_statement;
+        const details = document.createElement('details'); details.className = 'proposal-details';
+        const summary = document.createElement('summary'); summary.textContent = 'View offering and first steps';
+        const offering = document.createElement('p'); offering.textContent = `Offering: ${proposal.offering}`;
+        const plan = document.createElement('p'); plan.textContent = `First steps: ${proposal.operating_plan}`;
+        details.append(summary, offering, plan);
+        row.append(head, meta, problem, details);
+        fragment.append(row);
+      }
+      list.replaceChildren(fragment);
     }
 
     function renderMarket() {
@@ -410,6 +470,52 @@
       $('trade-shares').value = '1';
       setMessage('trade-message', 'Simulated trade recorded. Your wallet, position, and ledger have been refreshed.', 'success');
       await refreshPortal();
+    });
+
+    $('proposal-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const button = $('proposal-button');
+      const fields = {
+        businessName: $('proposal-business-name').value.trim(),
+        category: $('proposal-category').value,
+        problemStatement: $('proposal-problem').value.trim(),
+        offering: $('proposal-offering').value.trim(),
+        operatingPlan: $('proposal-plan').value.trim()
+      };
+      if (fields.businessName.length < 2 || fields.businessName.length > 80) {
+        setMessage('proposal-message', 'Enter a business name between 2 and 80 characters.', 'error'); return;
+      }
+      if (fields.problemStatement.length < 20 || fields.problemStatement.length > 1000) {
+        setMessage('proposal-message', 'Describe the customer need in 20 to 1,000 characters.', 'error'); return;
+      }
+      if (fields.offering.length < 20 || fields.offering.length > 1200) {
+        setMessage('proposal-message', 'Describe the product or service in 20 to 1,200 characters.', 'error'); return;
+      }
+      if (fields.operatingPlan.length < 20 || fields.operatingPlan.length > 1500) {
+        setMessage('proposal-message', 'Describe the first steps in 20 to 1,500 characters.', 'error'); return;
+      }
+      setMessage('proposal-message', ''); setBusy(button, true, 'Submitting…');
+      let error;
+      try {
+        const result = await supabase.rpc('rpc_submit_business_proposal', {
+          p_business_name: fields.businessName,
+          p_category: fields.category,
+          p_problem_statement: fields.problemStatement,
+          p_offering: fields.offering,
+          p_operating_plan: fields.operatingPlan
+        });
+        error = result.error;
+      } catch {
+        setBusy(button, false, 'Submit for review');
+        setMessage('proposal-message', 'Submission could not reach the server. Please try again.', 'error');
+        return;
+      }
+      setBusy(button, false, 'Submit for review');
+      if (error) { setMessage('proposal-message', friendlyError(error), 'error'); return; }
+      $('proposal-form').reset();
+      setMessage('proposal-message', 'Proposal submitted. It is non-financial and is not an approval or business launch.', 'success');
+      try { await loadProposals(); }
+      catch { setMessage('proposal-message', 'Proposal submitted, but your list could not refresh. Use Refresh to check its status.', 'success'); }
     });
 
     $('trade-symbol').addEventListener('change', updateTradeEstimate);

@@ -11,11 +11,12 @@ The project direction is **Supabase**, not Firebase. The first backend increment
 - an append-only double-entry ledger in integer cents, with balances derived from ledger legs;
 - atomic, idempotent `rpc_transfer` and `rpc_move` operations;
 - a classroom-only fictional market with fixed synthetic quote fixtures, member-owned positions, and atomic, idempotent `rpc_trade` buys/sells using the club's configured basis-point fee;
+- member-owned, non-financial business proposals submitted through a validated RPC, with owner-only status reads and no student approval or status-edit path;
 - default-deny row-level security (RLS), owner-scoped reads, and no direct client money writes.
 
 Project: `ufmrdfymocbpvqmkhooi` (`https://ufmrdfymocbpvqmkhooi.supabase.co`). The migrations create schema only: **no clubs, members, student records, accounts, invitations, balances, or demo data are seeded**. There is no public enrollment path. Member and account provisioning must be done by a trusted operator until an invite-only onboarding flow is designed and reviewed. Browser code may use only the project URL and a publishable/anon key; a service-role credential must never be added to client code.
 
-Admin powers, broader enrollment, marketplace/business operations, and other ledger activity are later phases. The classroom investing feature uses only made-up company names and fixed synthetic quote fixtures; it does not contact price APIs, connect to a brokerage, or handle real money. These RPCs are for the simulated club ledger only, not a complete production financial system.
+Admin powers, broader enrollment, business operations, student-to-student marketplace listings, jobs, missions, and other ledger activity are later phases. The proposal intake stores only a proposed name, category, customer need, offering, and first-step plan; it does not create an approved business, product, inventory, order, budget, or financial record. Club-leader review and status changes are not implemented. The classroom investing feature uses only made-up company names and fixed synthetic quote fixtures; it does not contact price APIs, connect to a brokerage, or handle real money. These RPCs are for the simulated club ledger only, not a complete production financial system.
 
 ## Preview and hosting
 
@@ -25,7 +26,7 @@ Admin powers, broader enrollment, marketplace/business operations, and other led
 
 ## Student client
 
-`index.html` uses Supabase Auth password sign-in, reads the signed-in member's accounts/balances/recent ledger activity, and calls only `rpc_transfer`, `rpc_move`, and `rpc_trade` for money-changing actions. The investing view shows five fictional classroom assets, static synthetic quote fixtures, the configured trade fee, the caller's own holdings, and recent simulated trades. Quote selection, whole-share quantity, wallet funds, share ownership, fee, idempotency, and balanced ledger legs are checked in the transaction by `rpc_trade`; the client preview is not authoritative. It contains no public sign-up form, admin interface, direct ledger/account/position/order/quote writes, live price feed, real-money flow, or service-role credential. Auth users, membership rows, wallets, and savings accounts must be provisioned by a trusted operator; no test or student account is seeded. A transfer uses the recipient's member UUID, visible in their profile.
+`index.html` uses Supabase Auth password sign-in, reads the signed-in member's accounts/balances/recent ledger activity, and calls `rpc_transfer`, `rpc_move`, and `rpc_trade` for money-changing actions. Student business proposals are submitted only through `rpc_submit_business_proposal`; the server derives the member and club, validates the text, and assigns the initial `submitted` status. Students can read only their own proposal rows; they cannot directly insert, update, approve, decline, or delete proposals. The investing view shows five fictional classroom assets, static synthetic quote fixtures, the configured trade fee, the caller's own holdings, and recent simulated trades. Quote selection, whole-share quantity, wallet funds, share ownership, fee, idempotency, and balanced ledger legs are checked in the transaction by `rpc_trade`; the client preview is not authoritative. The portal contains no public sign-up form, admin interface, direct ledger/account/position/order/quote writes, live price feed, real-money flow, or service-role credential. Auth users, membership rows, wallets, and savings accounts must be provisioned by a trusted operator; no test or student account is seeded. A transfer uses the recipient's member UUID, visible in their profile.
 
 Before testing password recovery, add `https://mh-orbs-business-and-finance-club.netlify.app/**` to Supabase Auth's redirect allow-list and set the Site URL to the Netlify origin. The portal itself does not expose public enrollment; confirm Auth signup policy in the dashboard before inviting members.
 
@@ -35,7 +36,9 @@ Before testing password recovery, add `https://mh-orbs-business-and-finance-club
 - `supabase/migrations/20261012201500_explicit_request_deny.sql` — explicit fail-closed policy for internal idempotency markers.
 - `supabase/migrations/20261012202500_restrict_rls_event_helper.sql` — revokes app-role API execution from the pre-existing auto-RLS helper while preserving its `ensure_rls` event trigger.
 - `supabase/migrations/20261012203602_simulated_investing_market.sql` — fictional market catalog and synthetic fixtures, configurable club trade fee, private position/order tables, strict read/write grants, and `rpc_trade`.
-- `supabase/tests/database/core_wallet.sql` — rollback-only test using synthetic fixtures for the RLS event trigger, transfers, moves, buy/sell, insufficient funds/shares, invalid/fractional quantities, duplicate requests, direct-write denial, append-only behavior, RLS, and balanced ledger integrity.
+- `supabase/migrations/20261012204457_business_proposal_submissions.sql` — member-scoped non-financial proposals, RLS, and submission-only RPC; no review/admin workflow or seeded proposals.
+- `supabase/migrations/20261012204608_business_proposals_member_club_index.sql` — covering index for the proposal owner/club foreign key.
+- `supabase/tests/database/core_wallet.sql` — rollback-only test using synthetic fixtures for the RLS event trigger, transfers, moves, buy/sell, proposal ownership/submission, insufficient funds/shares, invalid input, duplicate requests, direct-write denial, append-only behavior, RLS, and balanced ledger integrity.
 
 Run the SQL test only against a disposable/local Supabase database as a trusted database owner:
 

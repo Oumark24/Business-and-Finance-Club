@@ -84,8 +84,56 @@ DECLARE
   v_trade_entry_id uuid;
   v_trade_shares bigint;
   v_trade_count bigint;
+  v_proposal_id uuid;
+  v_other_proposal_id uuid;
+  v_proposal_status text;
+  v_submitted_at timestamptz;
+  v_proposal_count bigint;
 BEGIN
   PERFORM set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', true);
+
+  SELECT result.proposal_id, result.proposal_status, result.submitted_at
+    INTO v_proposal_id, v_proposal_status, v_submitted_at
+  FROM public.rpc_submit_business_proposal(
+    'Student Supply Studio', 'product',
+    'Students need an easier way to find reusable school supplies.',
+    'A student-run service would organize and share reusable supplies.',
+    'Start by asking classmates what supplies they reuse and need.'
+  ) AS result
+  LIMIT 1;
+  IF v_proposal_id IS NULL OR v_proposal_status <> 'submitted' OR v_submitted_at IS NULL THEN
+    RAISE EXCEPTION 'assertion_failed: proposal submission did not start in submitted status';
+  END IF;
+
+  PERFORM set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', true);
+  SELECT result.proposal_id INTO v_other_proposal_id
+  FROM public.rpc_submit_business_proposal(
+    'Campus Repair Desk', 'service',
+    'Students need help with simple school-item repairs.',
+    'A peer service would share repair guidance for common items.',
+    'First, list safe repairs students can explain to one another.'
+  ) AS result
+  LIMIT 1;
+  IF v_other_proposal_id IS NULL OR v_other_proposal_id = v_proposal_id THEN
+    RAISE EXCEPTION 'assertion_failed: second member proposal was not distinct';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', true);
+
+  BEGIN
+    PERFORM public.rpc_submit_business_proposal(
+      'Invalid Proposal', 'finance',
+      'Students need a better way to organize shared school supplies.',
+      'A simple student-created organizer for reusable supplies.',
+      'Ask classmates what they need and sketch a first version.'
+    );
+    RAISE EXCEPTION 'assertion_failed: invalid proposal category accepted';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'invalid_proposal_category' THEN RAISE; END IF;
+  END;
+
+  SELECT count(*) INTO v_proposal_count FROM public.business_proposals
+  WHERE member_id = '10000000-0000-4000-8000-000000000001' LIMIT 1;
+  IF v_proposal_count <> 1 THEN RAISE EXCEPTION 'assertion_failed: proposal rows are not scoped by member'; END IF;
 
   SELECT result.entry_id, result.sender_balance_cents
     INTO v_entry_id, v_sender_balance
@@ -262,6 +310,15 @@ BEGIN
       OR has_table_privilege('authenticated', 'public.simulated_market_quotes', 'UPDATE') THEN
     RAISE EXCEPTION 'assertion_failed: authenticated can directly write trade or quote data';
   END IF;
+  IF has_table_privilege('authenticated', 'public.business_proposals', 'INSERT')
+      OR has_table_privilege('authenticated', 'public.business_proposals', 'UPDATE')
+      OR has_table_privilege('authenticated', 'public.business_proposals', 'DELETE') THEN
+    RAISE EXCEPTION 'assertion_failed: authenticated can directly change business proposals';
+  END IF;
+  IF has_function_privilege('anon', 'public.rpc_submit_business_proposal(text,text,text,text,text)', 'EXECUTE')
+      OR NOT has_function_privilege('authenticated', 'public.rpc_submit_business_proposal(text,text,text,text,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'assertion_failed: proposal submission RPC grants are incorrect';
+  END IF;
   IF NOT (
     SELECT c.relrowsecurity
     FROM pg_catalog.pg_class AS c
@@ -318,6 +375,9 @@ BEGIN
   IF (SELECT count(*) FROM public.simulated_trade_orders LIMIT 1) <> 2 THEN
     RAISE EXCEPTION 'assertion_failed: caller cannot read own trade history';
   END IF;
+  IF (SELECT count(*) FROM public.business_proposals LIMIT 1) <> 1 THEN
+    RAISE EXCEPTION 'assertion_failed: proposal RLS exposed another member or hid the caller';
+  END IF;
   IF (SELECT count(*) FROM public.ledger_legs LIMIT 1) <> 7 THEN
     RAISE EXCEPTION 'assertion_failed: ledger leg RLS did not restrict rows to the caller';
   END IF;
@@ -329,6 +389,15 @@ BEGIN
       'wallet_to_savings', 50, '50000000-0000-4000-8000-000000000007'
     ) LIMIT 1
   ) THEN RAISE EXCEPTION 'assertion_failed: authenticated RPC invocation failed'; END IF;
+  PERFORM set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', true);
+  IF (SELECT count(*) FROM public.business_proposals LIMIT 1) <> 1 THEN
+    RAISE EXCEPTION 'assertion_failed: second member cannot read their own proposal';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000003', true);
+  IF (SELECT count(*) FROM public.business_proposals LIMIT 1) <> 0 THEN
+    RAISE EXCEPTION 'assertion_failed: outsider can read another member proposal';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', true);
   SET CONSTRAINTS ALL IMMEDIATE;
   SET CONSTRAINTS ALL DEFERRED;
 END;

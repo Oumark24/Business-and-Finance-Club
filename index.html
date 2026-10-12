@@ -129,6 +129,18 @@
     .position-row > strong { white-space: nowrap; font-size: 12px; font-variant-numeric: tabular-nums; }
     .trade-estimate { min-height: 38px; margin-top: 12px; color: var(--gold-bright); font-size: 11px; }
     .market-disclaimer { margin-top: 16px; }
+    textarea.control { min-height: 106px; resize: vertical; }
+    .proposal-row { border-top: 1px solid var(--line); padding: 13px 1px; }
+    .proposal-head { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+    .proposal-name { font-size: 12.5px; overflow-wrap: anywhere; }
+    .proposal-status { flex: 0 0 auto; border: 1px solid var(--line-strong); border-radius: 99px; padding: 3px 8px; color: var(--gold-bright); background: rgba(223,189,118,.09); font-size: 10px; font-weight: 700; }
+    .proposal-status.approved { color: var(--green); border-color: rgba(84,214,160,.28); background: rgba(84,214,160,.08); }
+    .proposal-status.declined, .proposal-status.changes_requested { color: #ffc1c1; border-color: rgba(255,133,133,.28); background: rgba(255,133,133,.08); }
+    .proposal-meta { margin-top: 3px; color: var(--muted); font-size: 10.5px; text-transform: capitalize; }
+    .proposal-copy, .proposal-details { color: #c6d2e8; font-size: 11.5px; }
+    .proposal-copy { margin: 9px 0; }
+    .proposal-details summary { color: var(--gold-bright); cursor: pointer; font-size: 11px; }
+    .proposal-details p { margin: 8px 0 0; overflow-wrap: anywhere; }
     .empty { padding: 18px 8px; text-align: center; color: var(--muted); font-size: 12px; }
     .member-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
     .member-fact { min-width: 0; }
@@ -331,6 +343,50 @@
           </section>
         </div>
         <div class="status-box market-disclaimer">Classroom simulation only: no real companies, live market data, brokerage, bank connection, cash, or real-money trade is involved. Quotes are fixed synthetic fixtures until changed by a trusted database operator.</div>
+      </section>
+
+      <section id="proposals-view" hidden aria-labelledby="proposals-title">
+        <div class="section-title"><h2 id="proposals-title">Business proposals</h2><span class="muted small">Non-financial · Status visible to you</span></div>
+        <div class="grid cards-two">
+          <form class="panel form-card" id="proposal-form">
+            <h3>Propose a student-run business</h3>
+            <div class="card-intro">Share the customer need, your offering, and first steps. A submission asks for later club-leader review; it does not create a business or spend or move orbs.</div>
+            <div class="field">
+              <label for="proposal-business-name">Proposed business name</label>
+              <input class="control" id="proposal-business-name" name="businessName" minlength="2" maxlength="80" autocomplete="off" required>
+            </div>
+            <div class="field">
+              <label for="proposal-category">Business type</label>
+              <select class="control" id="proposal-category" name="category" required>
+                <option value="product">Product</option>
+                <option value="service">Service</option>
+                <option value="digital">Digital</option>
+                <option value="community">Community</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="proposal-problem">Who would it help, and what need would it address?</label>
+              <textarea class="control" id="proposal-problem" name="problemStatement" minlength="20" maxlength="1000" required></textarea>
+            </div>
+            <div class="field">
+              <label for="proposal-offering">What product or service would you offer?</label>
+              <textarea class="control" id="proposal-offering" name="offering" minlength="20" maxlength="1200" required></textarea>
+            </div>
+            <div class="field">
+              <label for="proposal-plan">What would your first steps be?</label>
+              <textarea class="control" id="proposal-plan" name="operatingPlan" minlength="20" maxlength="1500" required></textarea>
+            </div>
+            <button class="btn btn-primary full" type="submit" id="proposal-button">Submit for review</button>
+            <div class="form-message" id="proposal-message" role="status" aria-live="polite"></div>
+          </form>
+          <section class="panel portfolio-card" aria-labelledby="proposal-list-title">
+            <h3 id="proposal-list-title">Your submissions</h3>
+            <div class="card-intro">Only your own proposals are shown. Status starts at “Submitted”; review and status changes are not available in this student portal yet.</div>
+            <div id="proposal-list" class="activity-list"><div class="empty">Loading your proposals…</div></div>
+          </section>
+        </div>
+        <div class="status-box market-disclaimer">Proposal intake only: no budgets, payments, inventory, marketplace listings, or business launch are part of this step. A club leader must review proposals separately.</div>
       </section>
 
       <div class="section-title"><h2>Recent activity</h2><button class="btn btn-secondary" type="button" id="refresh-button">Refresh</button></div>
