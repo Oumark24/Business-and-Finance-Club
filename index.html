@@ -155,6 +155,14 @@
     .member-fact { min-width: 0; }
     .member-fact span { display: block; color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: .07em; }
     .member-fact strong { display: block; margin-top: 3px; overflow-wrap: anywhere; font-size: 12px; }
+    .admin-member-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-top: 1px solid var(--line); padding: 12px 1px; }
+    .admin-member-info { min-width: 0; flex: 1; }
+    .admin-member-info strong, .admin-member-info span { display: block; overflow-wrap: anywhere; }
+    .admin-member-info strong { font-size: 12px; }
+    .admin-member-info span { color: var(--muted); font-size: 10.5px; }
+    .admin-member-controls { display: flex; align-items: center; gap: 8px; }
+    .admin-member-controls .control { min-width: 142px; min-height: 39px; padding: 7px 9px; font-size: 11px; }
+    .admin-member-controls .btn { min-height: 39px; padding: 7px 10px; font-size: 11px; }
     .id-row { display: flex; align-items: center; gap: 8px; }
     .id-row strong { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; }
     .copy-btn { flex: 0 0 auto; border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--gold-bright); border-radius: 7px; padding: 3px 7px; font-size: 10px; }
@@ -176,6 +184,8 @@
       .balance-card { min-height: 136px; }
       .dashboard-head { align-items: start; }
       .member-grid { grid-template-columns: 1fr; }
+      .admin-member-row { align-items: stretch; flex-direction: column; gap: 8px; }
+      .admin-member-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
       .user-email { display: none; }
     }
     @media (prefers-reduced-motion: reduce) {
@@ -442,6 +452,18 @@
           <div class="member-fact"><span>Member ID</span><div class="id-row"><strong id="profile-id">—</strong><button class="copy-btn" id="copy-id" type="button">Copy</button></div></div>
           <div class="member-fact"><span>Account access</span><strong>Verified member</strong></div>
         </div>
+      </section>
+      <section id="admin-tools-view" hidden aria-labelledby="admin-tools-title">
+        <div class="section-title">
+          <h2 id="admin-tools-title">Admin tools</h2>
+          <button class="btn btn-secondary" id="admin-refresh-button" type="button">Refresh members</button>
+        </div>
+        <section class="panel member-card" aria-labelledby="admin-members-title">
+          <h3 id="admin-members-title">Club member roles</h3>
+          <div class="card-intro">Manage roles for other club members. Role changes are recorded; you cannot change your own role or remove the club’s last admin.</div>
+          <div class="activity-list" id="admin-member-list" aria-live="polite"><div class="empty">Loading club members…</div></div>
+          <div class="form-message" id="admin-role-message" role="status" aria-live="polite"></div>
+        </section>
       </section>
       <div class="status-box" id="portal-status" role="status" aria-live="polite">Balances are simulated club units, not real money.</div>
     </section>

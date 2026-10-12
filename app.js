@@ -14,6 +14,13 @@
       proposals: [], savingsGoals: [], editingGoalId: null
     };
     const accountName = { wallet: 'Wallet', savings: 'Savings' };
+    const memberRoles = [
+      { value: 'member', label: 'Member' },
+      { value: 'officer', label: 'Officer' },
+      { value: 'treasurer', label: 'Treasurer' },
+      { value: 'admin', label: 'Admin' }
+    ];
+    const roleLabel = Object.fromEntries(memberRoles.map((role) => [role.value, role.label]));
 
     function setMessage(id, message, kind = '') {
       const node = $(id);
@@ -74,6 +81,11 @@
       if (raw.includes('invalid_problem_statement')) return 'Describe the customer need in 20 to 1,000 characters.';
       if (raw.includes('invalid_proposal_offering')) return 'Describe the product or service in 20 to 1,200 characters.';
       if (raw.includes('invalid_operating_plan')) return 'Describe the first steps in 20 to 1,500 characters.';
+      if (raw.includes('admin_required')) return 'Only a current club admin can manage member roles.';
+      if (raw.includes('self_role_change')) return 'You cannot change your own role.';
+      if (raw.includes('last_admin')) return 'The club must keep at least one admin.';
+      if (raw.includes('member_not_in_club')) return 'That member is not in your club.';
+      if (raw.includes('invalid_member_role')) return 'Choose a valid club role and try again.';
       return 'That action could not be completed. Please refresh and try again, or contact a club officer.';
     }
     function showSignedOut() {
@@ -82,6 +94,8 @@
       state.proposals = [];
       state.savingsGoals = []; state.editingGoalId = null;
       $('savings-goals-view').hidden = true;
+      $('admin-tools-view').hidden = true;
+      $('admin-member-list').replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Sign in to view club members.' }));
       $('savings-goal-list').replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Sign in to manage your goals.' }));
       resetSavingsGoalForm();
       setViews(false);
@@ -99,6 +113,8 @@
       resetSavingsGoalForm();
       $('savings-goal-list').replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Loading your savings goals…' }));
       $('savings-goals-view').hidden = true;
+      $('admin-tools-view').hidden = true;
+      $('admin-member-list').replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Loading club members…' }));
       $('proposals-view').hidden = true;
       $('proposal-list').replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Loading your proposals…' }));
       setViews(true);
@@ -122,6 +138,7 @@
         $('transfer-button').disabled = true; $('move-button').disabled = true; $('trade-button').disabled = true;
         $('investing-view').hidden = true;
         $('savings-goals-view').hidden = true;
+        $('admin-tools-view').hidden = true;
         $('portal-status').className = 'status-box error';
         $('portal-status').textContent = 'Your sign-in works, but no club membership is linked to this account yet. Please contact a club officer; public enrollment is closed.';
         $('profile-name').textContent = 'Not provisioned'; $('profile-role').textContent = '—'; $('profile-id').textContent = '—';
@@ -170,6 +187,65 @@
       await loadActivity(accountIds, thisLoad);
       await loadProposals(thisLoad);
       await loadSavingsGoals(thisLoad);
+      if (member.role === 'admin') {
+        $('admin-tools-view').hidden = false;
+        try { await loadAdminMembers(thisLoad); }
+        catch (error) { setMessage('admin-role-message', friendlyError(error), 'error'); }
+      } else {
+        $('admin-tools-view').hidden = true;
+      }
+    }
+
+    async function loadAdminMembers(loadId = state.loadId) {
+      if (!state.member || state.member.role !== 'admin') return;
+      const list = $('admin-member-list');
+      list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Loading club members…' }));
+      setMessage('admin-role-message', '');
+      const { data, error } = await supabase.rpc('rpc_admin_list_members');
+      if (loadId !== state.loadId) return;
+      if (error) throw error;
+      if (!data?.length) {
+        list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No club members were returned.' }));
+        return;
+      }
+
+      const fragment = document.createDocumentFragment();
+      for (const member of data) {
+        const row = document.createElement('div');
+        row.className = 'admin-member-row';
+        const info = document.createElement('div');
+        info.className = 'admin-member-info';
+        const name = document.createElement('strong');
+        name.textContent = `${member.display_name || 'Member'}${member.member_id === state.member.id ? ' (you)' : ''}`;
+        const detail = document.createElement('span');
+        detail.textContent = `Member ID: ${member.member_id} · Current role: ${roleLabel[member.member_role] || member.member_role}`;
+        info.append(name, detail);
+
+        const controls = document.createElement('div');
+        controls.className = 'admin-member-controls';
+        const select = document.createElement('select');
+        select.className = 'control';
+        select.setAttribute('aria-label', `Role for ${member.display_name || 'member'}`);
+        for (const role of memberRoles) {
+          const option = document.createElement('option');
+          option.value = role.value;
+          option.textContent = role.label;
+          select.append(option);
+        }
+        select.value = member.member_role;
+        const save = document.createElement('button');
+        save.className = 'btn btn-secondary';
+        save.type = 'button';
+        save.textContent = member.member_id === state.member.id ? 'Your role' : 'Save role';
+        save.dataset.memberId = member.member_id;
+        const isSelf = member.member_id === state.member.id;
+        select.disabled = isSelf;
+        save.disabled = isSelf;
+        controls.append(select, save);
+        row.append(info, controls);
+        fragment.append(row);
+      }
+      list.replaceChildren(fragment);
     }
 
     async function loadActivity(accountIds, loadId = state.loadId) {
@@ -673,6 +749,48 @@
     $('trade-symbol').addEventListener('change', updateTradeEstimate);
     $('trade-side').addEventListener('change', updateTradeEstimate);
     $('trade-shares').addEventListener('input', updateTradeEstimate);
+
+    $('admin-refresh-button').addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      setBusy(button, true, 'Refreshing…');
+      try {
+        await loadAdminMembers();
+      } catch (error) {
+        setMessage('admin-role-message', friendlyError(error), 'error');
+      } finally {
+        setBusy(button, false, 'Refresh members');
+      }
+    });
+    $('admin-member-list').addEventListener('click', async (event) => {
+      const button = event.target.closest('button[data-member-id]');
+      if (!button || !state.member || state.member.role !== 'admin') return;
+      const row = button.closest('.admin-member-row');
+      const select = row?.querySelector('select');
+      if (!select) return;
+      const memberName = row.querySelector('.admin-member-info strong')?.textContent || 'member';
+      const newRole = select.value;
+      setBusy(button, true, 'Saving…');
+      try {
+        const { error } = await supabase.rpc('rpc_admin_change_member_role', {
+          p_member_id: button.dataset.memberId,
+          p_new_role: newRole
+        });
+        setBusy(button, false, 'Save role');
+        if (error) {
+          setMessage('admin-role-message', friendlyError(error), 'error');
+          return;
+        }
+        setMessage('admin-role-message', `Updated ${memberName} to ${roleLabel[newRole]}. The change was recorded.`, 'success');
+        try {
+          await loadAdminMembers();
+        } catch (refreshError) {
+          setMessage('admin-role-message', `Role saved, but the member list could not refresh: ${friendlyError(refreshError)}`, 'success');
+        }
+      } catch {
+        setBusy(button, false, 'Save role');
+        setMessage('admin-role-message', 'The role change could not reach the server. Please refresh and try again.', 'error');
+      }
+    });
 
     $('signout-button').addEventListener('click', async () => {
       const { error } = await supabase.auth.signOut();
