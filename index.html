@@ -83,6 +83,8 @@
     .form-message.success { color: var(--green); }
     .divider { height: 1px; background: var(--line); margin: 22px 0 16px; }
     .invite-note { padding: 12px 13px; border-radius: 11px; background: rgba(136,174,249,.08); border: 1px solid rgba(136,174,249,.18); color: #bfcee8; font-size: 11.5px; }
+    .demo-banner { margin: 0 0 20px; padding: 15px 18px; border: 1px solid rgba(242,221,169,.5); border-radius: 14px; background: linear-gradient(110deg, rgba(223,189,118,.16), rgba(136,174,249,.08)); color: #f5e8c7; font-size: 12px; }
+    .demo-banner strong { display: block; margin-bottom: 3px; letter-spacing: .05em; text-transform: uppercase; }
     .dashboard-head { display: flex; align-items: end; justify-content: space-between; gap: 18px; margin-bottom: 24px; }
     .dashboard-head h1 { font-size: clamp(28px, 4vw, 40px); margin: 5px 0 6px; }
     .dashboard-head p { margin: 0; color: var(--muted); }
@@ -201,7 +203,7 @@
         <span><span class="brand-title">MH ORBS</span><span class="brand-sub">Business &amp; Finance Club</span></span>
       </a>
       <div class="top-right">
-        <span class="pill"><span class="pill-dot"></span>Simulated economy</span>
+        <span class="pill"><span class="pill-dot"></span><span id="economy-label">Simulated economy</span></span>
         <div class="user-area" id="user-area" hidden>
           <span class="avatar" id="user-avatar">M</span>
           <span class="user-email" id="user-email"></span>
@@ -214,15 +216,15 @@
   <main class="wrap">
     <section class="auth-layout" id="auth-view">
       <div class="hero-copy">
-        <div class="eyebrow">Member portal · Invitation only</div>
+        <div class="eyebrow">Member portal · Public demo available</div>
         <h1>Your club.<br>One shared ledger.</h1>
-        <p>Check your simulated wallet and savings, move orbs between your accounts, and send them to another verified club member.</p>
+        <p>Explore the student portal with fictional sample data, or sign in to an existing member account.</p>
         <div class="hero-note"><strong>Simulated orbs are not cash.</strong> The member portal does not connect to banks, payments, or real securities.</div>
       </div>
       <section class="panel login-card" aria-labelledby="login-title">
         <div class="eyebrow">Secure member access</div>
         <h2 id="login-title">Sign in to MH Orbs</h2>
-        <p class="muted small">Use the email and password provided by your club officer.</p>
+        <p class="muted small">Use your existing member email and password.</p>
         <form id="login-form" novalidate>
           <div class="field">
             <label for="login-email">Email address</label>
@@ -235,45 +237,50 @@
           <div class="login-actions">
             <button class="btn btn-primary full" id="login-button" type="submit">Sign in</button>
             <button class="btn btn-link" id="reset-button" type="button">Forgot your password?</button>
+            <button class="btn btn-secondary full" id="demo-button" type="button">Explore public demo</button>
           </div>
           <div class="form-message" id="login-message" role="status" aria-live="polite"></div>
         </form>
         <div class="divider"></div>
-        <div class="invite-note">Membership is invitation-only. There is no public sign-up. If you have not received an account, contact a club officer.</div>
+        <div class="invite-note">The demo is open to everyone and uses fictional, temporary sample data. Account creation and club join codes are not part of this preview.</div>
       </section>
     </section>
 
     <section id="portal-view" hidden>
+      <div class="demo-banner" id="demo-banner" hidden role="status" aria-live="polite">
+        <strong>Public guest demo · fictional sample data</strong>
+        <span>Not a real member account or live balance. Demo changes stay in this browser session only and reset when you reload.</span>
+      </div>
       <div class="dashboard-head">
         <div>
           <div class="eyebrow" id="club-label">Business &amp; Finance Club</div>
           <h1>Welcome, <span id="member-name">member</span></h1>
-          <p>Your balances and activity come from the club ledger.</p>
+          <p id="portal-summary">Your balances and activity come from the club ledger.</p>
         </div>
         <span class="pill" id="role-pill">Member</span>
       </div>
       <div class="grid balance-grid" aria-label="Account balances">
         <article class="panel balance-card">
-          <div class="balance-label">Wallet · Available</div>
+          <div class="balance-label" id="wallet-label">Wallet · Available</div>
           <div class="balance-amount" id="wallet-balance">—</div>
-          <div class="balance-caption">Simulated orbs for sending and spending</div>
+          <div class="balance-caption" id="wallet-caption">Simulated orbs for sending and spending</div>
         </article>
         <article class="panel balance-card savings">
-          <div class="balance-label">Savings</div>
+          <div class="balance-label" id="savings-label">Savings</div>
           <div class="balance-amount" id="savings-balance">—</div>
-          <div class="balance-caption">A separate club-ledger account</div>
+          <div class="balance-caption" id="savings-caption">A separate club-ledger account</div>
         </article>
       </div>
 
-      <div class="section-title"><h2>Wallet actions</h2><span class="muted small">All writes are validated by the database</span></div>
+      <div class="section-title"><h2>Wallet actions</h2><span class="muted small" id="wallet-actions-help">All writes are validated by the database</span></div>
       <div class="grid cards-two">
         <form class="panel form-card" id="transfer-form">
-          <h3>Send orbs to a member</h3>
-          <div class="card-intro">Transfers stay inside your club and cannot exceed your wallet balance.</div>
+          <h3 id="transfer-title">Send orbs to a member</h3>
+          <div class="card-intro" id="transfer-intro">Transfers stay inside your club and cannot exceed your wallet balance.</div>
           <div class="field">
             <label for="recipient-id">Recipient member ID</label>
             <input class="control" id="recipient-id" name="recipient" inputmode="text" autocomplete="off" placeholder="UUID from the recipient" required>
-            <span class="muted small">Ask the recipient to share their member ID; it is shown in their profile below.</span>
+            <span class="muted small" id="recipient-help">Ask the recipient to share their member ID; it is shown in their profile below.</span>
           </div>
           <div class="form-row">
             <div class="field">
@@ -290,8 +297,8 @@
         </form>
 
         <form class="panel form-card" id="move-form">
-          <h3>Move between accounts</h3>
-          <div class="card-intro">A move changes where your orbs are held, not your total balance.</div>
+          <h3 id="move-title">Move between accounts</h3>
+          <div class="card-intro" id="move-intro">A move changes where your orbs are held, not your total balance.</div>
           <div class="field">
             <label for="move-direction">Direction</label>
             <select class="control" id="move-direction" name="direction">
@@ -309,7 +316,7 @@
       </div>
 
       <section id="savings-goals-view" hidden aria-labelledby="savings-goals-title">
-        <div class="section-title"><h2 id="savings-goals-title">Savings goals</h2><span class="muted small">Personal targets · Private to you</span></div>
+        <div class="section-title"><h2 id="savings-goals-title">Savings goals</h2><span class="muted small" id="goal-section-note">Personal targets · Private to you</span></div>
         <div class="grid cards-two">
           <form class="panel form-card" id="savings-goal-form">
             <h3>Set a savings target</h3>
@@ -330,7 +337,7 @@
           </form>
           <section class="panel portfolio-card" aria-labelledby="savings-goal-list-title">
             <h3 id="savings-goal-list-title">Your goals</h3>
-            <div class="card-intro">Progress uses your ledger-derived savings balance, not a goal-editable amount. Each member can see and manage only their own goals.</div>
+            <div class="card-intro" id="goal-list-intro">Progress uses your ledger-derived savings balance, not a goal-editable amount. Each member can see and manage only their own goals.</div>
             <div id="savings-goal-list" class="activity-list"><div class="empty">Sign in to view your savings goals.</div></div>
           </section>
         </div>
@@ -352,7 +359,7 @@
 
           <form class="panel form-card" id="trade-form">
             <h3>Record a simulated trade</h3>
-            <div class="card-intro">Whole shares only. The database chooses the fixture price, applies your club's fee, and checks your wallet or shares.</div>
+            <div class="card-intro" id="trade-intro">Whole shares only. The database chooses the fixture price, applies your club's fee, and checks your wallet or shares.</div>
             <div class="field">
               <label for="trade-symbol">Fictional asset</label>
               <select class="control" id="trade-symbol" name="symbol" required></select>
@@ -380,16 +387,16 @@
         <div class="grid cards-two investment-secondary">
           <section class="panel portfolio-card" aria-labelledby="positions-title">
             <h3 id="positions-title">Your classroom positions</h3>
-            <div class="card-intro">Only your own positions are visible to this account.</div>
+            <div class="card-intro" id="positions-intro">Only your own positions are visible to this account.</div>
             <div id="positions-list" class="activity-list"><div class="empty">Loading positions…</div></div>
           </section>
           <section class="panel portfolio-card" aria-labelledby="trades-title">
             <h3 id="trades-title">Your recent simulated trades</h3>
-            <div class="card-intro">Trade history records the synthetic fixture price and the club-configured fee.</div>
+            <div class="card-intro" id="trades-intro">Trade history records the synthetic fixture price and the club-configured fee.</div>
             <div id="trade-history" class="activity-list"><div class="empty">Loading simulated trades…</div></div>
           </section>
         </div>
-        <div class="status-box market-disclaimer">Classroom simulation only: no real companies, live market data, brokerage, bank connection, cash, or real-money trade is involved. Quotes are fixed synthetic fixtures until changed by a trusted database operator.</div>
+        <div class="status-box market-disclaimer" id="market-disclaimer">Classroom simulation only: no real companies, live market data, brokerage, bank connection, cash, or real-money trade is involved. Quotes are fixed synthetic fixtures until changed by a trusted database operator.</div>
       </section>
 
       <section id="proposals-view" hidden aria-labelledby="proposals-title">
@@ -397,7 +404,7 @@
         <div class="grid cards-two">
           <form class="panel form-card" id="proposal-form">
             <h3>Propose a student-run business</h3>
-            <div class="card-intro">Share the customer need, your offering, and first steps. A submission asks for later club-leader review; it does not create a business or spend or move orbs.</div>
+            <div class="card-intro" id="proposal-intro">Share the customer need, your offering, and first steps. A submission asks for later club-leader review; it does not create a business or spend or move orbs.</div>
             <div class="field">
               <label for="proposal-business-name">Proposed business name</label>
               <input class="control" id="proposal-business-name" name="businessName" minlength="2" maxlength="80" autocomplete="off" required>
@@ -429,11 +436,11 @@
           </form>
           <section class="panel portfolio-card" aria-labelledby="proposal-list-title">
             <h3 id="proposal-list-title">Your submissions</h3>
-            <div class="card-intro">Only your own proposals are shown. Status starts at “Submitted”; review and status changes are not available in this student portal yet.</div>
+            <div class="card-intro" id="proposal-list-intro">Only your own proposals are shown. Status starts at “Submitted”; review and status changes are not available in this student portal yet.</div>
             <div id="proposal-list" class="activity-list"><div class="empty">Loading your proposals…</div></div>
           </section>
         </div>
-        <div class="status-box market-disclaimer">Proposal intake only: no budgets, payments, inventory, marketplace listings, or business launch are part of this step. A club leader must review proposals separately.</div>
+        <div class="status-box market-disclaimer" id="proposal-disclaimer">Proposal intake only: no budgets, payments, inventory, marketplace listings, or business launch are part of this step. A club leader must review proposals separately.</div>
       </section>
 
       <div class="section-title"><h2>Recent activity</h2><button class="btn btn-secondary" type="button" id="refresh-button">Refresh</button></div>
@@ -442,15 +449,15 @@
         <div class="activity-list" id="activity-list"><div class="empty">Loading your recent activity…</div></div>
       </section>
 
-      <div class="section-title"><h2>Your membership</h2></div>
+      <div class="section-title"><h2 id="membership-title">Your membership</h2></div>
       <section class="panel member-card">
         <h3>Member profile</h3>
-        <div class="card-intro">Share your member ID only with club members who need to send you orbs.</div>
+        <div class="card-intro" id="member-profile-intro">Share your member ID only with club members who need to send you orbs.</div>
         <div class="member-grid">
           <div class="member-fact"><span>Name</span><strong id="profile-name">—</strong></div>
           <div class="member-fact"><span>Club role</span><strong id="profile-role">—</strong></div>
           <div class="member-fact"><span>Member ID</span><div class="id-row"><strong id="profile-id">—</strong><button class="copy-btn" id="copy-id" type="button">Copy</button></div></div>
-          <div class="member-fact"><span>Account access</span><strong>Verified member</strong></div>
+          <div class="member-fact"><span>Account access</span><strong id="account-access-value">Verified member</strong></div>
         </div>
       </section>
       <section id="admin-tools-view" hidden aria-labelledby="admin-tools-title">
