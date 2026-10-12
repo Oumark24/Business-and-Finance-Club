@@ -1,0 +1,1049 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MH Orbs — Business & Finance Club</title>
+<style>
+:root{
+  --bg:#080c17;--bg2:#0c1122;--panel:#10182e;--panel2:#151f3a;--panel3:#1a2547;
+  --line:rgba(148,163,199,.13);--line2:rgba(148,163,199,.24);
+  --text:#e9edf8;--muted:#95a0bd;--faint:#6b7492;
+  --gold:#d9b56b;--gold2:#f2d69d;--goldDim:rgba(217,181,107,.14);
+  --up:#3ddc97;--upDim:rgba(61,220,151,.12);--down:#ff7d7d;--downDim:rgba(255,125,125,.12);
+  --blue:#7aa5f8;--blueDim:rgba(122,165,248,.12);
+  --r:16px;--r2:11px;--sh:0 14px 40px rgba(1,5,18,.5);
+  --ease:cubic-bezier(.22,.9,.3,1);--spring:cubic-bezier(.34,1.45,.5,1);
+  --font:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Inter,Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14.5px;line-height:1.55;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+::selection{background:rgba(217,181,107,.32)}
+a{color:var(--gold2);text-decoration:none}
+button{font-family:inherit}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:#222c4f;border-radius:8px;border:2px solid var(--bg)}
+::-webkit-scrollbar-track{background:transparent}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px;border-radius:4px}
+
+/* ===== ambient flowing background ===== */
+#aurora{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden}
+#aurora i{position:absolute;border-radius:50%;filter:blur(80px);opacity:.5;will-change:transform}
+#aurora i:nth-child(1){width:52vw;height:52vw;left:-14vw;top:-22vw;background:radial-gradient(circle,rgba(122,165,248,.34),transparent 65%);animation:drift1 26s var(--ease) infinite alternate}
+#aurora i:nth-child(2){width:44vw;height:44vw;right:-12vw;top:26vh;background:radial-gradient(circle,rgba(217,181,107,.22),transparent 65%);animation:drift2 32s var(--ease) infinite alternate}
+#aurora i:nth-child(3){width:46vw;height:46vw;left:22vw;bottom:-26vw;background:radial-gradient(circle,rgba(61,220,151,.14),transparent 65%);animation:drift3 38s var(--ease) infinite alternate}
+@keyframes drift1{0%{transform:translate(0,0) scale(1)}50%{transform:translate(9vw,7vh) scale(1.14)}100%{transform:translate(-4vw,12vh) scale(.94)}}
+@keyframes drift2{0%{transform:translate(0,0) scale(1)}50%{transform:translate(-10vw,-8vh) scale(1.1)}100%{transform:translate(5vw,-14vh) scale(.92)}}
+@keyframes drift3{0%{transform:translate(0,0) scale(1)}50%{transform:translate(8vw,-9vh) scale(1.12)}100%{transform:translate(-7vw,-4vh) scale(.96)}}
+#aurora::after{content:"";position:absolute;inset:0;background:radial-gradient(1200px 600px at 78% -12%,transparent 40%,rgba(8,12,23,.5)),linear-gradient(180deg,rgba(8,12,23,.15),rgba(8,12,23,.55))}
+
+/* ===== layout ===== */
+#app{display:grid;grid-template-columns:238px 1fr;min-height:100vh;position:relative;z-index:1}
+.sidebar{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;background:rgba(12,17,34,.86);backdrop-filter:blur(14px);border-right:1px solid var(--line);padding:18px 14px;overflow-y:auto;z-index:40}
+.main{min-width:0;display:flex;flex-direction:column}
+.content{padding:26px 30px 70px;max-width:1240px;width:100%;margin:0 auto;position:relative}
+.page{animation:pageIn .5s var(--ease) both}
+@keyframes pageIn{from{opacity:0;transform:translateY(16px) scale(.995)}to{opacity:1;transform:none}}
+
+/* ===== sidebar ===== */
+.brand{display:flex;align-items:center;gap:11px;padding:2px 8px 16px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.brand-mark{width:36px;height:36px;border-radius:11px;background:linear-gradient(135deg,#2b3c72,#0f1730);border:1px solid rgba(217,181,107,.4);display:grid;place-items:center;color:var(--gold2);font-weight:800;font-size:15px;flex:none;box-shadow:0 0 18px rgba(217,181,107,.18);animation:markGlow 4s ease-in-out infinite}
+@keyframes markGlow{0%,100%{box-shadow:0 0 14px rgba(217,181,107,.15)}50%{box-shadow:0 0 26px rgba(217,181,107,.35)}}
+.brand b{font-size:15px;letter-spacing:.3px;display:block}
+.brand span{font-size:11px;color:var(--muted)}
+.nav-group{font-size:10.5px;font-weight:700;letter-spacing:.13em;text-transform:uppercase;color:var(--faint);padding:14px 10px 6px}
+.nav-item{position:relative;display:flex;align-items:center;gap:11px;padding:9px 11px;border-radius:var(--r2);color:var(--muted);font-size:13.5px;font-weight:500;cursor:pointer;border:1px solid transparent;transition:background .18s,color .18s,transform .18s var(--ease);margin-bottom:2px;width:100%;background:none;text-align:left}
+.nav-item svg{width:17px;height:17px;flex:none;opacity:.85;transition:transform .2s var(--ease)}
+.nav-item::after{content:"";position:absolute;left:0;top:22%;bottom:22%;width:2.5px;border-radius:3px;background:var(--gold);transform:scaleY(0);transition:transform .28s var(--spring)}
+.nav-item:hover{background:var(--panel);color:var(--text)}
+.nav-item:hover svg{transform:translateX(2px)}
+.nav-item.active{background:var(--goldDim);color:var(--gold2);border-color:rgba(217,181,107,.24)}
+.nav-item.active::after{transform:scaleY(1)}
+.nav-item .nball{margin-left:auto;font-size:10.5px;background:var(--panel3);border:1px solid var(--line);padding:1px 7px;border-radius:99px;color:var(--muted)}
+.side-foot{margin-top:auto;padding:12px 10px;border-top:1px solid var(--line);font-size:11.5px;color:var(--faint);line-height:1.5}
+.side-foot b{color:var(--muted)}
+
+/* ===== topbar ===== */
+.topbar{position:sticky;top:0;z-index:30;background:rgba(8,12,23,.78);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px;padding:12px 30px;min-height:60px}
+.tb-title{font-size:16.5px;font-weight:650;letter-spacing:.1px}
+.tb-sub{font-size:11.5px;color:var(--muted);margin-top:1px}
+.tb-right{margin-left:auto;display:flex;align-items:center;gap:10px}
+.demo-chip{font-size:11px;color:var(--gold2);background:var(--goldDim);border:1px solid rgba(217,181,107,.3);padding:3px 11px;border-radius:99px;display:flex;align-items:center;gap:6px}
+.demo-chip .dot{width:6px;height:6px;border-radius:99px;background:var(--gold);animation:pulse 2.4s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.7)}}
+.avatar{width:32px;height:32px;border-radius:99px;background:linear-gradient(135deg,#26355f,#141c38);border:1px solid var(--line2);display:grid;place-items:center;font-size:11.5px;font-weight:700;color:var(--gold2);flex:none}
+.userchip{display:flex;align-items:center;gap:9px;padding:4px 11px 4px 4px;border-radius:99px;border:1px solid var(--line);background:var(--panel);cursor:pointer;transition:border-color .18s,box-shadow .18s}
+.userchip:hover{border-color:var(--line2);box-shadow:0 4px 18px rgba(1,5,18,.35)}
+.userchip .nm{font-size:12.5px;font-weight:600;line-height:1.2}
+.userchip .rl{font-size:10.5px;color:var(--muted)}
+.menu{position:absolute;top:56px;right:26px;background:var(--panel);border:1px solid var(--line2);border-radius:var(--r);box-shadow:var(--sh);min-width:230px;padding:6px;z-index:60;display:none}
+.menu.open{display:block;animation:pop .18s var(--spring)}
+@keyframes pop{from{opacity:0;transform:translateY(-6px) scale(.97)}to{opacity:1;transform:none}}
+.menu .mi{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:9px;font-size:13px;color:var(--text);cursor:pointer;width:100%;background:none;border:none;text-align:left;transition:background .15s}
+.menu .mi:hover{background:var(--panel2)}
+.menu hr{border:none;border-top:1px solid var(--line);margin:5px 4px}
+.menu .sec{font-size:10px;text-transform:uppercase;letter-spacing:.11em;color:var(--faint);padding:8px 10px 2px}
+.burger{display:none;background:none;border:1px solid var(--line);border-radius:9px;color:var(--text);padding:7px;cursor:pointer}
+
+/* ===== cards / grids ===== */
+.card{background:linear-gradient(165deg,rgba(21,31,58,.55),rgba(16,24,46,.85));border:1px solid var(--line);border-radius:var(--r);padding:18px;position:relative}
+.card.hov{cursor:pointer;transition:transform .22s var(--ease),border-color .22s,box-shadow .22s}
+.card.hov:hover{transform:translateY(-3px);border-color:rgba(217,181,107,.3);box-shadow:0 16px 36px rgba(1,5,18,.45)}
+.card h3{font-size:13.5px;font-weight:650;display:flex;align-items:center;gap:8px}
+.card h3 svg{width:15px;height:15px;color:var(--gold)}
+.card .sub{font-size:12px;color:var(--muted);margin-top:3px}
+.grid{display:grid;gap:14px}
+.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}
+.g23{grid-template-columns:1.6fr 1fr}
+.mt{margin-top:14px}.mt2{margin-top:22px}
+.row{display:flex;align-items:center;gap:10px}.row.between{justify-content:space-between}.row.wrap{flex-wrap:wrap}
+.spread{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.sec-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:26px 0 12px}
+.sec-h h2{font-size:15px;font-weight:650}
+.stagger>*{animation:riseIn .55s var(--ease) both}
+.stagger>*:nth-child(1){animation-delay:.02s}.stagger>*:nth-child(2){animation-delay:.07s}.stagger>*:nth-child(3){animation-delay:.12s}.stagger>*:nth-child(4){animation-delay:.17s}.stagger>*:nth-child(5){animation-delay:.22s}.stagger>*:nth-child(6){animation-delay:.27s}.stagger>*:nth-child(7){animation-delay:.32s}.stagger>*:nth-child(8){animation-delay:.37s}
+@keyframes riseIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+
+/* ===== stats ===== */
+.stat{background:linear-gradient(165deg,rgba(21,31,58,.55),rgba(16,24,46,.85));border:1px solid var(--line);border-radius:var(--r);padding:16px 18px;display:flex;flex-direction:column;gap:6px;min-width:0;transition:transform .22s var(--ease),border-color .22s}
+.stat:hover{transform:translateY(-2px);border-color:var(--line2)}
+.stat .lb{font-size:11.5px;font-weight:600;letter-spacing:.05em;color:var(--muted);display:flex;align-items:center;gap:6px;text-transform:uppercase}
+.stat .lb svg{width:13px;height:13px;color:var(--faint)}
+.stat .vl{font-size:22px;font-weight:700;letter-spacing:-.01em;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stat .vl.hero{font-size:31px}
+.stat .ft{font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.stat.gold{background:linear-gradient(165deg,rgba(217,181,107,.15),rgba(217,181,107,.04) 55%),linear-gradient(165deg,rgba(21,31,58,.55),rgba(16,24,46,.85));border-color:rgba(217,181,107,.32)}
+.stat.gold .vl{background:linear-gradient(92deg,#f6e0ab,#d9b56b 60%,#f2d69d);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:goldFlow 6s linear infinite alternate}
+@keyframes goldFlow{from{background-position:0% 0}to{background-position:100% 0}}
+
+/* ===== deltas / badges ===== */
+.dlt{display:inline-flex;align-items:center;gap:3px;font-size:11.5px;font-weight:650;padding:2px 7px;border-radius:6px;font-variant-numeric:tabular-nums;transition:transform .15s var(--ease)}
+.dlt:hover{transform:scale(1.05)}
+.dlt svg{width:11px;height:11px}
+.dlt.up{color:var(--up);background:var(--upDim)}
+.dlt.down{color:var(--down);background:var(--downDim)}
+.dlt.flat{color:var(--muted);background:var(--panel2)}
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;padding:3px 9px;border-radius:99px;background:var(--panel2);border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.badge.gold{background:var(--goldDim);border-color:rgba(217,181,107,.3);color:var(--gold2)}
+.badge.up{background:var(--upDim);border-color:rgba(61,220,151,.3);color:var(--up)}
+.badge.down{background:var(--downDim);border-color:rgba(255,125,125,.3);color:var(--down)}
+.badge.blue{background:var(--blueDim);border-color:rgba(122,165,248,.3);color:var(--blue)}
+.badge .dot{width:6px;height:6px;border-radius:99px;background:currentColor}
+
+/* ===== buttons ===== */
+.btn{position:relative;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;gap:7px;font-size:13px;font-weight:600;padding:8px 14px;border-radius:var(--r2);border:1px solid transparent;cursor:pointer;white-space:nowrap;line-height:1.3;transition:transform .16s var(--ease),box-shadow .2s,background .16s,border-color .16s}
+.btn:active{transform:scale(.965)}
+.btn svg{width:15px;height:15px}
+.btn.primary{background:linear-gradient(135deg,var(--gold2),var(--gold));color:#171307;box-shadow:0 6px 20px rgba(217,181,107,.22)}
+.btn.primary:hover{box-shadow:0 8px 28px rgba(217,181,107,.38);transform:translateY(-1px)}
+.btn.primary::after{content:"";position:absolute;top:0;left:-85%;width:45%;height:100%;background:linear-gradient(105deg,transparent,rgba(255,255,255,.45),transparent);transform:skewX(-22deg);transition:left .55s ease}
+.btn.primary:hover::after{left:135%}
+.btn.ghost{background:var(--panel2);border-color:var(--line);color:var(--text)}
+.btn.ghost:hover{border-color:var(--line2);background:var(--panel3);transform:translateY(-1px)}
+.btn.danger{background:var(--downDim);color:var(--down);border-color:rgba(255,125,125,.3)}
+.btn.sm{padding:5px 11px;font-size:12px;border-radius:9px}
+.btn.xs{padding:3px 8px;font-size:11px;border-radius:8px}
+.btn.full{width:100%}
+.btn:disabled{opacity:.45;cursor:not-allowed;transform:none;box-shadow:none}
+.btn .spin{width:14px;height:14px;border:2px solid rgba(0,0,0,.25);border-top-color:currentColor;border-radius:99px;animation:rot .7s linear infinite}
+@keyframes rot{to{transform:rotate(360deg)}}
+.ripple{position:absolute;border-radius:50%;background:rgba(255,255,255,.35);transform:scale(0);animation:rip .55s ease-out forwards;pointer-events:none}
+@keyframes rip{to{transform:scale(2.8);opacity:0}}
+.iconbtn{background:var(--panel2);border:1px solid var(--line);border-radius:9px;color:var(--muted);padding:6px;display:inline-flex;cursor:pointer;transition:color .15s,border-color .15s,transform .15s}
+.iconbtn:hover{color:var(--text);border-color:var(--line2);transform:rotate(90deg)}
+.iconbtn svg{width:14px;height:14px}
+
+/* ===== forms ===== */
+.field{display:flex;flex-direction:column;gap:5px;margin-bottom:13px}
+.field label{font-size:12px;font-weight:600;color:var(--muted)}
+.field .hint{font-size:11px;color:var(--faint)}
+.input,select.input,textarea.input{background:var(--bg2);border:1px solid var(--line2);border-radius:var(--r2);color:var(--text);padding:9px 11px;font-size:13.5px;font-family:inherit;width:100%;transition:border-color .18s,box-shadow .18s}
+.input:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px rgba(217,181,107,.13)}
+.input.err{border-color:var(--down);box-shadow:0 0 0 3px rgba(255,125,125,.12)}
+.err-msg{font-size:11.5px;color:var(--down);display:flex;gap:4px;align-items:center;animation:shake .3s var(--ease)}
+@keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+textarea.input{resize:vertical;min-height:74px}
+.input-row{display:flex;gap:10px}.input-row>*{flex:1}
+.switch{position:relative;width:36px;height:21px;background:var(--panel3);border:1px solid var(--line2);border-radius:99px;cursor:pointer;flex:none;transition:background .2s,border-color .2s}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:99px;background:var(--muted);transition:transform .25s var(--spring),background .2s}
+.switch.on{background:var(--goldDim);border-color:rgba(217,181,107,.4)}
+.switch.on::after{transform:translateX(15px);background:var(--gold)}
+
+/* ===== table ===== */
+.tblwrap{overflow-x:auto;border-radius:var(--r)}
+table.tbl{width:100%;border-collapse:collapse;font-size:13px;min-width:560px}
+.tbl th{font-size:10.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--faint);text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+.tbl tr:last-child td{border-bottom:none}
+.tbl tbody tr{transition:background .14s;animation:rowIn .4s var(--ease) both}
+.tbl tbody tr:nth-child(1){animation-delay:.02s}.tbl tbody tr:nth-child(2){animation-delay:.05s}.tbl tbody tr:nth-child(3){animation-delay:.08s}.tbl tbody tr:nth-child(4){animation-delay:.11s}.tbl tbody tr:nth-child(5){animation-delay:.14s}.tbl tbody tr:nth-child(6){animation-delay:.17s}.tbl tbody tr:nth-child(7){animation-delay:.2s}.tbl tbody tr:nth-child(8){animation-delay:.23s}
+@keyframes rowIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+.tbl tbody tr:hover{background:rgba(148,163,199,.05)}
+.tbl tbody tr.click{cursor:pointer}
+.tbl tbody tr.click:hover{background:rgba(217,181,107,.05)}
+.tbl .num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tbl td.tt{font-weight:600;white-space:nowrap}
+.mono{font-family:var(--mono);font-size:12px}
+.ttype{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:650;padding:2px 8px;border-radius:6px}
+.ttype.in{color:var(--up);background:var(--upDim)}
+.ttype.out{color:var(--down);background:var(--downDim)}
+.ttype.mid{color:var(--blue);background:var(--blueDim)}
+
+/* ===== misc ===== */
+.progress{height:7px;background:var(--panel3);border-radius:99px;overflow:hidden;flex:1}
+.progress i{display:block;height:100%;background:linear-gradient(90deg,var(--gold),var(--gold2));border-radius:99px;animation:barIn .9s var(--ease) both}
+.progress.up i{background:linear-gradient(90deg,#2bb673,var(--up))}
+@keyframes barIn{from{width:0}}
+.chips{display:flex;gap:7px;flex-wrap:wrap}
+.chip{font-size:12px;padding:5px 12px;border-radius:99px;border:1px solid var(--line);background:var(--panel);color:var(--muted);cursor:pointer;transition:all .18s var(--ease)}
+.chip:hover{color:var(--text);transform:translateY(-1px)}
+.chip.on{background:var(--goldDim);border-color:rgba(217,181,107,.4);color:var(--gold2);font-weight:600}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:16px;overflow-x:auto}
+.tab{background:none;border:none;border-bottom:2px solid transparent;color:var(--muted);font-size:13.5px;font-weight:600;padding:9px 14px;cursor:pointer;white-space:nowrap;transition:color .15s,border-color .2s}
+.tab:hover{color:var(--text)}
+.tab.on{color:var(--gold2);border-bottom-color:var(--gold)}
+.empty{display:flex;flex-direction:column;align-items:center;gap:9px;text-align:center;padding:38px 18px;color:var(--muted);animation:riseIn .5s var(--ease) both}
+.empty svg{width:30px;height:30px;color:var(--faint);opacity:.7}
+.empty b{color:var(--text);font-size:13.5px}
+.empty p{font-size:12.5px;max-width:340px}
+.skel{border-radius:10px;background:linear-gradient(100deg,var(--panel2) 40%,var(--panel3) 50%,var(--panel2) 60%);background-size:200% 100%;animation:sk 1.3s infinite;min-height:14px}
+@keyframes sk{to{background-position:-200% 0}}
+.tip{position:relative;cursor:help;border-bottom:1px dotted var(--faint)}
+.tip:hover::after{content:attr(data-tip);position:absolute;bottom:calc(100% + 7px);left:50%;transform:translateX(-50%);background:var(--panel3);border:1px solid var(--line2);color:var(--text);padding:6px 10px;border-radius:8px;font-size:11.5px;width:max-content;max-width:260px;z-index:80;box-shadow:var(--sh);animation:pop .15s var(--ease)}
+.kv{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px}
+.kv:last-child{border-bottom:none}
+.kv .k{color:var(--muted)}
+.kv .v{font-weight:600;font-variant-numeric:tabular-nums;text-align:right}
+.hr{border:none;border-top:1px solid var(--line);margin:14px 0}
+.tag{font-size:10.5px;font-weight:700;letter-spacing:.06em;color:var(--faint);text-transform:uppercase}
+.notice{border:1px solid rgba(122,165,248,.28);background:var(--blueDim);border-radius:var(--r);padding:12px 14px;font-size:12.5px;color:#b9cdf9;display:flex;gap:9px;align-items:flex-start;animation:riseIn .4s var(--ease) both}
+.notice svg{width:15px;height:15px;flex:none;margin-top:1px}
+.notice.warn{border-color:rgba(255,170,90,.3);background:rgba(255,170,90,.1);color:#f5c98a}
+
+/* ===== charts ===== */
+.chart-line{stroke-dasharray:1400;stroke-dashoffset:1400;animation:draw 1.2s var(--ease) forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+.chart-area{opacity:0;animation:fadeIn .9s ease .35s forwards}
+@keyframes fadeIn{to{opacity:1}}
+.bar-r{transform-box:fill-box;transform-origin:bottom;transform:scaleY(0);animation:growBar .7s var(--ease) forwards}
+@keyframes growBar{to{transform:scaleY(1)}}
+.donut-in{animation:donutIn .7s var(--spring) both}
+@keyframes donutIn{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:scale(1)}}
+.sparkline{display:block}
+
+/* ===== modal ===== */
+.overlay{position:fixed;inset:0;background:rgba(4,7,16,.68);backdrop-filter:blur(5px);display:grid;place-items:center;z-index:100;padding:18px;animation:fadein .18s ease}
+@keyframes fadein{from{opacity:0}to{opacity:1}}
+.modal{background:linear-gradient(170deg,var(--panel2),var(--panel));border:1px solid var(--line2);border-radius:18px;box-shadow:var(--sh);width:100%;max-width:460px;max-height:92vh;overflow-y:auto;animation:modalIn .3s var(--spring)}
+@keyframes modalIn{from{opacity:0;transform:translateY(16px) scale(.95)}to{opacity:1;transform:none}}
+.modal .m-head{display:flex;align-items:center;justify-content:space-between;padding:16px 20px 0}
+.modal .m-head h3{font-size:15.5px}
+.modal .m-body{padding:16px 20px 20px}
+.modal .m-foot{display:flex;justify-content:flex-end;gap:9px;padding:0 20px 20px}
+.onb{max-width:520px}
+.onb-steps{display:flex;gap:6px;padding:0 20px 14px}
+.onb-steps i{height:3px;flex:1;border-radius:99px;background:var(--panel3);transition:background .3s}
+.onb-steps i.on{background:var(--gold)}
+
+/* ===== toasts ===== */
+#toasts{position:fixed;bottom:18px;right:18px;display:flex;flex-direction:column;gap:8px;z-index:200}
+.toast{display:flex;align-items:flex-start;gap:9px;background:linear-gradient(165deg,var(--panel3),var(--panel2));border:1px solid var(--line2);border-radius:12px;padding:11px 14px;min-width:250px;max-width:340px;box-shadow:var(--sh);font-size:13px;animation:toastIn .4s var(--spring)}
+@keyframes toastIn{from{opacity:0;transform:translateX(30px) scale(.95)}to{opacity:1;transform:none}}
+.toast svg{width:15px;height:15px;flex:none;margin-top:1px}
+.toast.ok svg{color:var(--up)}.toast.err svg{color:var(--down)}.toast.info svg{color:var(--blue)}
+.toast small{display:block;color:var(--muted);font-size:11.5px;margin-top:1px}
+
+/* ===== boot skeleton ===== */
+#boot{padding:26px 30px;max-width:1240px;margin:0 auto;width:100%}
+#boot .sk-grid{display:grid;grid-template-columns:1.7fr 1fr 1fr 1fr;gap:14px;margin-bottom:14px}
+#boot .sk-card{border:1px solid var(--line);border-radius:16px;padding:18px;background:var(--panel);display:flex;flex-direction:column;gap:10px}
+#boot .sk-card.big .skel{height:30px}
+
+/* ===== responsive ===== */
+@media(max-width:1080px){.g23{grid-template-columns:1fr}.g3{grid-template-columns:1fr 1fr}}
+@media(max-width:860px){
+  #app{grid-template-columns:1fr}
+  .sidebar{position:fixed;left:0;top:0;width:252px;transform:translateX(-102%);transition:transform .28s var(--ease);box-shadow:var(--sh)}
+  .sidebar.open{transform:none}
+  .burger{display:inline-flex}
+  .content{padding:18px 14px 60px}
+  .topbar{padding:10px 14px}
+  .tb-sub{display:none}
+  .demo-txt{display:none}
+  .stat .vl.hero{font-size:26px}
+}
+@media(max-width:560px){.g2,.g3{grid-template-columns:1fr}.userchip .meta{display:none}.g4,.hero-grid{grid-template-columns:1fr 1fr!important}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+.hidden{display:none!important}
+/* ===== premium motion pack: fluid wipe, split-text, cinematic hero, ticker, parallax, tilt, orb ===== */
+#wipe{position:fixed;inset:0;z-index:200;pointer-events:none;background:linear-gradient(105deg,transparent 30%,rgba(217,181,107,.13) 47%,rgba(242,214,157,.22) 50%,rgba(217,181,107,.13) 53%,transparent 70%);transform:translateX(-110%)}
+#wipe.go{animation:wipeSweep .55s var(--ease)}
+@keyframes wipeSweep{0%{transform:translateX(-110%)}100%{transform:translateX(110%)}}
+.spw{display:inline-block;animation:spwIn .65s var(--spring) both;transform-origin:0 100%}
+@keyframes spwIn{0%{opacity:0;transform:translateY(16px) rotate(3deg) scale(.94);filter:blur(4px)}100%{opacity:1;transform:none;filter:blur(0)}}
+.hero{position:relative;overflow:hidden;border:1px solid var(--line);border-radius:var(--r);padding:30px 32px 0;margin-bottom:14px;background:linear-gradient(150deg,rgba(217,181,107,.07),transparent 45%),linear-gradient(165deg,rgba(21,31,58,.55),rgba(16,24,46,.85));animation:riseIn .6s var(--ease) both}
+.hero-glow{position:absolute;inset:-45%;pointer-events:none;background:radial-gradient(560px 300px at 18% 8%,rgba(217,181,107,.16),transparent 60%),radial-gradient(420px 260px at 85% 80%,rgba(122,165,248,.12),transparent 60%);animation:heroGlow 1.4s var(--ease) both}
+@keyframes heroGlow{0%{opacity:0;transform:scale(1.12)}100%{opacity:1;transform:scale(1)}}
+.hero-in{position:relative;display:grid;grid-template-columns:1.5fr .9fr;gap:22px;align-items:center;padding-bottom:22px}
+.hero-kicker{display:inline-flex;align-items:center;gap:7px;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--gold2);background:var(--goldDim);border:1px solid rgba(217,181,107,.3);padding:4px 12px;border-radius:99px;animation:spwIn .5s var(--ease) both}
+.hero h1{font-size:27px;font-weight:750;letter-spacing:-.02em;margin:14px 0 8px}
+.hero-sub{font-size:13.5px;color:var(--muted);max-width:520px;animation:riseIn .7s var(--ease) .18s both}
+.hero-actions{display:flex;gap:10px;margin-top:18px;animation:riseIn .7s var(--ease) .26s both}
+.hero-visual{position:relative;display:grid;place-items:center;min-height:190px;transform:translate3d(var(--mx,0px),calc(var(--my,0px) + var(--sy,0px)),0);transition:transform .25s ease-out}
+.orbwrap{position:relative;width:200px;height:200px}
+.orbwrap svg{animation:orbFloat 6s ease-in-out infinite alternate}
+@keyframes orbFloat{0%{transform:translateY(0)}100%{transform:translateY(-9px)}}
+#lottie-orb{display:none;width:100%;height:100%}
+.orb{width:100%;height:100%;overflow:visible}
+.orb .core{animation:corePulse 3.2s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes corePulse{0%,100%{transform:scale(1);opacity:.95}50%{transform:scale(1.14);opacity:1}}
+.orb .ring,.orb .orbit{transform-box:fill-box;transform-origin:center}
+.orb .r1{animation:ringSpin 16s linear infinite}
+.orb .r2{animation:ringSpin 26s linear infinite reverse}
+.orb .r3{animation:ringSpin 38s linear infinite}
+@keyframes ringSpin{to{transform:rotate(360deg)}}
+.orb .o1{animation:ringSpin 9s linear infinite}
+.orb .o2{animation:ringSpin 15s linear infinite reverse}
+.orb .spark{transform-box:fill-box;transform-origin:center;animation:sparkFloat 4.5s ease-in-out infinite alternate}
+@keyframes sparkFloat{0%{transform:translateY(0);opacity:.25}100%{transform:translateY(-12px);opacity:.9}}
+.tilt{transform:perspective(750px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform .14s ease-out}
+.ticker{position:relative;border-top:1px solid var(--line);padding:9px 0 8px;display:flex;align-items:center;gap:16px}
+.tk-label{flex:none;display:inline-flex;align-items:center;gap:6px;font-size:10.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
+.tk-view{flex:1;overflow:hidden;-webkit-mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent);mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent)}
+.tk-track{display:inline-flex;white-space:nowrap;animation:tk 55s linear infinite;will-change:transform}
+.tk-view:hover .tk-track{animation-play-state:paused}
+@keyframes tk{to{transform:translateX(-50%)}}
+.tk-item{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:var(--muted);padding:0 20px;font-variant-numeric:tabular-nums}
+.tk-item b{color:var(--text)}
+@media(max-width:860px){.hero-in{grid-template-columns:1fr}.hero-visual{min-height:170px}}
+</style>
+</head>
+<body>
+<div id="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-wallet" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></symbol>
+<symbol id="i-chart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></symbol>
+<symbol id="i-briefcase" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 11v4"/><rect width="18" height="11" x="3" y="10" rx="2"/><path d="M8 10V7a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v3"/></symbol>
+<symbol id="i-store" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 7 4.13-3.5a2 2 0 0 1 1.28-.5h9.18a2 2 0 0 1 1.28.5L22 7"/><path d="M5 7v13a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7"/><path d="M9 21v-6h6v6"/></symbol>
+<symbol id="i-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
+<symbol id="i-insight" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 9 9"/><path d="M12 7v5l4 2"/><path d="M17 3h4v4"/></symbol>
+<symbol id="i-trophy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+<symbol id="i-arrowup" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></symbol>
+<symbol id="i-arrowdn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10"/><path d="M17 7v10H7"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M5 12h14"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/></symbol>
+<symbol id="i-pig" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19a8 8 0 1 1 13.7-5.6L21 16l-2.5.5A8 8 0 0 1 5 19Z"/><path d="M16 2l-2 3"/><path d="M9 12h.01M13 12h.01"/></symbol>
+<symbol id="i-coins" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M18.09 10.37A6 6 0 1 1 10.34 18"/><path d="M7 6h1v4"/><path d="m16.71 13.88.7.71-2.82 2.82"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="i-doc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v5h5M8 13h8M8 17h5"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="i-star" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></symbol>
+<symbol id="i-inbox" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+</defs></svg>
+<div id="wipe" aria-hidden="true"></div>
+<div id="app">
+  <aside class="sidebar" id="sidebar" aria-label="Primary"></aside>
+  <div class="main">
+    <header class="topbar" id="topbar"></header>
+    <div id="view">
+      <div id="boot">
+        <div class="sk-grid"><div class="sk-card big"><div class="skel" style="width:60%"></div><div class="skel" style="width:40%"></div></div><div class="sk-card"><div class="skel" style="width:50%"></div><div class="skel"></div></div><div class="sk-card"><div class="skel" style="width:50%"></div><div class="skel"></div></div><div class="sk-card"><div class="skel" style="width:50%"></div><div class="skel"></div></div></div>
+        <div class="sk-card" style="min-height:260px;margin-top:14px"><div class="skel" style="width:30%"></div><div class="skel" style="margin-top:18px;height:180px"></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="modal-root"></div>
+<div id="toasts" role="status" aria-live="polite"></div>
+<script>
+'use strict';
+/* MH Orbs — premium club economy prototype (frontend only).
+ Money = integer minor units (1 Orb = 100 cents). Ledger is the source of truth.
+ Every ACT.* action is a client-side simulation of a future server RPC
+ (Postgres function / Edge Function). DataAdapter boundary: swap the mock for
+ a Supabase adapter without touching views. Secrets stay server-side. */
+
+const $=s=>document.querySelector(s),DAY=864e5,NOW=Date.now();
+let _s=987654321;const rnd=()=>((_s=(_s*1664525+1013904223)>>>0)/4294967296);
+const rr=(a,b)=>a+rnd()*(b-a);const pick=a=>a[Math.floor(rnd()*a.length)];
+let _n=100;const uid=p=>p+(++_n);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=c=>{const n=c<0,v=Math.abs(c)/100;return (n?'−':'')+'◈'+v.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})};
+const fmt0=c=>(c<0?'−':'')+'◈'+(Math.abs(c)/100).toLocaleString('en-US',{maximumFractionDigits:0});
+const amt=v=>{const m=/^\s*(\d+)(?:\.(\d{1,2}))?\s*$/.exec(v||'');return m?(+m[1]*100+(m[2]?+(m[2].padEnd(2,'0')):0)):null};
+const dstr=ts=>new Date(ts).toLocaleDateString('en-US',{month:'short',day:'numeric'});
+const dstrf=ts=>new Date(ts).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+const ic=(n,cls='')=>`<svg class="ic ${cls}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const pct=(a,b)=>b?((a-b)/b*100):0;
+const dlt=(a,b)=>{const p=pct(a,b),c=p>0.01?'up':p<-0.01?'down':'flat';return `<span class="dlt ${c}">${ic(c==='up'?'arrowup':c==='down'?'arrowdn':'minus')}${p>=0?'+':''}${p.toFixed(2)}%</span>`};
+const sgn=c=>c>0?`<span class="num" style="color:var(--up)">+${fmt(c)}</span>`:c<0?`<span class="num" style="color:var(--down)">${fmt(c)}</span>`:'<span class="num">'+fmt(0)+'</span>';
+const initials=n=>n.split(' ').map(w=>w[0]).slice(0,2).join('').toUpperCase();
+const byId=(arr,id)=>arr.find(x=>x.id===id);
+const store={get(k){try{return sessionStorage.getItem(k)}catch(e){return null}},set(k,v){try{sessionStorage.setItem(k,v)}catch(e){}},del(k){try{sessionStorage.removeItem(k)}catch(e){}}};
+
+const CFG={club:'Business & Finance Club',cur:'MH Orbs',start:100000,interestWkPct:0.4,feeBp:50,market:'Demo data',bizMult:4};
+const MEM=[
+ {id:'m1',name:'Oumar K.',role:'member',grade:11},
+ {id:'m2',name:'Amara Diallo',role:'member',grade:12},
+ {id:'m3',name:'Jonas Reyes',role:'member',grade:11},
+ {id:'m4',name:'Priya Shah',role:'member',grade:12},
+ {id:'m5',name:'Theo Lindqvist',role:'member',grade:10},
+ {id:'m6',name:'Zara Okafor',role:'member',grade:11},
+ {id:'m7',name:'Eli Novak',role:'member',grade:10},
+ {id:'m8',name:'Mia Fontaine',role:'member',grade:12},
+ {id:'m9',name:'Devon Cole',role:'officer',grade:12},
+ {id:'m10',name:'Ms. Alvarez',role:'advisor',grade:0},
+];
+const STOCK_DEF=[['AURX','Auralis Robotics','Technology',8400,.030],['SOLQ','SolarQuill Energy','Energy',4150,.035],['CRNB','Cranberry Foods','Consumer Staples',2380,.018],['NVYP','Navy Peak Outfitters','Retail',1720,.026],['HLXN','Helix Biotech','Healthcare',6250,.045],['ZPHM','Zephyr Media','Media',3010,.028],['OCEN','OceanGrid Freight','Logistics',5480,.022],['PYXL','Pixel Forge Games','Technology',4520,.040]];
+const mkHist=(b,v)=>{const h=[];let p=b*.82;for(let i=0;i<90;i++){p=Math.max(b*.35,p*(1+(rnd()-.485)*v));h.push(Math.round(p))}return h};
+const STOCKS=STOCK_DEF.map(([t,n,s,b,v])=>({t,n,s,b,v,hist:mkHist(b,v)}));
+const HOLD=[
+ {m:'m1',t:'AURX',q:6,cb:7950},{m:'m1',t:'SOLQ',q:10,cb:3950},{m:'m1',t:'PYXL',q:5,cb:4500},
+ {m:'m2',t:'HLXN',q:4,cb:6100},{m:'m3',t:'AURX',q:3,cb:8100},{m:'m4',t:'SOLQ',q:8,cb:3800},
+ {m:'m5',t:'CRNB',q:12,cb:2300},{m:'m6',t:'OCEN',q:5,cb:5600},{m:'m7',t:'PYXL',q:4,cb:4300},
+];
+const ORDERS=[
+ {id:'o1',ts:NOW-27*DAY,m:'m1',t:'AURX',side:'buy',q:6,px:7950,tot:47700,fee:238},
+ {id:'o2',ts:NOW-18*DAY,m:'m1',t:'SOLQ',side:'buy',q:10,px:3950,tot:39500,fee:198},
+ {id:'o3',ts:NOW-15*DAY,m:'m1',t:'PYXL',side:'buy',q:5,px:4500,tot:22500,fee:113},
+];
+const BUS=[
+ {id:'b1',name:'Orchard Cart',owner:'m2',cat:'Food & Beverage',desc:'Fresh fruit cups and smoothies sold at club events and game days.',plan:'Weekly fruit-cup stand at Thursday meetings. Buy produce in bulk, prep 30 cups, target 55% margin. Reinvest profits into a cooler and a second location.',status:'approved',since:NOW-58*DAY,rev:124500,costs:48200,cash:76300},
+ {id:'b2',name:'PixelPro Studio',owner:'m4',cat:'Digital Services',desc:'Event posters, logos, and social graphics designed on request.',plan:'Design gig service with a 3-day turnaround. Tiered pricing for logos, posters, and social packs. Costs are software time; margin target 80%.',status:'approved',since:NOW-44*DAY,rev:91800,costs:9800,cash:82000},
+ {id:'b3',name:'StudyBuddy',owner:'m5',cat:'Tutoring',desc:'Peer tutoring sessions in math, physics, and Spanish.',plan:'Bookable 40-minute sessions before and after school. Pay-per-session plus a 5-session pack. Recruit two more tutors if demand exceeds 8 sessions weekly.',status:'approved',since:NOW-36*DAY,rev:66000,costs:12000,cash:54000},
+ {id:'b4',name:'Campus Threads',owner:'m3',cat:'Apparel',desc:'Custom tees and hoodies with club and class designs.',plan:'Pre-order drops: collect orders for two weeks, print in batches of 15 to keep inventory risk low. Expand to embroidery if three drops sell out.',status:'approved',since:NOW-29*DAY,rev:88200,costs:61500,cash:26700},
+ {id:'b5',name:'GreenCycle',owner:'m6',cat:'Services',desc:'Weekly recycling pickup for classrooms, sorted for the green team.',plan:'Route-based pickup every Friday. Charge per classroom per month. Needs officer approval for hallway access and a storage bin.',status:'pending',since:NOW-4*DAY,rev:0,costs:0,cash:0},
+];
+const PROD=[
+ {id:'p1',biz:'b1',name:'Fresh fruit cup',cat:'Food',price:450,stock:24,sold:142,kind:'goods'},
+ {id:'p2',biz:'b1',name:'Berry smoothie (pre-order)',cat:'Food',price:620,stock:0,sold:58,kind:'goods'},
+ {id:'p3',biz:'b2',name:'Custom logo design',cat:'Digital',price:3500,stock:99,sold:9,kind:'service'},
+ {id:'p4',biz:'b3',name:'Math tutoring session (40 min)',cat:'Tutoring',price:1500,stock:99,sold:31,kind:'service'},
+ {id:'p5',biz:'b4',name:'Club tee — navy/gold',cat:'Apparel',price:1800,stock:15,sold:26,kind:'goods'},
+ {id:'p6',biz:'b4',name:'Embroidered hoodie',cat:'Apparel',price:3200,stock:6,sold:11,kind:'goods'},
+ {id:'p7',biz:'b3',name:'Finals study planner (PDF)',cat:'Digital',price:300,stock:99,sold:47,kind:'goods'},
+ {id:'p8',biz:'b2',name:'Event poster pack (3 sizes)',cat:'Digital',price:2200,stock:99,sold:14,kind:'service'},
+];
+const JOBS=[
+ {id:'j1',title:'Market Recap Analyst',unit:'per weekly recap',rate:25000,desc:'Publish a five-line market recap in the club channel every Friday.',holder:null,open:true},
+ {id:'j2',title:'Event Setup Crew',unit:'per event',rate:15000,desc:'Arrange chairs, signage, and the demo table before club events.',holder:'m7',open:false},
+ {id:'j3',title:'Newsletter Writer',unit:'per issue',rate:20000,desc:'Write one issue of the monthly club newsletter.',holder:'m8',open:true},
+ {id:'j4',title:'Marketplace Store Clerk',unit:'per week',rate:18000,desc:'Verify listings, flag stale stock, and settle the weekly market report.',holder:null,open:true},
+ {id:'j5',title:'Treasurer Assistant',unit:'per week',rate:22000,desc:'Reconcile the club ledger with the treasurer each week. Officer approval required.',holder:'m2',open:false},
+];
+const MISSIONS=[
+ {id:'ms1',title:'First Trade',desc:'Execute your first simulated stock order.',reward:10000},
+ {id:'ms2',title:'Diversifier',desc:'Hold positions in 3 different stocks at once.',reward:15000},
+ {id:'ms3',title:'Entrepreneur',desc:'Submit a business plan for officer approval.',reward:25000},
+ {id:'ms4',title:'Super Saver',desc:'Grow your savings balance past ◈500.',reward:12000},
+ {id:'ms5',title:'Market Reporter',desc:'Get hired for the Market Recap Analyst job.',reward:20000},
+];
+const GOALS=[{id:'g1',name:'Emergency fund',target:50000,saved:32000},{id:'g2',name:'New laptop',target:80000,saved:12500}];
+const CATLABEL={income:'Salary',payout:'Mission',interest:'Interest',spend:'Purchase',purchase:'Marketplace',trade:'Trade',transfer:'Transfer',goal:'Savings move',start:'Starting balance',sale:'Sale',fee:'Fee',exp:'Expense',admin:'Adjustment'};
+
+/* ---------- ledger (source of truth) ---------- */
+const TX=[];
+const post=(ts,kind,actor,memo,lines,ref)=>{const t={id:uid('tx'),ts,kind,actor,memo,ref:ref||'',lines};TX.push(t);return t};
+const bal=acct=>TX.reduce((s,t)=>s+t.lines.reduce((x,[a,v])=>a===acct?x+v:x,0),0);
+const wallet=m=>bal(m+':w'),savings=m=>bal(m+':s');
+const stock=t=>STOCKS.find(s=>s.t===t);
+const price=t=>{const s=stock(t);return s.hist[s.hist.length-1]};
+const px=t=>{const s=stock(t);return s.hist[s.hist.length-2]};
+const holds=m=>HOLD.filter(h=>h.m===m);
+const pVal=m=>holds(m).reduce((s,h)=>s+h.q*price(h.t),0);
+const pBasis=m=>holds(m).reduce((s,h)=>s+h.q*h.cb,0);
+const pPrev=m=>holds(m).reduce((s,h)=>s+h.q*(stock(h.t).hist[stock(h.t).hist.length-2]),0);
+const bizEq=m=>BUS.filter(b=>b.owner===m&&b.status==='approved').reduce((s,b)=>s+b.val,0);
+const netWorth=m=>wallet(m)+savings(m)+pVal(m)+bizEq(m);
+const txns=m=>TX.filter(t=>t.lines.some(([a])=>a.startsWith(m+':'))).slice().reverse();
+const INC=['income','payout','interest','refund'],EXP=['spend','purchase','trade','fee'];
+const cashflow=(m,wks)=>{const out=[];for(let w=wks-1;w>=0;w--){const a=NOW-(w+1)*7*DAY,b=NOW-w*7*DAY;let inc=0,exp=0;for(const t of TX)if(t.ts>=a&&t.ts<b)for(const[ac,v]of t.lines)if(ac===m+':w'){if(INC.includes(t.kind))inc+=v;else if(EXP.includes(t.kind))exp+=v}out.push({inc,exp})}return out};
+const bizFin=(b,kind,memo,v)=>{post(NOW,kind,ME,memo,[[b.id+':cash',kind==='sale'?v:-v]],b.id);b.cash+=kind==='sale'?v:-v;if(kind==='sale')b.rev+=v;else b.costs+=v;b.val=Math.max(5000,b.cash+(b.rev-b.costs)*CFG.bizMult)};
+const bizTx=b=>TX.filter(t=>t.lines.some(([a])=>a.startsWith(b.id+':'))).slice().reverse();
+const goalPct=g=>Math.min(100,Math.round(g.saved/g.target*100));
+
+/* ---------- seed data ---------- */
+(function seed(){
+ const d=n=>NOW-n*DAY;
+ post(d(30),'start','sys','Starting balance — Business & Finance Club',[['m1:w',100000]],'rule:start');
+ post(d(29),'income','sys','Salary — Event Setup Crew',[['m1:w',25000],['sys:t',-25000]],'rule:job');
+ post(d(28),'goal','m1','Move to savings — emergency fund',[['m1:w',-30000],['m1:s',30000]],'goal:g1');
+ post(d(27),'trade','m1','Buy 6 AURX @ ◈79.50 (fee ◈2.38)',[['m1:w',-47700]],'o1');
+ post(d(25),'income','m4','Marketplace sale — math tutoring session',[['m1:w',1500],['m4:w',-1500]],'sale');
+ post(d(24),'spend','m1','Orchard Cart — fruit cup',[['m1:w',-850],['b1:cash',850]],'b1');
+ post(d(22),'trade','m1','Buy 10 SOLQ @ ◈39.50 (fee ◈1.98)',[['m1:w',-39500]],'o2');
+ post(d(20),'income','sys','Salary — Event Setup Crew',[['m1:w',25000],['sys:t',-25000]],'rule:job');
+ post(d(18),'payout','sys','Mission reward — First Trade',[['m1:w',10000],['sys:t',-10000]],'ms1:claim');
+ post(d(15),'trade','m1','Buy 5 PYXL @ ◈45.00 (fee ◈1.13)',[['m1:w',-22500]],'o3');
+ post(d(14),'interest','sys','Savings interest — 0.40% weekly',[['m1:s',160],['sys:t',-160]],'rule:interest');
+ post(d(12),'purchase','m1','Campus Threads — club tee',[['m1:w',-1800],['b4:cash',1800]],'p5');
+ post(d(10),'transfer','m1','Transfer to Jonas Reyes — event snacks',[['m1:w',-5000],['m3:w',5000]],'p2p');
+ post(d(8),'income','sys','Salary — Event Setup Crew',[['m1:w',25000],['sys:t',-25000]],'rule:job');
+ post(d(6),'spend','m1','StudyBuddy — finals study planner',[['m1:w',-300],['b3:cash',300]],'p7');
+ post(d(4),'goal','m1','Move to savings — new laptop',[['m1:w',-10000],['m1:s',10000]],'goal:g2');
+ post(d(2),'interest','sys','Savings interest — 0.40% weekly',[['m1:s',210],['sys:t',-210]],'rule:interest');
+ post(d(1),'spend','m1','Orchard Cart — berry smoothie',[['m1:w',-620],['b1:cash',620]],'p2');
+ for(const m of MEM.slice(1,8)){
+  post(d(30),'start','sys','Starting balance',[[m.id+':w',100000]],'rule:start');
+  const inc=2+Math.floor(rnd()*3);
+  for(let i=0;i<inc;i++)post(d(28-i*6),'income','sys','Salary — club job',[[m.id+':w',Math.round(rr(12000,26000)/500)*500],['sys:t',-20000]],'rule:job');
+  if(rnd()>.4){const dep=Math.round(rr(10000,35000)/1000)*1000;post(d(20),'goal',m.id,'Move to savings',[[m.id+':w',-dep],[m.id+':s',dep]],'goal:g')}
+  const sp=1+Math.floor(rnd()*3);
+  for(let i=0;i<sp;i++){const v=Math.round(rr(400,3200)/50)*50;post(d(24-i*7),'spend',m.id,'Marketplace purchase',[[m.id+':w',-v],[pick(BUS.filter(b=>b.status==='approved')).id+':cash',v]],'p')}
+ }
+ post(d(9),'sale','b1','Event stand — 22 fruit cups',[['b1:cash',9900]],'b1');
+ post(d(7),'exp','b1','Produce restock',[['b1:cash',-5200]],'b1');
+ post(d(6),'sale','b4','Tee drop #3 — 9 orders',[['b4:cash',16200]],'b4');
+ post(d(5),'exp','b4','Print batch — 15 tees',[['b4:cash',-9800]],'b4');
+ post(d(4),'sale','b3','6 tutoring sessions',[['b3:cash',9000]],'b3');
+ post(d(3),'sale','b2','Logo gig — Drama Club',[['b2:cash',3500]],'b2');
+ BUS.forEach(b=>b.val=b.status==='approved'?Math.max(5000,b.cash+(b.rev-b.costs)*CFG.bizMult):0);
+ BUS.filter(b=>b.status==='approved').forEach(b=>{const s=bal(b.id+':cash');TX.unshift({id:uid('tx'),ts:b.since,kind:'start',actor:'sys',memo:'Opening capital — seeded demo snapshot',ref:'seed:'+b.id,lines:[[b.id+':cash',b.cash-s]]})});
+})();
+const NWH=(()=>{const a=[netWorth('m1')];for(let i=0;i<29;i++)a.push(Math.round(a[a.length-1]/(1+rr(-0.008,0.013))));return a.reverse()})();
+const nwHist=()=>ME==='m1'?NWH:(()=>{const a=[netWorth(ME)];for(let i=0;i<29;i++)a.push(Math.round(a[a.length-1]/(1+rr(-0.008,0.013))));return a.reverse()})();
+const PFHL=n=>{const out=[];for(let i=n-1;i>=0;i--)out.push(holds(ME).reduce((s,h)=>{const sh=stock(h.t);return s+h.q*sh.hist[sh.hist.length-1-i]},0));return out};
+const MSP={ms1:()=>ORDERS.filter(o=>o.m===ME).length,ms2:()=>Math.min(3,holds(ME).length),ms3:()=>BUS.filter(b=>b.owner===ME).length,ms4:()=>Math.min(100,Math.round(savings(ME)/500)),ms5:()=>JOBS.filter(j=>j.holder===ME).length};
+const MSPG={ms1:1,ms2:3,ms3:1,ms4:100,ms5:1};
+const msProg=ms=>{const c=MSP[ms.id](),g=MSPG[ms.id];return{done:c>=g,pct:Math.min(100,Math.round(c/g*100))}};
+
+/* ---------- charts (SVG, data-driven, animated) ---------- */
+function lineChart(data,{h=180,stroke='#d9b56b',fmtY=fmt0,anim=true}={}){
+ const w=560,pad=6,mn=Math.min(...data),mx=Math.max(...data),r=mx-mn||1;
+ const X=i=>pad+i*(w-2*pad)/(data.length-1),Y=v=>h-14-(v-mn)/r*(h-30);
+ const pts=data.map((v,i)=>`${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
+ const gid='g'+stroke.replace(/[^a-z0-9]/gi,'');
+ const last=data[data.length-1];
+ const grid=[0.25,.5,.75].map(f=>`<line x1="0" x2="${w}" y1="${(14+f*(h-30)).toFixed(1)}" y2="${(14+f*(h-30)).toFixed(1)}" stroke="rgba(148,163,199,.09)" stroke-width="1"/>`).join('');
+ return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:${h}px;display:block" preserveAspectRatio="none" role="img" aria-label="trend chart">
+ <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${stroke}" stop-opacity=".24"/><stop offset="1" stop-color="${stroke}" stop-opacity="0"/></linearGradient></defs>
+ ${grid}<path class="chart-area" d="M${pad},${h} ${pts} ${w-pad},${h}Z" fill="url(#${gid})"/>
+ <polyline class="${anim?'chart-line':''}" points="${pts}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+ <circle cx="${X(data.length-1)}" cy="${Y(last)}" r="3.4" fill="${stroke}"><animate attributeName="r" values="3.4;5;3.4" dur="2.4s" repeatCount="indefinite"/></circle>
+ <text x="${pad}" y="10" font-size="9.5" fill="#6b7492">${fmtY(mx)}</text><text x="${pad}" y="${h-2}" font-size="9.5" fill="#6b7492">${fmtY(mn)}</text>
+ <text x="4" y="${Y(last)>26?Y(last)-9:Y(last)+17}" font-size="9.5" fill="#95a0bd">now ${fmtY(last)}</text></svg>`;
+}
+function bars(data,labels){
+ const w=560,h=150,mx=Math.max(1,...data.flatMap(d=>[d.inc,-d.exp]))*1.15,bw=13;
+ const rects=data.map((d,i)=>{const x=26+i*(w-40)/data.length,hi=(h-22)*d.inc/mx,he=(h-22)*(-d.exp)/mx,dl=(i*45);
+  return `<rect class="bar-r" style="animation-delay:${dl}ms" x="${x}" y="${(h-18-hi).toFixed(1)}" width="${bw}" height="${Math.max(1.5,hi).toFixed(1)}" rx="3" fill="#3ddc97" opacity=".9"/><rect class="bar-r" style="animation-delay:${dl+70}ms" x="${x+bw+3}" y="${(h-18-he).toFixed(1)}" width="${bw}" height="${Math.max(1.5,he).toFixed(1)}" rx="3" fill="#ff7d7d" opacity=".85"/><text x="${x+bw}" y="${h-5}" font-size="9" fill="#6b7492" text-anchor="middle">${labels[i]}</text>`}).join('');
+ return `<svg viewBox="0 0 ${w} ${h}" style="width:100%;height:${h}px;display:block" role="img" aria-label="income versus expenses">
+ ${[0.33,.66].map(f=>`<line x1="0" x2="${w}" y1="${((h-22)*f+4).toFixed(1)}" y2="${((h-22)*f+4).toFixed(1)}" stroke="rgba(148,163,199,.09)"/>`).join('')}
+ <line x1="0" x2="${w}" y1="${h-18}" y2="${h-18}" stroke="rgba(148,163,199,.18)"/>${rects}</svg>
+ <div class="row" style="gap:16px;justify-content:center;font-size:11px;color:var(--muted)"><span>${ic('arrowup')} Income</span><span>${ic('arrowdn')} Spending</span></div>`;
+}
+function donut(parts){
+ const tot=parts.reduce((s,p)=>s+p.val,0)||1,C=2*Math.PI*15;let off=0;
+ const segs=parts.map((p,i)=>{const f=p.val/tot,d=`<circle r="15" cx="20" cy="20" fill="none" stroke="${p.c}" stroke-width="6" stroke-dasharray="${(f*C).toFixed(2)} ${C}" stroke-dashoffset="${(-off*C).toFixed(2)}" transform="rotate(-90 20 20)" style="animation:segIn .5s ${.1+i*.09}s var(--ease) both"/>`;off+=f;return d}).join('');
+ return `<div class="row" style="gap:18px;align-items:center"><div class="donut-in" style="flex:none"><svg viewBox="0 0 40 40" style="width:104px;height:104px"><circle r="15" cx="20" cy="20" fill="none" stroke="#1a2547" stroke-width="6"/>${segs}</svg></div>
+ <div style="flex:1;min-width:0">${parts.map(p=>`<div class="row between" style="padding:3px 0;font-size:12.5px"><span class="row" style="gap:7px;color:var(--muted)"><i style="width:8px;height:8px;border-radius:3px;background:${p.c};display:inline-block"></i>${esc(p.k)}</span><b style="font-variant-numeric:tabular-nums">${fmt0(p.val)}</b></div>`).join('')}</div></div>`;
+}
+const spark=(h,n=20)=>{const d=h.slice(-n),mn=Math.min(...d),mx=Math.max(...d),r=mx-mn||1;
+ const p=d.map((v,i)=>`${(i*60/(d.length-1)).toFixed(1)},${(16-(v-mn)/r*13+1).toFixed(1)}`).join(' ');
+ return `<svg viewBox="0 0 60 18" style="width:60px;height:18px;display:block"><polyline class="chart-line" points="${p}" fill="none" stroke="${d[d.length-1]>=d[0]?'var(--up)':'var(--down)'}" stroke-width="1.4"/></svg>`};
+
+/* ---------- shared components ---------- */
+const stat=(lb,vl,o={})=>`<div class="stat ${o.gold?'gold':''}"><div class="lb">${o.ic?ic(o.ic):''}${lb}${o.tip?`<span class="tip" data-tip="${o.tip}">${ic('info','ic-s')}</span>`:''}</div><div class="vl ${o.hero?'hero':''}" ${o.cents!=null?`data-cents="${o.cents}"`:''}>${vl}</div><div class="ft">${o.ft||''}</div></div>`;
+const secH=(t,r)=>`<div class="sec-h"><h2>${t}</h2>${r||''}</div>`;
+const empty=(i,t,p,a)=>`<div class="empty">${ic(i)}<b>${t}</b><p>${p}</p>${a||''}</div>`;
+const txnRows=(list,m)=>list.map(t=>{const line=t.lines.find(([a])=>a.startsWith(m+':'))||t.lines[0];const v=line?line[1]:0;
+ return `<tr><td class="tt" style="white-space:normal">${esc(t.memo)}</td><td><span class="badge">${CATLABEL[t.kind]||'—'}</span></td><td class="num">${sgn(v)}</td><td class="num" style="color:var(--faint)">${dstr(t.ts)}</td></tr>`}).join('');
+const tbl=(head,rows)=>`<div class="tblwrap"><table class="tbl">${head?`<thead><tr>${head.map(h=>`<th class="${['Amount','Balance','Value','Price','Change','Cost','Qty'].includes(h)?'num':''}">${h}</th>`).join('')}</tr></thead>`:''}<tbody>${rows||`<tr><td colspan="9">${empty('inbox','Nothing here yet','Activity will appear as you use the economy.')}</td></tr>`}</tbody></table></div>`;
+
+/* ---------- shell / router ---------- */
+const NAV=[['','Overview',[['dashboard','home','Dashboard']]],['','Money',[['wallet','wallet','Wallet & Bank'],['invest','chart','Investing']]],['','Economy',[['businesses','briefcase','Businesses'],['marketplace','store','Marketplace'],['jobs','target','Jobs & Missions']]],['','Progress',[['insights','insight','Insights'],['leaders','trophy','Leaderboards']]],['','Club',[['admin','shield','Administration']]]];
+let route='dashboard',ME='m1',routeArg='';
+const ui={tab:{},q:{},cat:{},range:{pf:'30D',stock:'30D'}};
+function navHtml(){return `<div class="brand"><div class="brand-mark">◈</div><div><b>MH Orbs</b><span>${CFG.club}</span></div></div>`+
+ NAV.map(([,g,items])=>`<div class="nav-group">${g}</div>`+items.map(([id,i,l])=>{const on=route===id||(id==='invest'&&(route==='stock'||route==='portfolio'));
+ const badge=(id==='jobs'&&MISSIONS.some(ms=>msProg(ms).done&&!ms.claimed))?'<span class="nball">!</span>':'';
+ return `<button class="nav-item ${on?'active':''}" onclick="ACT.nav('${id}')">${ic(i)}${l}${badge}</button>`}).join('')).join('')+
+ `<div class="side-foot">Prototype · <b>Demo data</b><br>Simulated currency. Not real money.</div>`}
+function topHtml(){const me=member(ME),t=PAGE[route]||PAGE.dashboard;
+ return `<button class="burger" onclick="ACT.burger()" aria-label="Menu">${ic('menu')}</button>
+ <div style="min-width:0"><div class="tb-title">${t.title}</div><div class="tb-sub">${t.sub}</div></div>
+ <div class="tb-right"><span class="demo-chip" title="All accounts, prices and transactions are simulated"><span class="dot"></span><span class="demo-txt">Demo data</span></span>
+ <button class="userchip" onclick="ACT.userMenu(event)" aria-label="Account menu"><div class="avatar">${initials(me.name)}</div><div class="meta" style="text-align:left"><div class="nm">${esc(me.name)}</div><div class="rl">${me.role==='member'?'Member':me.role==='officer'?'Club Officer':'Faculty Advisor'}</div></div></button></div>`}
+function render(){const want='#/'+route+(routeArg?'/'+routeArg:'');if(location.hash!==want)location.hash=want;$('#sidebar').innerHTML=navHtml();$('#sidebar').classList.remove('open');$('#topbar').innerHTML=topHtml();const v=$('#view');v.innerHTML=`<div class="content"><div class="page">${(PAGE[route]||PAGE.dashboard).render()}</div></div>`;countUps();splitReveal();if(route==='dashboard')mountOrb();window.scrollTo({top:0,behavior:'smooth'})}
+function member(id){return byId(MEM,id)}
+function rezone(){const z=document.querySelector('#zone');if(z&&PAGE[route].zone)z.innerHTML=`<div class="stagger" style="display:contents">`+PAGE[route].zone()+`</div>`}
+
+/* ---------- toasts / modal / fx ---------- */
+function toast(msg,sub,kind='ok'){const t=document.createElement('div');t.className='toast '+kind;t.innerHTML=`${ic(kind==='ok'?'check':kind==='err'?'alert':'info')}<div>${msg}${sub?`<small>${sub}</small>`:''}</div>`;$('#toasts').append(t);setTimeout(()=>{t.style.transition='opacity .35s,transform .35s';t.style.opacity='0';t.style.transform='translateX(24px)';setTimeout(()=>t.remove(),360)},4200)}
+function modal(html,cls=''){$('#modal-root').innerHTML=`<div class="overlay" onclick="if(event.target===this)ACT.closeModal()"><div class="modal ${cls}" role="dialog" aria-modal="true">${html}</div></div>`;const f=document.querySelector('#modal-root input,#modal-root select');if(f)setTimeout(()=>f.focus(),80)}
+const closeModal=()=>{$('#modal-root').innerHTML=''};
+function busy(btn,fn,ms=560){btn.disabled=true;const old=btn.innerHTML;btn.innerHTML='<span class="spin"></span>Processing…';setTimeout(()=>{btn.disabled=false;btn.innerHTML=old;fn()},ms)}
+const mHead=t=>`<div class="m-head"><h3>${t}</h3><button class="iconbtn" onclick="ACT.closeModal()" aria-label="Close">${ic('x')}</button></div>`;
+function countUps(){document.querySelectorAll('[data-cents]').forEach(el=>{const target=+el.dataset.cents;if(!target||el.dataset.done)return;el.dataset.done='1';const t0=performance.now(),dur=750,from=target*.5;
+ const step=now=>{const p=Math.min(1,(now-t0)/dur),e=1-Math.pow(1-p,3);el.textContent=fmt(Math.round(from+(target-from)*e));if(p<1)requestAnimationFrame(step)};
+ requestAnimationFrame(step)})}
+/* ---------- premium motion: split-text reveals, lottie orb, fluid route sweeps ---------- */
+const ORB_LOTTIE={v:"5.7.4",fr:30,ip:0,op:90,w:200,h:200,nm:"orb",ddd:0,assets:[],layers:[{ddd:0,ind:1,ty:4,nm:"pulse",sr:1,ks:{o:{a:0,k:100},r:{a:0,k:0},p:{a:0,k:[100,100,0]},a:{a:0,k:[0,0,0]},s:{a:1,k:[{t:0,s:[70,70,100],i:{x:.4,y:1},o:{x:.6,y:0}},{t:45,s:[118,118,100],i:{x:.4,y:1},o:{x:.6,y:0}},{t:90,s:[70,70,100]}]}},ao:0,shapes:[{ty:"gr",it:[{ty:"el",p:{a:0,k:[0,0]},s:{a:0,k:[110,110]},nm:"e"},{ty:"fl",c:{a:0,k:[0.85,0.71,0.42,1]},o:{a:0,k:38},nm:"f"},{ty:"tr",p:{a:0,k:[0,0]},a:{a:0,k:[0,0]},s:{a:0,k:[100,100]},r:{a:0,k:0},o:{a:0,k:100}}],nm:"g"}],ip:0,op:90,st:0}]};
+function splitReveal(){document.querySelectorAll('[data-split]').forEach(el=>{if(el.dataset.spDone)return;el.dataset.spDone='1';const words=el.textContent.trim().split(' ');el.setAttribute('aria-label',el.textContent);el.innerHTML=words.map((w,i)=>`<span class="spw" style="animation-delay:${i*45}ms">${esc(w)}</span>`).join(' ')})}
+function mountOrb(){try{if(typeof lottie==='undefined')return;const c=document.getElementById('lottie-orb');if(!c)return;lottie.loadAnimation({container:c,renderer:'svg',loop:true,autoplay:true,animationData:JSON.parse(JSON.stringify(ORB_LOTTIE))});c.style.display='block';const s=document.getElementById('orb-svg');if(s)s.style.display='none'}catch(e){}}
+function sweepTo(r,arg){const w=document.getElementById('wipe');if(w){w.classList.remove('go');void w.offsetWidth;w.classList.add('go');setTimeout(()=>w.classList.remove('go'),620)}setTimeout(()=>{route=r;routeArg=arg||'';render()},200)}
+/* ---------- pages ---------- */
+const PAGE={};
+PAGE.dashboard={title:'Dashboard',sub:'Your position in the club economy',render(){
+ const nw=netWorth(ME),wal=wallet(ME),sav=savings(ME),pv=pVal(ME),be=bizEq(ME),cf=cashflow(ME,8),nwv=nwHist();
+ const labels=cf.map((_,i)=>dstr(NOW-(cf.length-i)*7*DAY));
+ const movers=STOCKS.map(s=>({s,d:pct(price(s.t),px(s.t))})).sort((a,b)=>b.d-a.d);
+ const ms=MISSIONS.map(m=>({...m,p:msProg(m)})).sort((a,b)=>b.p.pct-a.p.pct);
+ const first=member(ME).name.split(' ')[0];
+ const tk=STOCKS.map(s=>{const d=pct(price(s.t),px(s.t));return `<span class="tk-item"><b>${esc(s.t)}</b> ${fmt(price(s.t))} <span class="dlt ${d>=0?'up':'down'}">${d>=0?'+':''}${d.toFixed(2)}%</span></span>`}).join('');
+ return `<section class="hero" aria-label="Overview">
+ <div class="hero-glow" aria-hidden="true"></div>
+ <div class="hero-in">
+  <div class="hero-copy">
+   <span class="hero-kicker">${ic('insight')} Business &amp; Finance Club</span>
+   <h1 data-split>Welcome back, ${esc(first)}</h1>
+   <p class="hero-sub">Every orb in this club moves through one immutable ledger — investments, ventures, missions, and trades all flow from the same source of truth.</p>
+   <div class="hero-actions"><button class="btn primary" onclick="ACT.nav('invest')">${ic('chart')} Start investing</button><button class="btn ghost" onclick="ACT.nav('marketplace')">${ic('store')} Explore the marketplace</button></div>
+  </div>
+  <div class="hero-visual" aria-hidden="true"><div class="orbwrap tilt" id="orbwrap">
+   <div id="lottie-orb"></div>
+   <svg class="orb" id="orb-svg" viewBox="0 0 200 200">
+    <defs><radialGradient id="orbg"><stop offset="0" stop-color="#f2d69d"/><stop offset=".55" stop-color="#d9b56b"/><stop offset="1" stop-color="rgba(217,181,107,0)"/></radialGradient></defs>
+    <ellipse class="ring r1" cx="100" cy="100" rx="86" ry="34" fill="none" stroke="rgba(217,181,107,.5)" stroke-width="1" stroke-dasharray="3 7"/>
+    <ellipse class="ring r2" cx="100" cy="100" rx="70" ry="70" fill="none" stroke="rgba(122,165,248,.35)" stroke-width="1" stroke-dasharray="2 6"/>
+    <ellipse class="ring r3" cx="100" cy="100" rx="54" ry="18" fill="none" stroke="rgba(61,220,151,.3)" stroke-width="1" stroke-dasharray="1 5"/>
+    <g class="orbit o1"><circle cx="100" cy="14" r="4" fill="#f2d69d"/></g>
+    <g class="orbit o2"><circle cx="100" cy="30" r="3" fill="#7aa5f8"/></g>
+    <circle class="core" cx="100" cy="100" r="30" fill="url(#orbg)"/>
+    <text x="100" y="107" text-anchor="middle" font-size="19" fill="#171307" font-weight="800">◈</text>
+    <circle class="spark" cx="160" cy="52" r="1.6" fill="#f2d69d" style="animation-delay:-1.6s"/>
+    <circle class="spark" cx="34" cy="140" r="1.4" fill="#7aa5f8" style="animation-delay:-3.1s"/>
+    <circle class="spark" cx="140" cy="160" r="1.2" fill="#3ddc97"/>
+   </svg>
+  </div></div>
+ </div>
+ <div class="ticker"><span class="tk-label">${ic('chart')} Market pulse</span><div class="tk-view"><div class="tk-track">${tk}${tk}</div></div></div>
+ </section>
+ <div class="grid hero-grid stagger" style="grid-template-columns:1.7fr 1fr 1fr 1fr">
+ ${stat('Net worth',fmt(nw),{cents:nw,hero:true,gold:true,ic:'coins',tip:'Wallet + savings + investments + business equity − liabilities. Internal moves are never double-counted.',ft:(ME==='m1'?dlt(nw,nwv[22]):'<span class="dlt flat">'+ic('minus')+'demo</span>')+' <span>vs 7 days ago</span>'})}
+ ${stat('Wallet',fmt(wal),{cents:wal,ic:'wallet',ft:'Available to spend'})}
+ ${stat('Savings',fmt(sav),{cents:sav,ic:'pig',ft:CFG.interestWkPct.toFixed(2)+'% weekly interest'})}
+ ${stat('Investments',fmt(pv),{cents:pv,ic:'chart',ft:dlt(pv,pPrev(ME))+' today · '+holds(ME).length+' holdings'})}</div>
+ <div class="grid g23 mt stagger">
+ <div>
+ <div class="card"><div class="spread"><div><h3>${ic('chart')} Portfolio performance</h3><div class="sub">Market value of your holdings at sample quotes</div></div>
+ <div class="row">${['30D','90D'].map(r=>`<button class="chip ${ui.range.pf===r?'on':''}" onclick="ACT.range('pf','${r}')">${r}</button>`).join('')}</div></div>
+ <div class="mt">${lineChart(PFHL(ui.range.pf==='90D'?90:30))}</div></div>
+ <div class="card mt"><div class="spread"><div><h3>${ic('coins')} Income vs spending</h3><div class="sub">Last 8 weeks, wallet ledger only (moves excluded)</div></div>
+ <span class="badge gold">Savings rate ${Math.max(0,Math.round((cf[7].inc-cf[7].exp)/(cf[7].inc||1)*100))}%</span></div>
+ <div class="mt">${bars(cf,labels)}</div></div>
+ <div class="card mt"><div class="spread"><div><h3>${ic('doc')} Recent transactions</h3><div class="sub">Immutable ledger entries</div></div><button class="btn ghost xs" onclick="ACT.nav('wallet')">View all</button></div>
+ <div class="mt">${tbl(['Activity','Category','Amount','Date'],txnRows(txns(ME).slice(0,7),ME))}</div></div>
+ </div>
+ <div>
+ <div class="card"><h3>${ic('star')} Quick actions</h3><div class="grid g2 mt" style="gap:9px">
+ <button class="btn ghost" onclick="ACT.transfer()">${ic('send')} Send orbs</button>
+ <button class="btn ghost" onclick="ACT.moveSave('in')">${ic('pig')} To savings</button>
+ <button class="btn ghost" onclick="ACT.nav('invest')">${ic('chart')} Trade</button>
+ <button class="btn ghost" onclick="ACT.nav('marketplace')">${ic('store')} Shop</button></div>
+ ${be?`<button class="btn ghost full" style="margin-top:9px" onclick="ACT.nav('businesses')">${ic('briefcase')} My business equity · ${fmt(be)}</button>`:`<button class="btn primary full" style="margin-top:9px" onclick="ACT.newBiz()">${ic('plus')} Start a business</button>`}</div>
+ <div class="card mt"><div class="spread"><h3>${ic('target')} Savings goals</h3><button class="btn ghost xs" onclick="ACT.goalOpen()">Add</button></div>
+ ${GOALS.map(g=>`<div style="margin-top:10px"><div class="spread"><span style="font-size:12.5px;font-weight:600">${esc(g.name)}</span><span style="font-size:11px;color:var(--muted)">${goalPct(g)}%</span></div><div class="progress" style="margin-top:5px"><i style="width:${goalPct(g)}%"></i></div></div>`).join('')}</div>
+ <div class="card mt"><div class="spread"><h3>${ic('star')} Missions</h3><button class="btn ghost xs" onclick="ACT.nav('jobs')">All</button></div>
+ ${ms.slice(0,3).map(m=>`<div style="margin-top:10px"><div class="spread"><span style="font-size:12.5px;font-weight:600">${esc(m.title)}</span><span class="badge ${m.claimed?'gold':''}">${m.claimed?'Claimed':'+'+fmt0(m.reward)}</span></div><div class="progress" style="margin-top:5px"><i class="${m.p.pct>=100?'up':''}" style="width:${m.p.pct}%"></i></div></div>`).join('')}</div>
+ <div class="card mt"><div class="spread"><h3>${ic('chart')} Market highlights</h3><button class="btn ghost xs" onclick="ACT.refreshMarket()">Refresh</button></div>
+ ${[movers[0],movers[1],movers[movers.length-1]].map(m=>`<div class="row between" style="padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer" onclick="ACT.go('stock/${m.s.t}')"><div><div style="font-size:13px;font-weight:600">${esc(m.s.n)}</div><div style="font-size:11px;color:var(--muted)">${m.s.t} · ${m.s.s}</div></div><div class="row" style="gap:12px">${fmt(price(m.s.t))}${dlt(price(m.s.t),px(m.s.t))}</div></div>`).join('')}
+ <div class="sub" style="margin-top:8px;display:flex;align-items:center;gap:6px">${ic('info','ic-s')} Sample quotes — no live provider connected</div></div>
+ <div class="card mt"><div class="spread"><h3>${ic('briefcase')} Business pulse</h3><button class="btn ghost xs" onclick="ACT.nav('businesses')">All</button></div>
+ ${BUS.filter(b=>b.status==='approved').sort((a,b)=>b.val-a.val).slice(0,3).map(b=>`<div class="row between" style="padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer" onclick="ACT.go('biz/${b.id}')"><div><div style="font-size:13px;font-weight:600">${esc(b.name)}</div><div style="font-size:11px;color:var(--muted)">by ${esc(member(b.owner).name)}</div></div><b style="font-variant-numeric:tabular-nums">${fmt0(b.val)}</b></div>`).join('')}</div>
+ </div></div>`}};
+
+PAGE.wallet={title:'Wallet & Bank',sub:'Cash, savings, and every ledger entry',render(){
+ const wal=wallet(ME),sav=savings(ME),inc=cashflow(ME,1)[0]?cashflow(ME,1)[0].inc:0,tab=ui.tab.wallet||'all';
+ const all=txns(ME),list=all.filter(t=>tab==='all'||(tab==='in'&&INC.includes(t.kind))||(tab==='out'&&EXP.includes(t.kind))||(tab==='moves'&&!INC.includes(t.kind)&&!EXP.includes(t.kind)));
+ const spend={};for(const t of TX)if(t.ts>NOW-30*DAY)for(const[a,v]of t.lines)if(a===ME+':w'&&v<0&&t.kind!=='goal'){const c=({spend:'Purchases',purchase:'Marketplace',trade:'Investing',transfer:'Transfers',fee:'Fees'}[t.kind]||'Other');spend[c]=(spend[c]||0)-v}
+ const parts=Object.entries(spend).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([k,v],i)=>({k,val:v,c:['#d9b56b','#7aa5f8','#3ddc97','#c084fc','#ff9f7a'][i]}));
+ return `<div class="page"><div class="grid g4 stagger">${stat('Wallet',fmt(wal),{cents:wal,ic:'wallet',ft:'Available now'})}${stat('Savings',fmt(sav),{cents:sav,ic:'pig',ft:CFG.interestWkPct.toFixed(2)+'% weekly interest'})}${stat('Income · 7 days',fmt(inc),{ic:'arrowup',ft:'Salaries, sales, missions'})}${stat('Goals progress',GOALS.length?Math.round(GOALS.reduce((s,g)=>s+goalPct(g),0)/GOALS.length)+'%':'—',{ic:'target',ft:GOALS.map(g=>g.name).join(' · ')})}</div>
+ <div class="grid g23 mt stagger"><div class="card">
+ <div class="spread"><div><h3>${ic('doc')} Transaction history</h3><div class="sub">The ledger is the source of truth — entries are never overwritten</div></div>
+ <div class="row wrap">${[['all','All'],['in','Income'],['out','Spending'],['moves','Moves']].map(([k,l])=>`<button class="chip ${tab===k?'on':''}" onclick="ACT.tab('wallet','${k}')">${l}</button>`).join('')}</div></div>
+ <div class="mt">${tbl(['Activity','Category','Amount','Date'],txnRows(list,ME))}</div></div>
+ <div><div class="card"><h3>${ic('send')} Move money</h3><div class="sub">Moves between your own accounts are not income or expenses</div>
+ <div class="grid mt" style="gap:9px"><button class="btn primary" onclick="ACT.transfer()">${ic('send')} Send orbs to a member</button>
+ <div class="input-row"><button class="btn ghost" onclick="ACT.moveSave('in')">${ic('pig')} Deposit</button><button class="btn ghost" onclick="ACT.moveSave('out')">${ic('wallet')} Withdraw</button></div></div></div>
+ <div class="card mt"><h3>${ic('target')} Savings goals</h3>${GOALS.map(g=>`<div style="margin-top:10px"><div class="spread"><span style="font-size:12.5px;font-weight:600">${esc(g.name)}</span><span style="font-size:11px;color:var(--muted)">${fmt(g.saved)} / ${fmt(g.target)}</span></div><div class="row" style="margin-top:5px"><div class="progress"><i style="width:${goalPct(g)}%"></i></div><span style="font-size:11px;color:var(--muted);min-width:32px;text-align:right">${goalPct(g)}%</span></div></div>`).join('')}
+ <button class="btn ghost full" style="margin-top:12px" onclick="ACT.goalOpen()">${ic('plus')} Contribute to a goal</button></div>
+ <div class="card mt"><h3>${ic('insight')} Spending mix · 30 days</h3><div class="mt">${parts.length?donut(parts):empty('inbox','No spending yet','Purchases appear here grouped by category.')}</div></div></div></div></div>`}};
+
+PAGE.invest={title:'Investing',sub:'Simulated market · sample quotes — not live prices',zone(){return investZone()},render(){return `<div class="page">
+ <div class="row between wrap" style="margin-bottom:12px"><div class="row" style="flex:1;max-width:360px;position:relative"><input class="input" placeholder="Search company or ticker…" value="${esc(ui.q.stk||'')}" oninput="ACT.q(this.value,'stk')" style="padding-left:34px"><svg class="ic" style="position:absolute;left:10px;top:10px;color:var(--faint)"><use href="#i-search"/></svg></div>
+ <div class="row wrap">${['All','Technology','Energy','Retail','Healthcare','Other'].map(c=>`<button class="chip ${(ui.cat.stk||'All')===c?'on':''}" onclick="ACT.cat('stk','${c}')">${c}</button>`).join('')}</div></div>
+ <div class="notice" style="margin-bottom:12px">${ic('info')}<div><b>Demonstration market.</b> Quotes are generated sample data with simulated movement. Orders execute at the latest sample quote plus a ${(CFG.feeBp/100).toFixed(2)}% platform fee. No live provider is connected in this prototype; when one is configured (server-side key only), this page switches to real delayed quotes.</div></div>
+ <div id="zone"><div class="stagger" style="display:contents">${investZone()}</div></div>
+ <div class="row between mt"><button class="btn ghost" onclick="ACT.nav('portfolio')">${ic('wallet')} View my portfolio</button><button class="btn ghost sm" onclick="ACT.refreshMarket()">${ic('clock')} Simulate next quotes</button></div></div>`}};
+function investZone(){const q=(ui.q.stk||''),c=ui.cat.stk||'All';
+ const rows=STOCKS.filter(s=>(!q||s.n.toLowerCase().includes(q)||s.t.toLowerCase().includes(q))&&(c==='All'||(c==='Other'?['Media','Logistics','Consumer Staples'].includes(s.s):s.s===c)));
+ return tbl(['Company','Sector','Price','Day','Trend','Held'],rows.map(s=>{const h=holds(ME).find(x=>x.t===s.t);
+ return `<tr class="click" onclick="ACT.go('stock/${s.t}')"><td><b>${esc(s.n)}</b> <span class="badge">${s.t}</span></td><td><span class="badge">${s.s}</span></td><td class="num"><b>${fmt(price(s.t))}</b></td><td class="num">${dlt(price(s.t),px(s.t))}</td><td>${spark(s.hist)}</td><td class="num">${h?`<span class="badge gold">${h.q} sh</span>`:'<span style="color:var(--faint)">—</span>'}</td></tr>`}).join('')||null)};
+
+PAGE.stock={title:'Stock detail',sub:'Sample quote · demo dataset — not live data',render(){
+ const s=stock(routeArg)||STOCKS[0],p=price(s.t),prev=px(s.t),h=holds(ME).find(x=>x.t===s.t),rng=ui.range.stock||'30D';
+ const data=s.hist.slice(rng==='30D'?-30:-90),lo=Math.min(...s.hist),hi=Math.max(...s.hist),ords=ORDERS.filter(o=>o.t===s.t&&o.m===ME);
+ return `<div class="page"><button class="btn ghost sm" style="margin-bottom:12px" onclick="ACT.nav('invest')">${ic('arrowdn')} Back to market</button>
+ <div class="grid g23"><div><div class="card">
+ <div class="row between wrap"><div><div class="row"><span style="font-size:20px;font-weight:700">${esc(s.n)}</span><span class="badge gold">${s.t}</span><span class="badge">${s.s}</span></div>
+ <div class="row mt" style="gap:14px"><span style="font-size:26px;font-weight:750;font-variant-numeric:tabular-nums" data-cents="${p}">${fmt(p)}</span>${dlt(p,prev)}</div></div>
+ <div class="row"><button class="btn primary" onclick="ACT.trade('buy','${s.t}')">${ic('plus')} Buy</button><button class="btn ghost" onclick="ACT.trade('sell','${s.t}')" ${h?'':'disabled title="You do not own shares"'}>${ic('minus')} Sell</button></div></div>
+ <div class="sub" style="margin-top:8px">${ic('clock','ic-s')} Sample quote · generated locally · market always open in demo</div>
+ <div class="row mt" style="gap:7px">${['30D','90D'].map(r=>`<button class="chip ${rng===r?'on':''}" onclick="ACT.range('stock','${r}')">${r}</button>`).join('')}</div>
+ <div class="mt">${lineChart(data,{stroke:p>=prev?'#3ddc97':'#ff7d7d',fmtY:fmt})}</div></div>
+ <div class="card mt"><h3>${ic('info')} About ${esc(s.n)}</h3><p class="sub" style="margin-top:6px">${esc(s.n)} is a fictional ${s.s.toLowerCase()} company created for the club's investing curriculum. All prices, ranges, and fundamentals below are sample data.</p>
+ <div class="mt">${[['52-range (sample)',fmt(lo)+' – '+fmt(hi)],['Sample daily volume',(2+(s.b%9))+'k shares'],['Quote source','Demo generator (local)'],['Order pricing rule','Latest sample quote + '+(CFG.feeBp/100).toFixed(2)+'% fee']].map(([k,v])=>`<div class="kv"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('')}</div></div></div>
+ <div><div class="card"><h3>${ic('wallet')} Quick trade</h3><div class="sub">Order summary, validation, and confirmation in one flow</div>
+ <div class="mt">${[['Share price',fmt(p)],['Day change',dlt(p,prev)],['Wallet',fmt(wallet(ME))]].map(([k,v])=>`<div class="kv"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('')}
+ <button class="btn primary full" style="margin-top:10px" onclick="ACT.trade('buy','${s.t}')">Buy ${s.t}</button>
+ <button class="btn ghost full" style="margin-top:9px" onclick="ACT.trade('sell','${s.t}')" ${h?'':'disabled'}>Sell ${s.t}</button></div>
+ ${h?`<div class="card mt"><h3>${ic('chart')} Your position</h3>${[['Shares',h.q],['Avg cost',fmt(h.cb)],['Market value',fmt(h.q*p)],['Unrealized P/L',sgn(h.q*(p-h.cb))+' ('+pct(h.q*p,h.q*h.cb).toFixed(2)+'%)']].map(([k,v])=>`<div class="kv"><span class="k">${k}</span><span class="v">${v}</span></div>`).join('')}</div>`:''}
+ <div class="card mt"><h3>${ic('doc')} My ${s.t} orders</h3><div class="mt">${ords.length?tbl(['Date','Side','Qty','Price','Total'],ords.map(o=>`<tr><td class="tt">${dstr(o.ts)}</td><td><span class="ttype ${o.side==='buy'?'mid':'in'}">${o.side}</span></td><td class="num">${o.q}</td><td class="num">${fmt(o.px)}</td><td class="num">${fmt(o.tot)}</td></tr>`).join('')):empty('inbox','No orders yet','Your fills for this stock will appear here.')}</div></div></div></div></div>`}};
+
+PAGE.portfolio={title:'Portfolio',sub:'Holdings, allocation, and order history',render(){
+ const pv=pVal(ME),pb=pBasis(ME),pl=pv-pb;
+ const cols=['#d9b56b','#7aa5f8','#3ddc97','#c084fc','#ff9f7a','#5eead4'];
+ const rows=holds(ME).map(h=>{const p=price(h.t),v=h.q*p,c=h.q*h.cb;
+ return `<tr class="click" onclick="ACT.go('stock/${h.t}')"><td><b>${esc(stock(h.t).n)}</b> <span class="badge">${h.t}</span></td><td class="num">${h.q}</td><td class="num">${fmt(h.cb)}</td><td class="num">${fmt(p)}</td><td class="num"><b>${fmt(v)}</b></td><td class="num">${sgn(v-c)}<br><span class="dlt ${v>=c?'up':'down'}" style="margin-top:2px">${pct(v,c).toFixed(2)}%</span></td>
+ <td class="num"><button class="btn ghost xs" onclick="event.stopPropagation();ACT.trade('buy','${h.t}')">Buy</button> <button class="btn ghost xs" onclick="event.stopPropagation();ACT.trade('sell','${h.t}')">Sell</button></td></tr>`}).join('');
+ return `<div class="page"><div class="grid g4 stagger">${stat('Market value',fmt(pv),{cents:pv,gold:true,ic:'chart',ft:dlt(pv,pPrev(ME))+' today'})}${stat('Total cost',fmt(pb),{ic:'doc',ft:'Average purchase price incl. fees'})}${stat('Unrealized P/L',sgn(pl),{ic:pl>=0?'arrowup':'arrowdn',ft:`<span class="dlt ${pl>=0?'up':'down'}">${pct(pv,pb).toFixed(2)}%</span> since cost`})}${stat('Positions',holds(ME).length,{ic:'briefcase',ft:'Across '+new Set(holds(ME).map(h=>stock(h.t).s)).size+' sectors'})}</div>
+ <div class="grid g23 mt stagger"><div class="card"><h3>${ic('chart')} Holdings</h3><div class="mt">${tbl(['Stock','Shares','Avg cost','Price','Value','P/L',''],rows)||''}</div></div>
+ <div><div class="card"><h3>${ic('coins')} Allocation</h3><div class="mt">${holds(ME).length?donut(holds(ME).map((h,i)=>({k:stock(h.t).n,val:h.q*price(h.t),c:cols[i%6]}))):empty('inbox','Nothing to allocate','Buy stocks to see your mix.')}</div></div>
+ <div class="card mt"><h3>${ic('doc')} Order history</h3><div class="mt">${ORDERS.filter(o=>o.m===ME).length?tbl(['Date','Stock','Side','Qty','Price','Total'],ORDERS.filter(o=>o.m===ME).slice().reverse().map(o=>`<tr><td class="tt">${dstr(o.ts)}</td><td><b>${o.t}</b></td><td><span class="ttype ${o.side==='buy'?'mid':'in'}">${o.side}</span></td><td class="num">${o.q}</td><td class="num">${fmt(o.px)}</td><td class="num">${fmt(o.tot)}</td></tr>`).join('')):empty('inbox','No orders yet','Executed orders appear here.')}</div></div></div></div></div>`}};
+PAGE.businesses={title:'Businesses',sub:'Member-run ventures and their performance',render(){
+ const cards=BUS.map(b=>{const profit=b.rev-b.costs,mine=b.owner===ME;
+ return `<div class="card hov" onclick="ACT.go('biz/${b.id}')"><div class="spread"><h3>${ic('briefcase')} ${esc(b.name)}</h3>${b.status==='approved'?'<span class="badge gold"><span class="dot"></span>Approved</span>':b.status==='rejected'?'<span class="badge down">Rejected</span>':'<span class="badge blue"><span class="dot"></span>Pending</span>'}</div>
+ <div class="sub">${esc(b.cat)} · by ${esc(member(b.owner).name)}${mine?' (you)':''}</div>
+ <div class="grid g3 mt" style="gap:8px"><div><div class="tag">Revenue</div><b>${fmt0(b.rev)}</b></div><div><div class="tag">Profit</div><b style="color:${profit>=0?'var(--up)':'var(--down)'}">${fmt0(profit)}</b></div><div><div class="tag">${b.status==='approved'?'Valuation':'Status'}</div><b>${b.status==='approved'?fmt0(b.val):'In review'}</b></div></div></div>`}).join('');
+ return `<div class="page"><div class="row between wrap" style="margin-bottom:12px"><button class="btn primary" onclick="ACT.newBiz()">${ic('plus')} Start a business</button><span style="font-size:12px;color:var(--muted)">Business plans are reviewed by club officers</span></div>
+ <div class="grid g3 stagger">${cards}<div class="card hov" style="border-style:dashed;text-align:center;color:var(--muted)" onclick="ACT.newBiz()">${ic('plus','ic-l')}<b style="color:var(--text);display:block;margin:6px 0 3px">Launch your venture</b><span style="font-size:12px">Submit a plan, get approved, sell in the marketplace</span></div></div></div>`}};
+
+PAGE.biz={title:'Business detail',sub:'Revenue, costs, cash, and valuation — kept distinct',render(){
+ const b=biz2(routeArg);if(!b)return `<div class="page">${empty('alert','Business not found','It may have been removed.')}</div>`;
+ const mine=b.owner===ME,profit=b.rev-b.costs,prods=PROD.filter(p=>p.biz===b.id);
+ return `<div class="page"><button class="btn ghost sm" style="margin-bottom:12px" onclick="ACT.nav('businesses')">${ic('arrowdn')} Back to businesses</button>
+ <div class="grid g23"><div><div class="card"><div class="row between wrap"><div><div style="font-size:19px;font-weight:700">${esc(b.name)}</div><div class="sub" style="margin-top:3px">${esc(b.cat)} · by ${esc(member(b.owner).name)}${mine?' (you)':''} · since ${dstr(b.since)}</div></div>${b.status==='approved'?'<span class="badge gold"><span class="dot"></span>Approved</span>':'<span class="badge blue"><span class="dot"></span>Pending review</span>'}</div>
+ <p class="sub" style="margin-top:10px">${esc(b.desc)}</p>
+ <div class="notice mt" style="margin-top:12px">${ic('info')}<div><b>Business plan.</b> ${esc(b.plan)}</div></div></div>
+ <div class="card mt"><h3>${ic('doc')} Activity</h3><div class="mt">${bizTx(b).length?tbl(['Activity','Category','Amount','Date'],txnRows(bizTx(b).slice(0,10),b.id)):empty('inbox','No activity yet','Sales and expenses recorded by the owner appear here.')}</div></div></div>
+ <div><div class="grid g2 stagger">${stat('Revenue',fmt0(b.rev),{ic:'arrowup',ft:'Gross sales recorded'})}${stat('Costs',fmt0(b.costs),{ic:'arrowdn',ft:'Expenses recorded'})}${stat('Profit',fmt0(profit),{ic:'coins',ft:(b.rev?(profit/b.rev*100).toFixed(0):0)+'% margin'})}${stat('Cash',fmt0(bal(b.id+':cash')),{ic:'wallet',ft:'Ledger balance'})}${stat('Valuation',b.status==='approved'?fmt0(b.val):'—',{ic:'briefcase',tip:'Club rule: cash + '+CFG.bizMult+'× profit-to-date. Equity counts toward owner net worth; business cash is not double-counted.'})}${stat('Ownership','100% '+esc(member(b.owner).name),{ic:'star',ft:'Single-founder demo'})}</div>
+ ${mine?`<div class="card mt"><h3>${ic('briefcase')} Manage (owner)</h3><div class="grid g2 mt" style="gap:9px">
+ <button class="btn ghost" onclick="ACT.fin('${b.id}','sale')">${ic('arrowup')} Record sale</button>
+ <button class="btn ghost" onclick="ACT.fin('${b.id}','exp')">${ic('arrowdn')} Record expense</button>
+ <button class="btn ghost" onclick="ACT.addProduct('${b.id}')">${ic('plus')} Add product</button>
+ <button class="btn ghost" onclick="ACT.nav('marketplace')">${ic('store')} View listings</button></div>
+ <div class="sub" style="margin-top:9px">${ic('info','ic-s')} In production these write to the business ledger server-side with officer-auditable rules.</div></div>`:''}
+ <div class="card mt"><h3>${ic('store')} Products & services</h3><div class="mt">${prods.length?prods.map(p=>`<div class="row between" style="padding:9px 0;border-bottom:1px solid var(--line)"><div><div style="font-size:13px;font-weight:600">${esc(p.name)}</div><div style="font-size:11px;color:var(--muted)">${p.cat} · ${p.sold} sold</div></div><div class="row" style="gap:10px"><span style="font-variant-numeric:tabular-nums;font-weight:600">${fmt(p.price)}</span>${mine?`<span class="badge ${p.kind==='service'?'blue':p.stock>0?'up':'down'}">${p.kind==='service'?'Service':p.stock>0?p.stock+' in stock':'Sold out'}</span>`:`<button class="btn primary xs" onclick="ACT.buyProd('${p.id}')" ${p.kind==='goods'&&p.stock<1?'disabled':''}>Buy</button>`}</div></div>`).join(''):empty('inbox','No products yet',mine?'Add your first product to start selling.':'The owner has not listed anything yet.')}</div></div></div></div></div>`}};
+function biz2(id){return BUS.find(b=>b.id===id)}
+
+PAGE.marketplace={title:'Marketplace',sub:'Products and services from club businesses',zone(){return mktZone()},render(){
+ const myBiz=BUS.find(b=>b.owner===ME&&b.status==='approved');
+ return `<div class="page"><div class="row between wrap" style="margin-bottom:12px"><div class="row" style="flex:1;max-width:360px;position:relative"><input class="input" placeholder="Search products…" value="${esc(ui.q.mkt||'')}" oninput="ACT.q(this.value,'mkt')" style="padding-left:34px"><svg class="ic" style="position:absolute;left:10px;top:10px;color:var(--faint)"><use href="#i-search"/></svg></div>
+ <div class="row wrap">${['All','Food','Apparel','Digital','Tutoring'].map(c=>`<button class="chip ${(ui.cat.mkt||'All')===c?'on':''}" onclick="ACT.cat('mkt','${c}')">${c}</button>`).join('')}</div>
+ ${myBiz?`<button class="btn primary" onclick="ACT.addProduct('${myBiz.id}')">${ic('plus')} List a product</button>`:`<button class="btn ghost" onclick="ACT.newBiz()">${ic('briefcase')} Start a business to sell</button>`}</div>
+ <div id="zone"><div class="stagger" style="display:contents">${mktZone()}</div></div></div>`}};
+function mktZone(){const q=(ui.q.mkt||''),c=ui.cat.mkt||'All';
+ const rows=PROD.filter(p=>{const b=BUS.find(x=>x.id===p.biz);return b&&b.status==='approved'&&(!q||p.name.toLowerCase().includes(q))&&(c==='All'||p.cat===c)});
+ return rows.length?`<div class="grid g3 stagger">${rows.map(p=>{const b=BUS.find(x=>x.id===p.biz),mine=b.owner===ME,cant=p.kind==='goods'&&p.stock<1;
+ return `<div class="card hov"><div class="row between"><h3>${ic('store')} ${esc(p.name)}</h3><span class="badge ${p.kind==='service'?'blue':p.stock>0?'up':'down'}">${p.kind==='service'?'Service':p.stock>0?p.stock+' left':'Sold out'}</span></div>
+ <div class="sub">${esc(b.name)} · by ${esc(member(b.owner).name)}${mine?' (you)':''}</div>
+ <div class="spread" style="margin-top:12px"><span style="font-size:17px;font-weight:700" data-cents="${p.price}">${fmt(p.price)}</span>
+ ${mine?'<span class="badge gold">Your listing</span>':`<button class="btn primary sm" onclick="ACT.buyProd('${p.id}')" ${cant?'disabled':''}>${cant?'Sold out':'Buy'}</button>`}</div></div>`}).join('')}</div>`:empty('search','No listings match','Try another search term or category.')};
+
+PAGE.jobs={title:'Jobs & Missions',sub:'Earn through club roles and challenges',render(){
+ const mine=JOBS.filter(j=>j.holder===ME),pays=txns(ME).filter(t=>t.kind==='income'||t.kind==='payout').slice(0,8);
+ return `<div class="page"><div class="grid g23"><div><div class="card"><h3>${ic('briefcase')} Open club jobs</h3><div class="sub">Compensation comes from configured payout rules — never manual balance edits</div>
+ <div class="mt">${JOBS.filter(j=>j.open).map(j=>`<div class="row between wrap" style="padding:11px 0;border-bottom:1px solid var(--line)"><div><div style="font-size:13.5px;font-weight:600">${esc(j.title)}</div><div style="font-size:12px;color:var(--muted);max-width:440px">${esc(j.desc)}</div></div><div class="row" style="gap:12px"><b style="font-variant-numeric:tabular-nums">${fmt0(j.rate)}</b><span style="font-size:11px;color:var(--faint)">${esc(j.unit)}</span><button class="btn primary sm" onclick="ACT.applyJob('${j.id}')">Apply</button></div></div>`).join('')||empty('check','All roles are filled','Check back after the next club meeting.')}</div></div>
+ <div class="card mt"><h3>${ic('target')} Missions & challenges</h3><div class="grid g2 mt" style="gap:11px">
+ ${MISSIONS.map(m=>{const p=msProg(m);return `<div class="card" style="background:var(--panel2);padding:14px"><div class="row between"><b style="font-size:13px">${esc(m.title)}</b><span class="badge ${m.claimed?'gold':p.done?'up':''}">${m.claimed?'Claimed':'+'+fmt0(m.reward)}</span></div>
+ <div style="font-size:11.5px;color:var(--muted);margin:4px 0 8px">${esc(m.desc)}</div>
+ <div class="row" style="gap:9px"><div class="progress"><i class="${p.pct>=100?'up':''}" style="width:${p.pct}%"></i></div><span style="font-size:10.5px;color:var(--faint);min-width:30px;text-align:right">${p.pct}%</span>
+ ${m.claimed?'':`<button class="btn primary xs" onclick="ACT.claim('${m.id}')" ${p.done?'':'disabled'}>Claim</button>`}</div></div>`}).join('')}</div></div></div>
+ <div><div class="card"><h3>${ic('star')} My roles</h3>${mine.length?mine.map(j=>`<div class="row between" style="padding:8px 0;border-bottom:1px solid var(--line)"><span style="font-size:13px;font-weight:600">${esc(j.title)}</span><span class="badge gold">${fmt0(j.rate)} ${esc(j.unit)}</span></div>`).join(''):empty('briefcase','No role yet','Apply for an open job above.')}</div>
+ <div class="card mt"><h3>${ic('clock')} Payout schedule</h3><div class="kv"><span class="k">Cycle</span><span class="v">Every Friday, 15:00</span></div><div class="kv"><span class="k">Source</span><span class="v">Club treasury · rule:job</span></div><div class="kv"><span class="k">Next payout${mine[0]?' ('+esc(mine[0].title)+')':''}</span><span class="v">${mine[0]?fmt0(mine[0].rate):'—'}</span></div></div>
+ <div class="card mt"><h3>${ic('doc')} Earnings history</h3><div class="mt">${pays.length?tbl(['Activity','Category','Amount','Date'],txnRows(pays,ME)):empty('inbox','No earnings yet','Salaries and mission rewards appear here.')}</div></div></div></div></div>`}};
+
+PAGE.insights={title:'Insights',sub:'Trends across your whole economy',render(){
+ const cf=cashflow(ME,8),labels=cf.map((_,i)=>dstr(NOW-(cf.length-i)*7*DAY));
+ const inc=cf.reduce((s,w)=>s+w.inc,0),exp=cf.reduce((s,w)=>s+w.exp,0);
+ const spend={};for(const t of TX)for(const[a,v]of t.lines)if(a===ME+':w'&&v<0&&t.kind!=='goal'){const c=({spend:'Purchases',purchase:'Marketplace',trade:'Investing',transfer:'Transfers',fee:'Fees'}[t.kind]||'Other');spend[c]=(spend[c]||0)-v}
+ const parts=Object.entries(spend).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([k,v],i)=>({k,val:v,c:['#d9b56b','#7aa5f8','#3ddc97','#c084fc','#ff9f7a'][i]}));
+ const myBiz=BUS.filter(b=>b.owner===ME&&b.status==='approved');
+ return `<div class="page"><div class="grid g4 stagger">${stat('Savings rate · 8w',(inc?Math.round((inc-exp)/inc*100):0)+'%',{ic:'pig',ft:'Income '+fmt0(inc)+' · spending '+fmt0(exp)})}${stat('Net worth',fmt0(netWorth(ME)),{cents:netWorth(ME),ic:'coins',ft:'All accounts combined'})}${stat('Savings',fmt0(savings(ME)),{cents:savings(ME),ic:'target',ft:GOALS.map(g=>g.name+' '+goalPct(g)+'%').join(' · ')})}${stat('Invested',fmt0(pVal(ME)),{cents:pVal(ME),ic:'chart',ft:'At sample quotes'})}</div>
+ <div class="grid g2 mt stagger"><div class="card"><h3>${ic('chart')} Net-worth history · 30 days</h3><div class="mt">${lineChart(nwHist())}</div></div>
+ <div class="card"><h3>${ic('coins')} Income vs spending · 8 weeks</h3><div class="mt">${bars(cf,labels)}</div></div>
+ <div class="card"><h3>${ic('coins')} Spending mix · all time</h3><div class="mt">${parts.length?donut(parts):empty('inbox','No spending yet','Category mix appears once you make purchases.')}</div></div>
+ <div class="card"><h3>${ic('target')} Goals progress</h3>${GOALS.map(g=>`<div style="margin-top:12px"><div class="spread"><span style="font-size:13px;font-weight:600">${esc(g.name)}</span><span style="font-size:12px;color:var(--muted)">${fmt(g.saved)} / ${fmt(g.target)}</span></div><div class="progress" style="margin-top:6px"><i class="${goalPct(g)>=100?'up':''}" style="width:${goalPct(g)}%"></i></div></div>`).join('')}</div>
+ <div class="card"><h3>${ic('briefcase')} Business performance</h3>${myBiz.length?myBiz.map(b=>`<div style="margin-top:10px"><div class="spread"><span style="font-size:13px;font-weight:600">${esc(b.name)}</span><b style="font-variant-numeric:tabular-nums">${fmt0(b.rev-b.costs)} profit</b></div><div class="sub">Revenue ${fmt0(b.rev)} · costs ${fmt0(b.costs)} · valuation ${fmt0(b.val)}</div></div>`).join(''):empty('briefcase','No business yet','Start a venture to see revenue, costs, and valuation trends.')}</div>
+ <div class="card"><h3>${ic('chart')} Portfolio allocation</h3><div class="mt">${holds(ME).length?donut(holds(ME).map((h,i)=>({k:h.t,val:h.q*price(h.t),c:['#d9b56b','#7aa5f8','#3ddc97','#c084fc','#ff9f7a'][i%5]}))):empty('inbox','No holdings','Your investment mix appears here.')}</div></div></div></div>`}};
+
+PAGE.leaders={title:'Leaderboards',sub:'Progress measured many ways — not just wealth',render(){
+ const tab=ui.tab.lead||'nw';const tabs=[['nw','Net worth'],['sav','Savings'],['biz','Business margin'],['mis','Missions'],['goal','Goals']];
+ const R=arr=>arr.map(([m,v],i)=>`<tr style="${m.id===ME?'background:var(--goldDim)':''}"><td style="width:44px">${i===0?ic('trophy'):`<b style="color:var(--faint)">${i+1}</b>`}</td><td><div class="row" style="gap:9px"><div class="avatar" style="width:26px;height:26px;font-size:10px">${initials(m.name)}</div><div><b style="font-size:13px">${esc(m.name)}</b>${m.id===ME?' <span class="badge gold">You</span>':''}<div style="font-size:11px;color:var(--muted)">Grade ${m.grade||'—'} · ${m.role}</div></div></div></td><td class="num"><b>${v}</b></td></tr>`).join('');
+ let rows,metric;
+ if(tab==='nw'){metric='Net worth';rows=R(MEM.map(m=>[m,netWorth(m.id)]).sort((a,b)=>b[1]-a[1]).map(([m,v])=>[m,fmt0(v)]))}
+ else if(tab==='sav'){metric='Savings balance';rows=R(MEM.map(m=>[m,savings(m.id)]).sort((a,b)=>b[1]-a[1]).map(([m,v])=>[m,fmt0(v)]))}
+ else if(tab==='biz'){metric='Profit margin (revenue − costs ÷ revenue)';rows=R(BUS.filter(b=>b.status==='approved'&&b.rev).map(b=>[member(b.owner),(b.rev?(b.rev-b.costs)/b.rev*100:0).toFixed(0)+'% · '+esc(b.name)]).sort((a,b)=>parseFloat(b[1])-parseFloat(a[1])))}
+ else if(tab==='mis'){metric='Missions completed (demo ranking)';rows=R(MEM.map((m,i)=>[m,((i*5+3)%6)+' / '+MISSIONS.length]).sort((a,b)=>parseInt(b[1])-parseInt(a[1])))}
+ else{metric='Average goal completion (demo ranking)';rows=R(MEM.map((m,i)=>[m,Math.min(100,18+i*11)+'%']).sort((a,b)=>parseInt(b[1])-parseInt(a[1])))}
+ return `<div class="page"><div class="row wrap" style="margin-bottom:14px">${tabs.map(([k,l])=>`<button class="chip ${tab===k?'on':''}" onclick="ACT.tab('lead','${k}')">${l}</button>`).join('')}</div>
+ <div class="card"><h3>${ic('trophy')} ${metric}</h3><div class="mt">${tbl(['Rank','Member',''],rows)}
+ <div class="sub" style="margin-top:10px;display:flex;gap:6px">${ic('info','ic-s')} Member standings other than your own are illustrative demo data.</div></div></div>`}};
+
+PAGE.admin={title:'Administration',sub:'Officer tools — separate from the member experience',render(){
+ if(member(ME).role==='member')return `<div class="page"><div class="card" style="max-width:620px;margin:40px auto">${empty('shield','Officer access required','This area manages members, approvals, payout rules, and the audit ledger. In the demo, switch to an officer account from the profile menu (top right). A real deployment must enforce roles on the server — hiding this page is not security.')}</div></div>`;
+ const tab=ui.tab.admin||'members';
+ const tabs=[['members','Members'],['approvals','Approvals'],['rules','Economy rules'],['audit','Audit ledger'],['adjust','Adjustments']];
+ let body='';
+ if(tab==='members')body=tbl(['Member','Role','Grade','Wallet','Savings','Portfolio','Net worth'],MEM.map(m=>`<tr><td><b>${esc(m.name)}</b></td><td><span class="badge ${m.role==='member'?'':'gold'}">${m.role}</span></td><td class="num">${m.grade||'—'}</td><td class="num">${fmt0(wallet(m.id))}</td><td class="num">${fmt0(savings(m.id))}</td><td class="num">${fmt0(pVal(m.id))}</td><td class="num"><b>${fmt0(netWorth(m.id))}</b></td></tr>`).join(''));
+ else if(tab==='approvals')body=BUS.filter(b=>b.status==='pending').map(b=>`<div class="card mb"><div class="spread"><h3>${ic('briefcase')} ${esc(b.name)} <span class="badge blue">pending</span></h3><span style="font-size:12px;color:var(--muted)">by ${esc(member(b.owner).name)} · ${dstr(b.since)}</span></div>
+ <p class="sub" style="margin:8px 0">${esc(b.plan)}</p><div class="row" style="gap:9px"><button class="btn primary sm" onclick="ACT.approveBiz('${b.id}',true)">${ic('check')} Approve</button><button class="btn danger sm" onclick="ACT.approveBiz('${b.id}',false)">${ic('x')} Reject</button></div></div>`).join('')||empty('check','No pending plans','New business submissions will appear here.');
+ else if(tab==='rules')body=`<div class="card" style="max-width:560px"><h3>${ic('shield')} Economy configuration</h3><div class="sub">Applies to new grants and future operations (demo — persisted server-side in production)</div>
+ <div class="field" style="margin-top:14px"><label>Starting balance (Orbs)</label><input class="input" id="cf-start" value="${CFG.start/100}"></div>
+ <div class="input-row"><div class="field"><label>Weekly savings interest (%)</label><input class="input" id="cf-int" value="${CFG.interestWkPct}"></div><div class="field"><label>Trade fee (basis points)</label><input class="input" id="cf-fee" value="${CFG.feeBp}"></div></div>
+ <div class="field"><label>Market data mode</label><select class="input" id="cf-mkt"><option>Demo sample data</option><option disabled>Live provider (requires server API key)</option></select></div>
+ <button class="btn primary" onclick="ACT.saveCfg()">${ic('check')} Save configuration</button></div>`;
+ else if(tab==='audit')body=tbl(['Time','Kind','Actor','Description','Amount'],TX.slice(-16).reverse().map(t=>{const l=t.lines.find(([a])=>!a.startsWith('sys'))||t.lines[0];
+ return `<tr><td class="tt" style="color:var(--faint)">${dstrf(t.ts)}</td><td><span class="badge">${t.kind}</span></td><td class="tt">${esc(t.actor)}</td><td style="white-space:normal">${esc(t.memo)} <span class="mono" style="color:var(--faint)">${esc(t.ref)}</span></td><td class="num">${sgn(l[1])}</td></tr>`}).join(''));
+ else body=`<div class="card" style="max-width:560px"><h3>${ic('shield')} Administrative adjustment</h3><div class="sub">Corrections are recorded as new ledger entries — history is never silently overwritten</div>
+ <div class="field" style="margin-top:14px"><label>Member</label><select class="input" id="ad-m">${MEM.filter(m=>m.id!=='m9').map(m=>`<option value="${m.id}">${esc(m.name)}</option>`).join('')}</select></div>
+ <div class="input-row"><div class="field"><label>Amount (Orbs, negative to debit)</label><input class="input" id="ad-amt" placeholder="±0.00"></div><div class="field"><label>Reason (required, audited)</label><input class="input" id="ad-rs" placeholder="e.g. corrected event payout"></div></div>
+ <div id="ad-err"></div><button class="btn primary" onclick="ACT.adjust()">${ic('check')} Post adjustment</button>
+ <div class="sub" style="margin-top:10px">${ic('info','ic-s')} Server-side equivalent: officer-role RPC with idempotency key, reason logging, and non-negative-balance guard.</div></div>`;
+ return `<div class="page"><div class="row wrap" style="margin-bottom:14px">${tabs.map(([k,l])=>`<button class="chip ${tab===k?'on':''}" onclick="ACT.tab('admin','${k}')">${l}</button>`).join('')}</div>${body}</div>`}};
+
+/* ---------- onboarding ---------- */
+const OB={s:0};
+function onbHtml(){const s=OB.s,bar=`<div class="onb-steps">${[0,1,2,3,4].map(i=>`<i class="${i<=s?'on':''}"></i>`).join('')}</div>`,err='<div id="ob-err" style="margin-top:4px"></div>';
+ const bodies=[
+ `<h3 style="margin-bottom:6px">Welcome to MH Orbs</h3><p style="color:var(--muted);font-size:13px;margin-bottom:14px">The simulated economy of the ${CFG.club}. Enter the invitation code you received from a club officer.</p>
+ <div class="field"><label>Invitation code</label><input class="input" id="ob-code" placeholder="e.g. BFC-2026"><div class="hint">Demo: any code starting with BFC is accepted.</div></div>${err}`,
+ `<h3 style="margin-bottom:6px">Choose your display name</h3><p style="color:var(--muted);font-size:13px;margin-bottom:14px">This is how other members see you in transfers, leaderboards, and the marketplace.</p>
+ <div class="field"><label>Display name</label><input class="input" id="ob-name" value="Oumar K." maxlength="24"></div>${err}`,
+ `<h3 style="margin-bottom:12px">Economy rules</h3>
+ <div class="kv"><span class="k">1 · Starting balance</span><span class="v">◈1,000.00 — granted once</span></div>
+ <div class="kv"><span class="k">2 · Earning</span><span class="v">Club jobs, missions, business sales</span></div>
+ <div class="kv"><span class="k">3 · Investing</span><span class="v">Sample-data stocks, 0.50% fee</span></div>
+ <div class="kv"><span class="k">4 · Savings</span><span class="v">0.40% weekly interest</span></div>
+ <div class="kv"><span class="k">5 · Money</span><span class="v">Simulated only — never real</span></div>
+ <label class="row" style="margin-top:14px;cursor:pointer;font-size:13px"><input type="checkbox" id="ob-agree"> I understand this is an educational simulation with virtual currency</label>${err}`,
+ `<h3>Your starting balance is ready</h3><p style="color:var(--muted);font-size:13px;margin:10px 0">Each member receives <b style="color:var(--gold2)">◈1,000.00</b> exactly once, recorded in the club ledger under <span class="mono">rule:start</span>.</p>
+ <div class="card" style="background:var(--panel2)"><div class="kv"><span class="k">Credited to wallet</span><span class="v" style="color:var(--up)">+◈1,000.00</span></div><div class="kv"><span class="k">Current wallet</span><span class="v">${fmt(wallet(ME))}</span></div></div>
+ <p style="color:var(--faint);font-size:12px;margin-top:10px">The demo account already includes 30 days of activity so every chart is populated.</p>`,
+ `<h3>Quick tour</h3><p style="color:var(--muted);font-size:13px;margin:10px 0 14px">Four things to try first:</p>
+ <div class="grid g2" style="gap:9px">${[['wallet','Wallet','Send orbs and grow savings'],['chart','Market','Buy your first sample stock'],['briefcase','Business','Submit a venture plan'],['target','Missions','Claim rewards as you learn']].map(([i,t,d])=>`<div class="card" style="background:var(--panel2);padding:12px">${ic(i)}<b style="display:block;margin:4px 0 2px">${t}</b><span style="font-size:11.5px;color:var(--muted)">${d}</span></div>`).join('')}</div>
+ <p style="color:var(--muted);font-size:13px;margin-top:14px">Your dashboard is ready. Everything you see is demonstration data.</p>`];
+ return bar+`<div class="m-body">${bodies[s]}</div><div class="m-foot">${s>0?`<button class="btn ghost" onclick="ACT.obBack()">Back</button>`:''}<button class="btn primary" onclick="ACT.obNext()">${s<4?'Continue':'Open dashboard'}</button></div>`}
+
+/* ---------- actions (client-side simulations of future server RPCs) ---------- */
+const ACT={
+ nav(id){sweepTo(id)},
+ go(p){const a=p.split('/');sweepTo(a[0],a[1]||'')},
+ burger(){$('#sidebar').classList.toggle('open')},
+ closeModal(){closeModal();const m=document.querySelector('#umenu');if(m)m.remove()},
+ reob(){store.del('mho_ob');OB.s=0;modal(onbHtml(),'onb')},
+ userMenu(e){e.stopPropagation();const old=document.querySelector('#umenu');if(old){old.remove();return}
+  const me=member(ME),other=ME==='m1'?'m9':'m1',o=member(other);
+  $('#topbar').insertAdjacentHTML('beforeend',`<div class="menu" id="umenu" style="display:block"><div class="sec">Signed in (demo)</div>
+  <div class="mi" style="cursor:default"><div class="avatar">${initials(me.name)}</div><div><div style="font-size:13px;font-weight:600">${esc(me.name)}</div><div style="font-size:11px;color:var(--muted)">${me.role}</div></div></div><hr>
+  <button class="mi" onclick="ACT.switchTo('${other}')">${ic('shield')} View as ${esc(o.name)} (${o.role})</button>
+  <button class="mi" onclick="ACT.rules()">${ic('doc')} Economy rules</button>
+  <button class="mi" onclick="ACT.closeModal();ACT.reob()">${ic('star')} Restart onboarding</button></div>`);
+  setTimeout(()=>document.addEventListener('click',function h(ev){if(!ev.target.closest('#umenu')){const m=document.querySelector('#umenu');if(m)m.remove();document.removeEventListener('click',h)}}),10)},
+ switchTo(id){ME=id;const m=document.querySelector('#umenu');if(m)m.remove();render();toast('Viewing as '+member(id).name,'Demo account switch — production uses server auth','info')},
+ rules(){modal(mHead('Economy rules')+`<div class="m-body">${['Starting balance ◈1,000.00 granted exactly once per member (rule:start).','Income comes from club jobs, missions, business sales, and interest.','Transfers between your own wallet and savings are not income or expenses.','Investing uses sample market data; orders execute at the latest sample quote plus a '+(CFG.feeBp/100).toFixed(2)+'% fee.','Savings earn '+CFG.interestWkPct.toFixed(2)+'% weekly interest.','All money is simulated. MH Orbs have no real-world value.'].map(r=>`<div class="kv"><span class="k">•</span><span class="v" style="font-weight:400;text-align:left">${r}</span></div>`).join('')}</div><div class="m-foot"><button class="btn primary" onclick="ACT.closeModal()">Got it</button></div>`)},
+ q(v,k){ui.q[k]=v.toLowerCase();rezone()},
+ cat(k,v){ui.cat[k]=ui.cat[k]===v?'All':v;rezone()},
+ tab(k,v){ui.tab[k]=v;render()},
+ range(k,v){ui.range[k]=v;render()},
+ refreshMarket(){STOCKS.forEach(s=>{s.hist[s.hist.length-1]=Math.max(50,Math.round(price(s.t)*(1+rr(-0.008,0.009))))});render();toast('Sample quotes refreshed','Simulated movement — no live provider connected','info')},
+ transfer(){const opts=MEM.filter(m=>m.id!==ME&&m.role!=='advisor').map(m=>`<option value="${m.id}">${esc(m.name)}${m.role==='officer'?' — officer':''}</option>`).join('');
+  modal(mHead('Send orbs')+`<div class="m-body"><div class="field"><label>Recipient</label><select class="input" id="tf-to">${opts}</select></div>
+  <div class="field"><label>Amount (Orbs)</label><input class="input" id="tf-amt" inputmode="decimal" placeholder="0.00"><div class="hint">Available: ${fmt(wallet(ME))}</div></div>
+  <div class="field"><label>Note (optional)</label><input class="input" id="tf-note" maxlength="60" placeholder="What is it for?"></div><div id="tf-err"></div>
+  <div class="notice">${ic('info')}<div>Simulated transfer. In production this is a server-side, idempotent ledger operation with balance and permission checks.</div></div></div>
+  <div class="m-foot"><button class="btn ghost" onclick="ACT.closeModal()">Cancel</button><button class="btn primary" onclick="ACT.transferReview()">${ic('send')} Review</button></div>`)},
+ transferReview(){const v=amt((document.querySelector('#tf-amt')||{}).value),to=(document.querySelector('#tf-to')||{}).value,note=((document.querySelector('#tf-note')||{}).value||'').trim();ACT._tf={v:v,to:to,note:note};
+  const fail=m=>{const e=document.querySelector('#tf-err');if(e)e.innerHTML=`<div class="err-msg">${ic('alert')} ${m}</div>`;toast('Check the form',m,'err')};
+  if(v==null||v<=0)return fail('Enter a valid positive amount, e.g. 12.50');
+  if(v>wallet(ME))return fail('Insufficient wallet balance ('+fmt(wallet(ME))+')');
+  modal(mHead('Confirm transfer')+`<div class="m-body">
+  <div class="kv"><span class="k">To</span><span class="v">${esc(member(to).name)}</span></div>
+  <div class="kv"><span class="k">Amount</span><span class="v">${fmt(v)}</span></div>
+  ${note?`<div class="kv"><span class="k">Note</span><span class="v">${esc(note)}</span></div>`:''}
+  <div class="kv"><span class="k">Fee</span><span class="v">None</span></div>
+  <div class="kv"><span class="k">Wallet after</span><span class="v" style="color:var(--up)">${fmt(wallet(ME)-v)}</span></div></div>
+  <div class="m-foot"><button class="btn ghost" onclick="ACT.transfer()">Back</button><button class="btn primary" onclick="busy(this,()=>ACT.transferDo())">${ic('check')} Confirm transfer</button></div>`)},
+ transferDo(){const tf=ACT._tf||{},to=member(tf.to);
+  if(!to||to.id===ME){closeModal();return toast('Transfer rejected','Choose a valid recipient','err')}
+  const v=tf.v;
+  if(!v||v<=0){closeModal();return toast('Transfer rejected','Enter a positive amount','err')}
+  if(v>wallet(ME)){closeModal();return toast('Transfer rejected','Insufficient wallet balance','err')}
+  const tx=post(NOW,'transfer',ME,'Transfer to '+to.name+(tf.note?' — '+tf.note:''),[[ME+':w',-v],[to.id+':w',v]],'p2p:'+uid('t'));
+  closeModal();render();toast('Sent '+fmt(v)+' to '+to.name,'Receipt '+tx.id+' · wallet now '+fmt(wallet(ME)))},
+ moveSave(dir){modal(mHead(dir==='in'?'Move to savings':'Withdraw from savings')+`<div class="m-body">
+  <div class="field"><label>Amount (Orbs)</label><input class="input" id="ms-amt" inputmode="decimal" placeholder="0.00"><div class="hint">${dir==='in'?'Wallet: '+fmt(wallet(ME)):'Savings: '+fmt(savings(ME))}</div></div><div id="ms-err"></div>
+  <div class="notice">${ic('info')}<div>Account moves are not income or expenses — they only change where your orbs are held.</div></div></div>
+  <div class="m-foot"><button class="btn ghost" onclick="ACT.closeModal()">Cancel</button><button class="btn primary" onclick="ACT.moveDo(this,'${dir}')">${ic('check')} Confirm</button></div>`)},
+ moveDo(btn,dir){const v=amt((document.querySelector('#ms-amt')||{}).value);
+  const fail=m=>{const e=document.querySelector('#ms-err');if(e)e.innerHTML=`<div class="err-msg">${ic('alert')} ${m}</div>`;toast('Check the amount',m,'err')};
+  if(v==null||v<=0)return fail('Enter a valid positive amount');
+  if(dir==='in'&&v>wallet(ME))return fail('Amount exceeds wallet balance');
+  if(dir==='out'&&v>savings(ME))return fail('Amount exceeds savings balance');
+  busy(btn,()=>{post(NOW,'goal',ME,dir==='in'?'Move to savings':'Withdraw from savings',[[ME+':w',dir==='in'?-v:v],[ME+':s',dir==='in'?v:-v]],'move:'+uid('m'));closeModal();render();toast(dir==='in'?'Moved to savings':'Withdrew from savings',fmt(v)+' · savings now '+fmt(savings(ME)))})},
+ goalOpen(){modal(mHead('Contribute to a savings goal')+`<div class="m-body">
+  <div class="field"><label>Goal</label><select class="input" id="gl-id">${GOALS.map(g=>`<option value="${g.id}">${esc(g.name)} — ${goalPct(g)}%</option>`).join('')}</select></div>
+  <div class="field"><label>Amount (Orbs)</label><input class="input" id="gl-amt" inputmode="decimal" placeholder="0.00"><div class="hint">From wallet: ${fmt(wallet(ME))}</div></div><div id="gl-err"></div></div>
+  <div class="m-foot"><button class="btn ghost" onclick="ACT.closeModal()">Cancel</button><button class="btn primary" onclick="ACT.goalDo(this)">${ic('pig')} Contribute</button></div>`)},
+ goalDo(btn){const v=amt((document.querySelector('#gl-amt')||{}).value),g=byId(GOALS,(document.querySelector('#gl-id')||{}).value);
+  const fail=m=>{const e=document.querySelector('#gl-err');if(e)e.innerHTML=`<div class="err-msg">${ic('alert')} ${m}</div>`;toast('Check the amount',m,'err')};
+  if(v==null||v<=0)return fail('Enter a valid positive amount');
+  if(v>wallet(ME))return fail('Amount exceeds wallet balance');
+  busy(btn,()=>{g.saved+=v;post(NOW,'goal',ME,'Move to savings — '+g.name,[[ME+':w',-v],[ME+':s',v]],'goal:'+g.id);closeModal();render();toast('Contributed '+fmt(v)+' to '+g.name,g.name+': '+fmt(g.saved)+' / '+fmt(g.target)+' ('+goalPct(g)+'%)')})},
+ trade(side,t){const s=stock(t),h=holds(ME).find(x=>x.t===t);
+  if(side==='sell'&&!h)return toast('You do not own this stock','Place a buy order first','err');
+  modal(mHead((side==='buy'?'Buy ':'Sell ')+s.t)+`<div class="m-body">
+  <div class="kv"><span class="k">${esc(s.n)} · sample quote</span><span class="v">${fmt(price(t))} ${dlt(price(t),px(t))}</span></div>
+  <div class="field" style="margin-top:12px"><label>Share quantity</label><input class="input" id="t-qty" inputmode="numeric" value="1" oninput="ACT.tCalc('${side}','${t}')"><div class="hint">${side==='buy'?'Wallet: '+fmt(wallet(ME))+' · fee '+(CFG.feeBp/100).toFixed(2)+'%':'You own: '+(h?h.q:0)+' · avg cost '+fmt(h?h.cb:0)}</div></div>
+  <div id="t-sum"></div></div>
+  <div class="m-foot"><button class="btn ghost" onclick="ACT.closeModal()">Cancel</button><button class="btn primary" onclick="ACT.tradeConfirm('${side}','${t}')">Review order</button></div>`);ACT.tCalc(side,t)},
+ tCalc(side,t){const el=document.querySelector('#t-sum');if(!el)return;const q=parseInt((document.querySelector('#t-qty')||{}).value||'',10)||0;
+  const p=price(t),h=holds(ME).find(x=>x.t===t),fee=Math.round(p*q*CFG.feeBp/10000);let rows='';
+  if(q<1)rows=`<div class="err-msg">${ic('alert')} Enter a quantity of at least 1 share.</div>`;
+  else if(side==='buy'){const tot=p*q+fee,ok=tot<=wallet(ME);
+   rows=`<div class="kv"><span class="k">Order value</span><span class="v">${fmt(p*q)}</span></div><div class="kv"><span class="k">Platform fee</span><span class="v">${fmt(fee)}</span></div><div class="kv"><span class="k">Total cost</span><span class="v">${fmt(tot)}</span></div><div class="kv"><span class="k">Wallet after</span><span class="v" style="color:${ok?'var(--up)':'var(--down)'}">${fmt(wallet(ME)-tot)}</span></div>${ok?'':`<div class="err-msg">${ic('alert')} Total exceeds your wallet balance.</div>`}`}
+  else{const ok=h&&q<=h.q,pl=q*(p-(h?h.cb:0));
+   rows=`<div class="kv"><span class="k">Order value</span><span class="v">${fmt(p*q)}</span></div><div class="kv"><span class="k">Platform fee</span><span class="v">${fmt(fee)}</span></div><div class="kv"><span class="k">You receive</span><span class="v">${fmt(p*q-fee)}</span></div><div class="kv"><span class="k">Position after</span><span class="v">${ok?h.q-q+' sh':'—'}</span></div><div class="kv"><span class="k">Est. P/L</span><span class="v">${sgn(pl)}</span></div>${ok?'':`<div class="err-msg">${ic('alert')} You own ${h?h.q:0} shares — cannot sell ${q}.</div>`}`}
+  el.innerHTML=rows;ACT._tq=q},
+ tradeConfirm(side,t){const q=ACT._tq;if(!q||q<1)return toast('Enter a quantity first','At least 1 share','err');
+  const p=price(t),fee=Math.round(p*q*CFG.feeBp/10000),h=holds(ME).find(x=>x.t===t);
+  if(side==='buy'&&p*q+fee>wallet(ME))return toast('Insufficient funds','Reduce the quantity','err');
+  if(side==='sell'&&(!h||q>h.q))return toast('Not enough shares','Reduce the quantity','err');
+  modal(mHead('Confirm order')+`<div class="m-body">
+  <div class="kv"><span class="k">Order</span><span class="v">${side==='buy'?'BUY':'SELL'} ${q} × ${t}</span></div>
+  <div class="kv"><span class="k">Price (latest sample quote)</span><span class="v">${fmt(p)}</span></div>
+  <div class="kv"><span class="k">${side==='buy'?'Total cost':'You receive'}</span><span class="v">${fmt(side==='buy'?p*q+fee:p*q-fee)}</span></div>
+  <div class="kv"><span class="k">Execution rule</span><span class="v" style="font-weight:400">Sample quote at time of order</span></div></div>
+  <div class="m-foot"><button class="btn ghost" onclick="ACT.trade('${side}','${t}')">Back</button><button class="btn primary" onclick="busy(this,()=>ACT.tradeDo('${side}','${t}',${q}))">${ic('check')} Execute</button></div>`)},
+ tradeDo(side,t,q){const p=price(t),fee=Math.round(p*q*CFG.feeBp/10000);
+  if(side==='buy'){const tot=p*q+fee;if(tot>wallet(ME))return toast('Order rejected','Insufficient funds','err');
+   const o={id:uid('o'),ts:NOW,m:ME,t:t,side:'buy',q:q,px:p,tot:tot,fee:fee};ORDERS.push(o);
+   post(NOW,'trade',ME,'Buy '+q+' '+t+' @ '+fmt(p)+' (fee '+fmt(fee)+')',[[ME+':w',-tot]],o.id);
+   const h=holds(ME).find(x=>x.t===t);if(h){h.cb=Math.round((h.cb*h.q+p*q)/(h.q+q));h.q+=q}else HOLD.push({m:ME,t:t,q:q,cb:p});
+   closeModal();render();toast('Bought '+q+' '+t+' @ '+fmt(p),'Order '+o.id+' executed · wallet '+fmt(wallet(ME)))}
+  else{const h=holds(ME).find(x=>x.t===t);if(!h||q>h.q){closeModal();return toast('Order rejected','Not enough shares','err')}
+   const net=p*q-fee,o={id:uid('o'),ts:NOW,m:ME,t:t,side:'sell',q:q,px:p,tot:net,fee:fee};ORDERS.push(o);
+   post(NOW,'trade',ME,'Sell '+q+' '+t+' @ '+fmt(p)+' (fee '+fmt(fee)+')',[[ME+':w',net]],o.id);
+   const pl=q*(p-h.cb);h.q-=q;if(!h.q)HOLD.splice(HOLD.indexOf(h),1);
+   closeModal();render();toast('Sold '+q+' '+t+' @ '+fmt(p),'Order '+o.id+' · realized '+(pl>=0?'gain':'loss')+' '+fmt(Math.abs(pl)))}},
+ newBiz(){modal(mHead('Start a business')+`<div class="m-body">
+  <div class="field"><label>Business name</label><input class="input" id="nb-name" maxlength="32" placeholder="e.g. Friday Bake Lab"></div>
+  <div class="field"><label>Category</label><select class="input" id="nb-cat"><option>Food & Beverage</option><option>Digital Services</option><option>Tutoring</option><option>Apparel</option><option>Services</option><option>Retail</option></select></div>
+  <div class="field"><label>One-line description</label><input class="input" id="nb-desc" maxlength="90" placeholder="What do you sell?"></div>
+  <div class="field"><label>Business plan (officers review this)</label><textarea class="input" id="nb-plan" placeholder="What you sell, who buys it, expected costs, and how you will price it."></textarea></div><div id="nb-err"></div>
+  <div class="notice">${ic('info')}<div>Submitted plans are reviewed by club officers. In production, creation and all financial writes are enforced server-side.</div></div></div>
+  <div class="m-foot"><button class="btn ghost" onclick="ACT.closeModal()">Cancel</button><button class="btn primary" onclick="ACT.newBizGo(this)">${ic('send')} Submit for approval</button></div>`)},
+ newBizGo(btn){const g=id=>document.querySelector(id)||{value:''};
+  const n=g('#nb-name').value.trim(),d=g('#nb-desc').value.trim(),pl=g('#nb-plan').value.trim(),c=g('#nb-cat').value||'Services';
+  const fail=m=>{const e=document.querySelector('#nb-err');if(e)e.innerHTML=`<div class="err-msg">${ic('alert')} ${m}</div>`;toast('Check the form',m,'err')};
+  if(n.length<3)return fail('Business name must be at least 3 characters.');
+  if(d.length<8)return fail('Add a short description (at least 8 characters).');
+  if(pl.length<40)return fail('Business plan must be at least 40 characters — officers need substance to review.');
+  busy(btn,()=>{BUS.push({id:uid('b'),name:n,owner:ME,cat:c,desc:d,plan:pl,status:'pending',since:NOW,rev:0,costs:0,cash:0,val:0});closeModal();route='businesses';render();toast('Business plan submitted','Pending officer approval — status shows on your business card','info')})},
+ fin(bid,kind){const b=biz2(bid);
+  modal(mHead(kind==='sale'?'Record a sale':'Record an expense')+`<div class="m-body">
+  <div class="field"><label>Amount (Orbs)</label><input class="input" id="fn-amt" inputmode="decimal" placeholder="0.00"><div class="hint">Business cash: ${fmt(bal(bid+':cash'))}</div></div>
+  <div class="field"><label>Description</label><input class="input" id="fn-note" maxlength="70" placeholder="${kind==='sale'?'e.g. 12 fruit cups at the game':'e.g. produce restock'}"></div><div id="fn-err"></div></div>
+  <div class="m-foot"><button class="btn ghost" onclick="ACT.closeModal()">Cancel</button><button class="btn primary" onclick="ACT.finDo(this,'${bid}','${kind}')">${ic('check')} Record</button></div>`)},
+ finDo(btn,bid,kind){const b=biz2(bid),v=amt((document.querySelector('#fn-amt')||{}).value),note=((document.querySelector('#fn-note')||{}).value||'').trim();
+  const fail=m=>{const e=document.querySelector('#fn-err');if(e)e.innerHTML=`<div class="err-msg">${ic('alert')} ${m}</div>`;toast('Check the form',m,'err')};
+  if(v==null||v<=0)return fail('Enter a valid positive amount.');
+  if(kind==='exp'&&v>bal(bid+':cash'))return fail('Expense would make business cash negative.');
+  busy(btn,()=>{bizFin(b,kind,(kind==='sale'?'Sale':'Expense')+(note?' — '+note:''),v);closeModal();render();toast((kind==='sale'?'Sale recorded: +':'Expense recorded: −')+fmt(v),b.name+' · valuation now '+fmt0(b.val))})},
+ addProduct(bid){modal(mHead('List a product')+`<div class="m-body">
+  <div class="field"><label>Product or service name</label><input class="input" id="np-name" maxlength="48"></div>
+  <div class="input-row"><div class="field"><label>Price (Orbs)</label><input class="input" id="np-price" inputmode="decimal" placeholder="0.00"></div>
+  <div class="field"><label>Type</label><select class="input" id="np-kind" onchange="var w=document.getElementById('np-stock-w');if(w)w.style.display=this.value==='service'?'none':'block'"><option value="goods">Goods (has stock)</option><option value="service">Service</option></select></div></div>
+  <div class="field" id="np-stock-w"><label>Initial stock</label><input class="input" id="np-stock" inputmode="numeric" value="10"></div><div id="np-err"></div></div>
+  <div class="m-foot"><button class="btn ghost" onclick="ACT.closeModal()">Cancel</button><button class="btn primary" onclick="ACT.addProdDo(this,'${bid}')">${ic('plus')} Create listing</button></div>`)},
+ addProdDo(btn,bid){const g=id=>document.querySelector(id)||{value:''};
+  const n=g('#np-name').value.trim(),v=amt(g('#np-price').value),kind=g('#np-kind').value||'goods',st=parseInt(g('#np-stock').value||'0',10)||0;
+  const fail=m=>{const e=document.querySelector('#np-err');if(e)e.innerHTML=`<div class="err-msg">${ic('alert')} ${m}</div>`;toast('Check the form',m,'err')};
+  if(n.length<3)return fail('Name must be at least 3 characters.');
+  if(v==null||v<50)return fail('Price must be at least ◈0.50.');
+  if(kind==='goods'&&st<1)return fail('Goods need initial stock of at least 1.');
+  busy(btn,()=>{const b=biz2(bid);PROD.push({id:uid('p'),biz:bid,name:n,cat:b.cat.split(' ')[0],price:v,stock:kind==='goods'?st:99,sold:0,kind:kind});closeModal();render();toast('Listing created: '+n,'Sells for '+fmt(v)+' in the marketplace')})},
+ approveBiz(id,ok){const b=biz2(id);b.status=ok?'approved':'rejected';if(ok)b.val=Math.max(5000,b.cash+(b.rev-b.costs)*CFG.bizMult);render();toast(ok?b.name+' approved':b.name+' rejected',ok?'It can now list products in the marketplace.':'The founder can submit a revised plan.')},
+ buyProd(id){const p=byId(PROD,id),b=biz2(p.biz);
+  if(b.owner===ME)return toast('This is your own listing','You cannot buy from yourself','info');
+  if(p.kind==='goods'&&p.stock<1)return toast('Sold out','No stock available to deliver','err');
+  if(p.price>wallet(ME))return toast('Insufficient funds','You need '+fmt(p.price)+', wallet has '+fmt(wallet(ME)),'err');
+  modal(mHead('Confirm purchase')+`<div class="m-body">
+  <div class="kv"><span class="k">Item</span><span class="v">${esc(p.name)}</span></div>
+  <div class="kv"><span class="k">Seller</span><span class="v">${esc(b.name)} · ${esc(member(b.owner).name)}</span></div>
+  <div class="kv"><span class="k">Availability</span><span class="v">${p.kind==='service'?'Service':p.stock+' in stock'}</span></div>
+  <div class="kv"><span class="k">Price</span><span class="v">${fmt(p.price)}</span></div>
+  <div class="kv"><span class="k">Wallet after</span><span class="v" style="color:var(--up)">${fmt(wallet(ME)-p.price)}</span></div></div>
+  <div class="m-foot"><button class="btn ghost" onclick="ACT.closeModal()">Cancel</button><button class="btn primary" onclick="busy(this,()=>ACT.buyDo('${id}'))">${ic('check')} Complete purchase</button></div>`)},
+ buyDo(id){const p=byId(PROD,id),b=biz2(p.biz);
+  if(b.owner===ME){closeModal();return toast('Purchase blocked','Own listing','err')}
+  if(p.kind==='goods'&&p.stock<1){closeModal();return toast('Purchase failed','Item sold out in the meantime','err')}
+  if(p.price>wallet(ME)){closeModal();return toast('Purchase failed','Insufficient wallet balance','err')}
+  if(p.kind==='goods')p.stock--;p.sold++;b.rev+=p.price;b.cash+=p.price;b.val=Math.max(5000,b.cash+(b.rev-b.costs)*CFG.bizMult);
+  const tx=post(NOW,'purchase',ME,b.name+' — '+p.name,[[ME+':w',-p.price],[b.id+':cash',p.price]],p.id);
+  closeModal();render();toast('Purchased '+p.name,'Receipt '+tx.id+' · '+fmt(p.price)+' paid to '+b.name)},
+ applyJob(id){const j=byId(JOBS,id);j.holder=ME;j.open=false;render();toast('Hired: '+j.title,'Auto-assigned in demo · '+fmt0(j.rate)+' '+j.unit+' per payout rule:job')},
+ claim(id){const m=byId(MISSIONS,id);if(m.claimed||!msProg(m).done)return toast('Mission not complete yet','Finish the requirement to claim','err');
+  m.claimed=true;const tx=post(NOW,'payout','sys','Mission reward — '+m.title,[['sys:t',-m.reward],[ME+':w',m.reward]],id+':claim');
+  render();toast('Mission complete: +'+fmt(m.reward),'Paid from club treasury · '+tx.id)},
+ saveCfg(){const g=id=>document.querySelector(id)||{value:''};
+  const s=amt(g('#cf-start').value+''),i=parseFloat(g('#cf-int').value),f=parseInt(g('#cf-fee').value,10);
+  if(!s||s<0)return toast('Invalid starting balance','Enter a positive amount','err');
+  if(isNaN(i)||i<0||i>5)return toast('Invalid interest rate','Enter 0–5%','err');
+  if(isNaN(f)||f<0||f>1000)return toast('Invalid fee','Enter 0–1000 basis points','err');
+  CFG.start=s;CFG.interestWkPct=i;CFG.feeBp=f;render();toast('Economy configuration saved','Demo persistence — server-enforced in production')},
+ adjust(){const g=id=>document.querySelector(id)||{value:''};
+  const m=g('#ad-m').value,v=amt(g('#ad-amt').value),rs=g('#ad-rs').value.trim(),target=member(m||'m2');
+  const fail=msg=>{const e=document.querySelector('#ad-err');if(e)e.innerHTML=`<div class="err-msg">${ic('alert')} ${msg}</div>`;toast('Adjustment rejected',msg,'err')};
+  if(member(ME).role==='member')return fail('Officer role required.');
+  if(v==null||v===0)return fail('Enter a non-zero amount (negative to debit).');
+  if(!rs)return fail('A reason is required for every adjustment.');
+  if(v<0&&wallet(m)+v<0)return fail('Debit would make '+target.name+"'s wallet negative.");
+  const tx=post(NOW,'admin',ME,'Officer adjustment — '+rs,[[m+':w',v]],'audit:'+uid('a'));
+  render();toast('Ledger correction posted to '+target.name,sgn(v)+' · '+tx.id+' · reason logged')},
+ obNext(){const s=OB.s,g=id=>document.querySelector(id)||{value:''};
+  const fail=m=>{const e=document.querySelector('#ob-err');if(e)e.innerHTML=`<div class="err-msg">${ic('alert')} ${m}</div>`};
+  if(s===0&&!/^bfc/i.test(g('#ob-code').value.trim()))return fail('Enter a valid invitation code (demo codes start with BFC).');
+  if(s===1&&g('#ob-name').value.trim().length<2)return fail('Display name must be at least 2 characters.');
+  if(s===2&&!g('#ob-agree').checked)return fail('Please confirm you understand the simulation rules.');
+  OB.s++;if(OB.s>4){store.set('mho_ob','1');closeModal();route='dashboard';render();toast('Welcome to MH Orbs','Your wallet and 30 days of demo history are ready');return}
+  modal(onbHtml(),'onb')},
+ obBack(){OB.s--;modal(onbHtml(),'onb')},
+};
+
+/* ---------- boot ---------- */
+document.head.insertAdjacentHTML('beforeend','<style>.ic{width:16px;height:16px;flex:none;vertical-align:-3px}.ic-s{width:13px;height:13px}.ic-l{width:26px;height:26px;margin:0 auto}.mb{margin-bottom:14px}.segIn{animation:segIn .5s var(--ease) both}@keyframes segIn{from{opacity:0}to{opacity:1}}@media(max-width:860px){.hero-grid{grid-template-columns:1fr 1fr!important}}@media(max-width:640px){.hero-grid{grid-template-columns:1fr!important}}</style>');
+window.ACT=ACT;
+addEventListener('hashchange',()=>{const p=location.hash.replace(/^#\/?/,'').split('/');if(PAGE[p[0]]&&(p[0]!==route||(p[1]||'')!==routeArg)){sweepTo(p[0],p[1]||'')}});
+addEventListener('keydown',e=>{if(e.key==='Escape'){closeModal();const m=document.querySelector('#umenu');if(m)m.remove()}});
+document.addEventListener('click',e=>{const b=e.target&&e.target.closest?e.target.closest('.btn'):null;if(!b)return;const r=document.createElement('span');r.className='ripple';const rect=b.getBoundingClientRect(),sz=Math.max(rect.width,rect.height);r.style.width=r.style.height=sz+'px';r.style.left=(e.clientX-rect.left-sz/2)+'px';r.style.top=(e.clientY-rect.top-sz/2)+'px';b.appendChild(r);setTimeout(()=>r.remove(),650)});
+/* ---------- premium motion boot: lottie (CDN, graceful), parallax scroll, pointer micro-interactions ---------- */
+(function(){try{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js';s.async=true;s.onload=()=>{if(route==='dashboard')mountOrb()};s.onerror=()=>{};document.head.appendChild(s)}catch(e){}})();
+let __pxRAF=false;
+addEventListener('scroll',()=>{if(__pxRAF)return;__pxRAF=true;requestAnimationFrame(()=>{__pxRAF=false;const sy=window.scrollY||document.documentElement.scrollTop||0;document.querySelectorAll('#aurora i').forEach((b,i)=>b.style.marginTop=(sy*(.06+i*.05))+'px');document.querySelectorAll('.hero-visual').forEach(el=>el.style.setProperty('--sy',(sy*-.05)+'px'))})},{passive:true});
+document.addEventListener('pointermove',e=>{const h=e.target&&e.target.closest?e.target.closest('.tilt,.hero-visual'):null;if(!h)return;const r=h.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;if(h.classList.contains('tilt')){h.style.setProperty('--rx',(-y*7)+'deg');h.style.setProperty('--ry',(x*9)+'deg')}else{h.style.setProperty('--mx',(x*10)+'px');h.style.setProperty('--my',(y*8)+'px')}});
+document.addEventListener('pointerout',e=>{const h=e.target&&e.target.closest?e.target.closest('.tilt,.hero-visual'):null;if(!h)return;h.style.setProperty('--mx','0px');h.style.setProperty('--my','0px');h.style.setProperty('--rx','0deg');h.style.setProperty('--ry','0deg')});
+setTimeout(()=>{render();if(!store.get('mho_ob'))modal(onbHtml(),'onb')},420);
+</script>
+</body>
+</html>
