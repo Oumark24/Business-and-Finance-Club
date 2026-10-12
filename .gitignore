@@ -1,6 +1,7 @@
 # Local Firebase project selection and emulator state
 .firebaserc
 .firebase/
+.netlify/
 
 # Secrets and local environment files
 .env

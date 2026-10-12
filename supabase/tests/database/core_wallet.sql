@@ -80,6 +80,10 @@ DECLARE
   v_sender_balance bigint;
   v_wallet_balance bigint;
   v_savings_balance bigint;
+  v_trade_order_id uuid;
+  v_trade_entry_id uuid;
+  v_trade_shares bigint;
+  v_trade_count bigint;
 BEGIN
   PERFORM set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', true);
 
@@ -167,6 +171,76 @@ BEGIN
     '30000000-0000-4000-8000-000000000002'
   ) LIMIT 1) <> 2150 THEN RAISE EXCEPTION 'assertion_failed: wallet/savings move was not neutral'; END IF;
 
+  -- Buy and sell use the database fixture (ORBT = 1000 cents) and the club's
+  -- default 50 bp fee: 5 cents on each one-share trade.
+  SELECT result.trade_order_id, result.entry_id, result.wallet_balance_cents, result.shares_held
+    INTO v_trade_order_id, v_trade_entry_id, v_wallet_balance, v_trade_shares
+  FROM public.rpc_trade('ORBT', 'buy', 1, '50000000-0000-4000-8000-000000000008') AS result
+  LIMIT 1;
+  IF v_wallet_balance <> 445 OR v_trade_shares <> 1 THEN
+    RAISE EXCEPTION 'assertion_failed: simulated buy balance or position';
+  END IF;
+  SET CONSTRAINTS ALL IMMEDIATE;
+  SET CONSTRAINTS ALL DEFERRED;
+
+  BEGIN
+    PERFORM public.rpc_trade('ORBT', 'buy', 1, '50000000-0000-4000-8000-000000000008');
+    RAISE EXCEPTION 'assertion_failed: duplicate trade request accepted';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'duplicate_request' THEN RAISE; END IF;
+  END;
+  SELECT count(*) INTO v_trade_count FROM public.simulated_trade_orders
+  WHERE member_id = '10000000-0000-4000-8000-000000000001' LIMIT 1;
+  IF v_trade_count <> 1 THEN RAISE EXCEPTION 'assertion_failed: duplicate trade created another order'; END IF;
+
+  SELECT result.wallet_balance_cents, result.shares_held
+    INTO v_wallet_balance, v_trade_shares
+  FROM public.rpc_trade('ORBT', 'sell', 1, '50000000-0000-4000-8000-000000000009') AS result
+  LIMIT 1;
+  IF v_wallet_balance <> 1440 OR v_trade_shares <> 0 THEN
+    RAISE EXCEPTION 'assertion_failed: simulated sell balance or position';
+  END IF;
+  SET CONSTRAINTS ALL IMMEDIATE;
+  SET CONSTRAINTS ALL DEFERRED;
+
+  BEGIN
+    PERFORM public.rpc_trade('ORBT', 'buy', 2, '50000000-0000-4000-8000-000000000010');
+    RAISE EXCEPTION 'assertion_failed: underfunded simulated buy accepted';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'insufficient_funds' THEN RAISE; END IF;
+  END;
+
+  BEGIN
+    PERFORM public.rpc_trade('ORBT', 'sell', 1, '50000000-0000-4000-8000-000000000011');
+    RAISE EXCEPTION 'assertion_failed: sale of unowned shares accepted';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'insufficient_shares' THEN RAISE; END IF;
+  END;
+
+  BEGIN
+    PERFORM public.rpc_trade('ORBT', 'buy', 0, '50000000-0000-4000-8000-000000000012');
+    RAISE EXCEPTION 'assertion_failed: zero-share trade accepted';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'invalid_quantity' THEN RAISE; END IF;
+  END;
+
+  BEGIN
+    PERFORM public.rpc_trade('ORBT', 'buy', 1.5, '50000000-0000-4000-8000-000000000013');
+    RAISE EXCEPTION 'assertion_failed: fractional-share trade accepted';
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'invalid_quantity' THEN RAISE; END IF;
+  END;
+
+  SELECT count(*) INTO v_trade_count FROM public.simulated_trade_orders
+  WHERE member_id = '10000000-0000-4000-8000-000000000001' LIMIT 1;
+  IF v_trade_count <> 2 THEN RAISE EXCEPTION 'assertion_failed: expected one buy and one sell order'; END IF;
+  IF (SELECT COALESCE(sum(leg.delta_cents), 0)
+      FROM public.ledger_legs AS leg
+      JOIN public.ledger_entries AS entry ON entry.id = leg.entry_id
+      WHERE entry.kind = 'trade' LIMIT 1) <> 0 THEN
+    RAISE EXCEPTION 'assertion_failed: trade ledger entries do not balance';
+  END IF;
+
   IF has_table_privilege('authenticated', 'public.ledger_entries', 'INSERT') THEN
     RAISE EXCEPTION 'assertion_failed: authenticated can directly insert ledger entries';
   END IF;
@@ -178,6 +252,15 @@ BEGIN
   END IF;
   IF has_table_privilege('authenticated', 'public.processed_requests', 'SELECT') THEN
     RAISE EXCEPTION 'assertion_failed: authenticated can directly read request markers';
+  END IF;
+  IF has_table_privilege('authenticated', 'public.member_positions', 'INSERT')
+      OR has_table_privilege('authenticated', 'public.member_positions', 'UPDATE')
+      OR has_table_privilege('authenticated', 'public.member_positions', 'DELETE') THEN
+    RAISE EXCEPTION 'assertion_failed: authenticated can directly write positions';
+  END IF;
+  IF has_table_privilege('authenticated', 'public.simulated_trade_orders', 'INSERT')
+      OR has_table_privilege('authenticated', 'public.simulated_market_quotes', 'UPDATE') THEN
+    RAISE EXCEPTION 'assertion_failed: authenticated can directly write trade or quote data';
   END IF;
   IF NOT (
     SELECT c.relrowsecurity
@@ -225,6 +308,15 @@ BEGIN
   END IF;
   IF (SELECT count(*) FROM public.v_balances LIMIT 1) <> 2 THEN
     RAISE EXCEPTION 'assertion_failed: balance view did not honor caller RLS';
+  END IF;
+  IF (SELECT count(*) FROM public.simulated_market_assets LIMIT 1) <> 5 THEN
+    RAISE EXCEPTION 'assertion_failed: authenticated market catalog unavailable';
+  END IF;
+  IF (SELECT count(*) FROM public.member_positions LIMIT 1) <> 0 THEN
+    RAISE EXCEPTION 'assertion_failed: closed position remains visible';
+  END IF;
+  IF (SELECT count(*) FROM public.simulated_trade_orders LIMIT 1) <> 2 THEN
+    RAISE EXCEPTION 'assertion_failed: caller cannot read own trade history';
   END IF;
   IF (SELECT count(*) FROM public.ledger_legs LIMIT 1) <> 7 THEN
     RAISE EXCEPTION 'assertion_failed: ledger leg RLS did not restrict rows to the caller';

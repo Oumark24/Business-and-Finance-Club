@@ -10,11 +10,12 @@ The project direction is **Supabase**, not Firebase. The first backend increment
 - wallet, savings, and system-clearing account structure;
 - an append-only double-entry ledger in integer cents, with balances derived from ledger legs;
 - atomic, idempotent `rpc_transfer` and `rpc_move` operations;
+- a classroom-only fictional market with fixed synthetic quote fixtures, member-owned positions, and atomic, idempotent `rpc_trade` buys/sells using the club's configured basis-point fee;
 - default-deny row-level security (RLS), owner-scoped reads, and no direct client money writes.
 
 Project: `ufmrdfymocbpvqmkhooi` (`https://ufmrdfymocbpvqmkhooi.supabase.co`). The migrations create schema only: **no clubs, members, student records, accounts, invitations, balances, or demo data are seeded**. There is no public enrollment path. Member and account provisioning must be done by a trusted operator until an invite-only onboarding flow is designed and reviewed. Browser code may use only the project URL and a publishable/anon key; a service-role credential must never be added to client code.
 
-Admin powers, broader enrollment, marketplace/business operations, and other ledger activity are later phases. These RPCs are for the simulated club ledger only, not a complete production financial system.
+Admin powers, broader enrollment, marketplace/business operations, and other ledger activity are later phases. The classroom investing feature uses only made-up company names and fixed synthetic quote fixtures; it does not contact price APIs, connect to a brokerage, or handle real money. These RPCs are for the simulated club ledger only, not a complete production financial system.
 
 ## Preview and hosting
 
@@ -24,7 +25,7 @@ Admin powers, broader enrollment, marketplace/business operations, and other led
 
 ## Student client
 
-`index.html` uses Supabase Auth password sign-in, reads the signed-in member's accounts/balances/recent ledger activity, and calls only `rpc_transfer` and `rpc_move` for money actions. It contains no public sign-up form, admin interface, direct ledger/account writes, or service-role credential. Auth users, membership rows, wallets, and savings accounts must be provisioned by a trusted operator; no test or student account is seeded. A transfer uses the recipient's member UUID, visible in their profile.
+`index.html` uses Supabase Auth password sign-in, reads the signed-in member's accounts/balances/recent ledger activity, and calls only `rpc_transfer`, `rpc_move`, and `rpc_trade` for money-changing actions. The investing view shows five fictional classroom assets, static synthetic quote fixtures, the configured trade fee, the caller's own holdings, and recent simulated trades. Quote selection, whole-share quantity, wallet funds, share ownership, fee, idempotency, and balanced ledger legs are checked in the transaction by `rpc_trade`; the client preview is not authoritative. It contains no public sign-up form, admin interface, direct ledger/account/position/order/quote writes, live price feed, real-money flow, or service-role credential. Auth users, membership rows, wallets, and savings accounts must be provisioned by a trusted operator; no test or student account is seeded. A transfer uses the recipient's member UUID, visible in their profile.
 
 Before testing password recovery, add `https://mh-orbs-business-and-finance-club.netlify.app/**` to Supabase Auth's redirect allow-list and set the Site URL to the Netlify origin. The portal itself does not expose public enrollment; confirm Auth signup policy in the dashboard before inviting members.
 
@@ -33,7 +34,8 @@ Before testing password recovery, add `https://mh-orbs-business-and-finance-club
 - `supabase/migrations/20261012201000_core_wallet_foundation.sql` — identity, account, ledger, RLS, integrity triggers, and RPCs.
 - `supabase/migrations/20261012201500_explicit_request_deny.sql` — explicit fail-closed policy for internal idempotency markers.
 - `supabase/migrations/20261012202500_restrict_rls_event_helper.sql` — revokes app-role API execution from the pre-existing auto-RLS helper while preserving its `ensure_rls` event trigger.
-- `supabase/tests/database/core_wallet.sql` — rollback-only test using synthetic fixtures for the RLS event trigger, transfers, moves, replay/overdraft/self/cross-club rejection, RLS/grants, append-only behavior, and ledger integrity.
+- `supabase/migrations/20261012203602_simulated_investing_market.sql` — fictional market catalog and synthetic fixtures, configurable club trade fee, private position/order tables, strict read/write grants, and `rpc_trade`.
+- `supabase/tests/database/core_wallet.sql` — rollback-only test using synthetic fixtures for the RLS event trigger, transfers, moves, buy/sell, insufficient funds/shares, invalid/fractional quantities, duplicate requests, direct-write denial, append-only behavior, RLS, and balanced ledger integrity.
 
 Run the SQL test only against a disposable/local Supabase database as a trusted database owner:
 
@@ -41,7 +43,7 @@ Run the SQL test only against a disposable/local Supabase database as a trusted 
 psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/database/core_wallet.sql
 ```
 
-The test ends with `ROLLBACK`; do not remove that line. The live validation used synthetic data in a transaction and confirmed all application tables were empty afterward.
+The test ends with `ROLLBACK`; do not remove that line. The investing RPC locks the member wallet and clearing accounts and rechecks request markers inside the transaction; the single-session rollback test covers idempotent replay and balance/position checks. It does not itself spawn concurrent database sessions. Live tests use only transient synthetic data and must leave all application tables empty afterward.
 
 ## Legacy Firebase emulator scaffold
 

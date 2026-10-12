@@ -111,6 +111,24 @@
     .activity-amount { font-variant-numeric: tabular-nums; font-size: 12px; font-weight: 700; white-space: nowrap; }
     .positive { color: var(--green); }
     .negative { color: #f2a2a2; }
+    .market-card, .portfolio-card { min-width: 0; padding: 21px; }
+    .investment-secondary { margin-top: 15px; }
+    .market-table-wrap { margin-top: 14px; overflow-x: auto; }
+    .market-table { width: 100%; border-collapse: collapse; text-align: left; }
+    .market-table th { padding: 8px 10px; color: var(--muted); font-size: 10px; font-weight: 650; text-transform: uppercase; letter-spacing: .06em; }
+    .market-table td { min-width: 94px; padding: 11px 10px; border-top: 1px solid var(--line); vertical-align: middle; font-size: 11.5px; }
+    .market-table td:first-child { min-width: 190px; }
+    .market-sector { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; }
+    .market-price { white-space: nowrap; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .market-scenario { color: var(--muted); font-size: 10px !important; }
+    .position-row, .trade-history-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line); padding: 11px 1px; }
+    .position-detail { min-width: 0; flex: 1; }
+    .position-detail strong, .position-detail span { display: block; }
+    .position-detail strong { font-size: 12px; }
+    .position-detail span { color: var(--muted); font-size: 10.5px; }
+    .position-row > strong { white-space: nowrap; font-size: 12px; font-variant-numeric: tabular-nums; }
+    .trade-estimate { min-height: 38px; margin-top: 12px; color: var(--gold-bright); font-size: 11px; }
+    .market-disclaimer { margin-top: 16px; }
     .empty { padding: 18px 8px; text-align: center; color: var(--muted); font-size: 12px; }
     .member-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
     .member-fact { min-width: 0; }
@@ -259,6 +277,62 @@
         </form>
       </div>
 
+      <section id="investing-view" hidden aria-labelledby="investing-title">
+        <div class="section-title"><h2 id="investing-title">Classroom investing</h2><span class="muted small">Fictional assets · synthetic quote fixtures</span></div>
+        <div class="grid cards-two">
+          <article class="panel market-card" aria-labelledby="market-title">
+            <h3 id="market-title">Fictional classroom market</h3>
+            <div class="card-intro">Every company and price below is a made-up classroom fixture. These are not live quotes or real securities.</div>
+            <div class="market-table-wrap">
+              <table class="market-table">
+                <thead><tr><th scope="col">Asset</th><th scope="col">Fixture price</th><th scope="col">Scenario</th></tr></thead>
+                <tbody id="market-table"><tr><td colspan="3" class="empty">Loading synthetic classroom fixtures…</td></tr></tbody>
+              </table>
+            </div>
+          </article>
+
+          <form class="panel form-card" id="trade-form">
+            <h3>Record a simulated trade</h3>
+            <div class="card-intro">Whole shares only. The database chooses the fixture price, applies your club's fee, and checks your wallet or shares.</div>
+            <div class="field">
+              <label for="trade-symbol">Fictional asset</label>
+              <select class="control" id="trade-symbol" name="symbol" required></select>
+            </div>
+            <div class="form-row">
+              <div class="field">
+                <label for="trade-side">Action</label>
+                <select class="control" id="trade-side" name="side">
+                  <option value="buy">Buy</option>
+                  <option value="sell">Sell</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="trade-shares">Whole shares</label>
+                <input class="control" id="trade-shares" name="shares" type="number" min="1" max="1000000" step="1" inputmode="numeric" value="1" required>
+              </div>
+            </div>
+            <div class="trade-estimate" id="trade-estimate" role="status" aria-live="polite">Choose an available synthetic quote fixture.</div>
+            <div class="card-intro" id="market-fee-note">Club fee: 50 basis points per trade. Final price and fee are checked by the database.</div>
+            <button class="btn btn-primary full" type="submit" id="trade-button" disabled>Review and record trade</button>
+            <div class="form-message" id="trade-message" role="status" aria-live="polite"></div>
+          </form>
+        </div>
+
+        <div class="grid cards-two investment-secondary">
+          <section class="panel portfolio-card" aria-labelledby="positions-title">
+            <h3 id="positions-title">Your classroom positions</h3>
+            <div class="card-intro">Only your own positions are visible to this account.</div>
+            <div id="positions-list" class="activity-list"><div class="empty">Loading positions…</div></div>
+          </section>
+          <section class="panel portfolio-card" aria-labelledby="trades-title">
+            <h3 id="trades-title">Your recent simulated trades</h3>
+            <div class="card-intro">Trade history records the synthetic fixture price and the club-configured fee.</div>
+            <div id="trade-history" class="activity-list"><div class="empty">Loading simulated trades…</div></div>
+          </section>
+        </div>
+        <div class="status-box market-disclaimer">Classroom simulation only: no real companies, live market data, brokerage, bank connection, cash, or real-money trade is involved. Quotes are fixed synthetic fixtures until changed by a trusted database operator.</div>
+      </section>
+
       <div class="section-title"><h2>Recent activity</h2><button class="btn btn-secondary" type="button" id="refresh-button">Refresh</button></div>
       <section class="panel activity-card" aria-labelledby="activity-title">
         <h3 id="activity-title">Ledger entries</h3>
@@ -280,7 +354,7 @@
     </section>
   </main>
 
-  <footer class="footer"><div class="wrap footer-inner"><span>MH Orbs · Business &amp; Finance Club</span><span>Simulated units · No banking or real-money activity</span></div></footer>
+  <footer class="footer"><div class="wrap footer-inner"><span>MH Orbs · Business &amp; Finance Club</span><span>Simulated units · No live prices, banking, or real-money activity</span></div></footer>
 
   <script type="module" src="/app.js"></script>
 </body>
