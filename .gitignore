@@ -1,0 +1,14 @@
+# Local Firebase project selection and emulator state
+.firebaserc
+.firebase/
+
+# Secrets and local environment files
+.env
+.env.*
+!.env.example
+
+# Dependencies and local logs
+node_modules/
+functions/node_modules/
+functions/npm-debug.log*
+*.log
