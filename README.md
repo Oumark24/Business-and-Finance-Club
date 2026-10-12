@@ -39,7 +39,7 @@ Before testing password recovery, add `https://mh-orbs-business-and-finance-club
 - `supabase/migrations/20261012203602_simulated_investing_market.sql` — fictional market catalog and synthetic fixtures, configurable club trade fee, private position/order tables, strict read/write grants, and `rpc_trade`.
 - `supabase/migrations/20261012204457_business_proposal_submissions.sql` — member-scoped non-financial proposals, RLS, and submission-only RPC; no review/admin workflow or seeded proposals.
 - `supabase/migrations/20261012204608_business_proposals_member_club_index.sql` — covering index for the proposal owner/club foreign key.
-- `supabase/migrations/20261012210000_savings_goals.sql` — member-owned savings-goal metadata, strict owner-scoped RLS, restricted per-column grants, and target/name validation; no financial records are created or changed.
+- `supabase/migrations/20261012205737_savings_goals_metadata.sql` — member-owned savings-goal metadata, strict owner-scoped RLS, restricted per-column grants, and target/name validation; no financial records are created or changed.
 - `supabase/tests/database/core_wallet.sql` — rollback-only test using synthetic fixtures for the RLS event trigger, transfers, moves, buy/sell, proposal ownership/submission, savings-goal owner-scoped CRUD, invalid targets, owner spoofing, malicious financial-record write denial, insufficient funds/shares, invalid input, duplicate requests, direct-write denial, append-only behavior, RLS, and balanced ledger integrity.
 
 Run the SQL test only against a disposable/local Supabase database as a trusted database owner:
