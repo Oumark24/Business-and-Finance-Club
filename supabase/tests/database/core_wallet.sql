@@ -315,6 +315,27 @@ BEGIN
       OR has_table_privilege('authenticated', 'public.business_proposals', 'DELETE') THEN
     RAISE EXCEPTION 'assertion_failed: authenticated can directly change business proposals';
   END IF;
+  IF NOT has_table_privilege('authenticated', 'public.savings_goals', 'SELECT')
+      OR NOT has_table_privilege('authenticated', 'public.savings_goals', 'DELETE')
+      OR has_table_privilege('authenticated', 'public.savings_goals', 'INSERT')
+      OR has_table_privilege('authenticated', 'public.savings_goals', 'UPDATE') THEN
+    RAISE EXCEPTION 'assertion_failed: savings-goal table-level grants are too broad or incomplete';
+  END IF;
+  IF NOT has_column_privilege('authenticated', 'public.savings_goals', 'goal_name', 'INSERT')
+      OR NOT has_column_privilege('authenticated', 'public.savings_goals', 'target_cents', 'INSERT')
+      OR has_column_privilege('authenticated', 'public.savings_goals', 'member_id', 'INSERT')
+      OR NOT has_column_privilege('authenticated', 'public.savings_goals', 'goal_name', 'UPDATE')
+      OR NOT has_column_privilege('authenticated', 'public.savings_goals', 'target_cents', 'UPDATE')
+      OR has_column_privilege('authenticated', 'public.savings_goals', 'member_id', 'UPDATE')
+      OR has_column_privilege('authenticated', 'public.savings_goals', 'updated_at', 'UPDATE') THEN
+    RAISE EXCEPTION 'assertion_failed: savings-goal column grants allow owner or timestamp tampering';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'savings_goals'
+      AND column_name = 'saved_cents'
+    LIMIT 1
+  ) THEN RAISE EXCEPTION 'assertion_failed: savings goals contain a client-editable saved balance'; END IF;
   IF has_function_privilege('anon', 'public.rpc_submit_business_proposal(text,text,text,text,text)', 'EXECUTE')
       OR NOT has_function_privilege('authenticated', 'public.rpc_submit_business_proposal(text,text,text,text,text)', 'EXECUTE') THEN
     RAISE EXCEPTION 'assertion_failed: proposal submission RPC grants are incorrect';
@@ -356,6 +377,19 @@ $test$;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', true) LIMIT 1;
 DO $rls_test$
+DECLARE
+  v_goal_id uuid;
+  v_other_goal_id uuid;
+  v_goal_owner uuid;
+  v_target_cents bigint;
+  v_count bigint;
+  v_rows bigint;
+  v_balance_before bigint;
+  v_balance_after bigint;
+  v_entries_before bigint;
+  v_entries_after bigint;
+  v_legs_before bigint;
+  v_legs_after bigint;
 BEGIN
   IF (SELECT count(*) FROM public.members LIMIT 1) <> 1 THEN
     RAISE EXCEPTION 'assertion_failed: member RLS exposed another profile or hid the caller';
@@ -398,6 +432,118 @@ BEGIN
     RAISE EXCEPTION 'assertion_failed: outsider can read another member proposal';
   END IF;
   PERFORM set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', true);
+
+  -- Save financial state after all intentional transfer/move/trade RPC checks.
+  SELECT COALESCE(sum(balance_cents), 0)::bigint INTO v_balance_before
+  FROM public.v_balances
+  WHERE account_id IN ('30000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000002')
+  LIMIT 1;
+  SELECT count(*) INTO v_entries_before FROM public.ledger_entries LIMIT 1;
+  SELECT count(*) INTO v_legs_before FROM public.ledger_legs LIMIT 1;
+
+  INSERT INTO public.savings_goals (goal_name, target_cents)
+  VALUES ('Emergency fund', 5000)
+  RETURNING id INTO v_goal_id;
+  SELECT member_id INTO v_goal_owner FROM public.savings_goals WHERE id = v_goal_id LIMIT 1;
+  IF v_goal_owner <> '10000000-0000-4000-8000-000000000001' THEN
+    RAISE EXCEPTION 'assertion_failed: savings-goal ownership was not derived from auth.uid()';
+  END IF;
+
+  UPDATE public.savings_goals
+  SET goal_name = 'Emergency fund target', target_cents = 9000
+  WHERE id = v_goal_id
+  RETURNING target_cents INTO v_target_cents;
+  IF v_target_cents <> 9000 THEN RAISE EXCEPTION 'assertion_failed: owner could not edit their goal'; END IF;
+
+  BEGIN
+    INSERT INTO public.savings_goals (member_id, goal_name, target_cents)
+    VALUES ('10000000-0000-4000-8000-000000000002', 'Spoofed owner', 1000);
+    RAISE EXCEPTION 'assertion_failed: client supplied another owner on goal insert';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    UPDATE public.savings_goals SET member_id = '10000000-0000-4000-8000-000000000002'
+    WHERE id = v_goal_id;
+    RAISE EXCEPTION 'assertion_failed: client reassigned goal ownership';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  BEGIN
+    INSERT INTO public.savings_goals (goal_name, target_cents) VALUES ('Zero target', 0);
+    RAISE EXCEPTION 'assertion_failed: zero savings-goal target accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO public.savings_goals (goal_name, target_cents)
+    VALUES ('Target beyond safe integer', 9007199254740992);
+    RAISE EXCEPTION 'assertion_failed: out-of-range savings-goal target accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    UPDATE public.savings_goals SET target_cents = 0 WHERE id = v_goal_id;
+    RAISE EXCEPTION 'assertion_failed: invalid savings-goal edit accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO public.savings_goals (goal_name, target_cents) VALUES ('   ', 1000);
+    RAISE EXCEPTION 'assertion_failed: blank savings-goal name accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+
+  -- A malicious authenticated client still cannot directly mutate the ledger.
+  BEGIN
+    INSERT INTO public.ledger_entries (club_id, kind, memo, created_by)
+    VALUES ('20000000-0000-4000-8000-000000000001', 'transfer', 'Forged entry', '10000000-0000-4000-8000-000000000001');
+    RAISE EXCEPTION 'assertion_failed: authenticated client inserted a ledger entry';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    UPDATE public.ledger_legs SET delta_cents = delta_cents + 1
+    WHERE entry_id = '40000000-0000-4000-8000-000000000001'
+      AND account_id = '30000000-0000-4000-8000-000000000001';
+    RAISE EXCEPTION 'assertion_failed: authenticated client altered a ledger leg';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  -- A second member can create their own goal but cannot see or change the first.
+  PERFORM set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', true);
+  INSERT INTO public.savings_goals (goal_name, target_cents)
+  VALUES ('Class trip', 12000)
+  RETURNING id INTO v_other_goal_id;
+  IF (SELECT count(*) FROM public.savings_goals LIMIT 1) <> 1 THEN
+    RAISE EXCEPTION 'assertion_failed: second member cannot read only their own goal';
+  END IF;
+  PERFORM set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000003', true);
+  IF (SELECT count(*) FROM public.savings_goals LIMIT 1) <> 0 THEN
+    RAISE EXCEPTION 'assertion_failed: outsider can read another member savings goals';
+  END IF;
+  UPDATE public.savings_goals SET target_cents = 1 WHERE id = v_other_goal_id;
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  IF v_rows <> 0 THEN RAISE EXCEPTION 'assertion_failed: outsider changed another member goal'; END IF;
+  DELETE FROM public.savings_goals WHERE id = v_other_goal_id;
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  IF v_rows <> 0 THEN RAISE EXCEPTION 'assertion_failed: outsider deleted another member goal'; END IF;
+
+  PERFORM set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', true);
+  IF (SELECT count(*) FROM public.savings_goals LIMIT 1) <> 1 THEN
+    RAISE EXCEPTION 'assertion_failed: owner sees another member savings goal or not their own';
+  END IF;
+  UPDATE public.savings_goals SET target_cents = 1 WHERE id = v_other_goal_id;
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  IF v_rows <> 0 THEN RAISE EXCEPTION 'assertion_failed: owner changed another member goal'; END IF;
+  DELETE FROM public.savings_goals WHERE id = v_goal_id;
+  GET DIAGNOSTICS v_rows = ROW_COUNT;
+  IF v_rows <> 1 THEN RAISE EXCEPTION 'assertion_failed: owner could not delete their own goal'; END IF;
+
+  SELECT COALESCE(sum(balance_cents), 0)::bigint INTO v_balance_after
+  FROM public.v_balances
+  WHERE account_id IN ('30000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000002')
+  LIMIT 1;
+  SELECT count(*) INTO v_entries_after FROM public.ledger_entries LIMIT 1;
+  SELECT count(*) INTO v_legs_after FROM public.ledger_legs LIMIT 1;
+  IF v_balance_after <> v_balance_before OR v_entries_after <> v_entries_before OR v_legs_after <> v_legs_before THEN
+    RAISE EXCEPTION 'assertion_failed: savings-goal CRUD changed ledger entries, legs, or derived balances';
+  END IF;
   SET CONSTRAINTS ALL IMMEDIATE;
   SET CONSTRAINTS ALL DEFERRED;
 END;

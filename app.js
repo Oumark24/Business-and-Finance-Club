@@ -11,7 +11,7 @@
     const state = {
       session: null, member: null, accounts: [], balances: new Map(), loadId: 0,
       marketAssets: [], quoteBySymbol: new Map(), positions: [], recentTrades: [], tradeFeeBps: 50,
-      proposals: []
+      proposals: [], savingsGoals: [], editingGoalId: null
     };
     const accountName = { wallet: 'Wallet', savings: 'Savings' };
 
@@ -80,6 +80,10 @@
       state.session = null; state.member = null; state.accounts = []; state.balances.clear(); state.loadId++;
       state.marketAssets = []; state.quoteBySymbol.clear(); state.positions = []; state.recentTrades = [];
       state.proposals = [];
+      state.savingsGoals = []; state.editingGoalId = null;
+      $('savings-goals-view').hidden = true;
+      $('savings-goal-list').replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Sign in to manage your goals.' }));
+      resetSavingsGoalForm();
       setViews(false);
       $('user-email').textContent = '';
       $('user-avatar').textContent = 'M';
@@ -91,6 +95,10 @@
       const thisLoad = ++state.loadId;
       state.session = session;
       state.proposals = [];
+      state.savingsGoals = [];
+      resetSavingsGoalForm();
+      $('savings-goal-list').replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Loading your savings goals…' }));
+      $('savings-goals-view').hidden = true;
       $('proposals-view').hidden = true;
       $('proposal-list').replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Loading your proposals…' }));
       setViews(true);
@@ -113,6 +121,7 @@
         $('wallet-balance').textContent = '—'; $('savings-balance').textContent = '—';
         $('transfer-button').disabled = true; $('move-button').disabled = true; $('trade-button').disabled = true;
         $('investing-view').hidden = true;
+        $('savings-goals-view').hidden = true;
         $('portal-status').className = 'status-box error';
         $('portal-status').textContent = 'Your sign-in works, but no club membership is linked to this account yet. Please contact a club officer; public enrollment is closed.';
         $('profile-name').textContent = 'Not provisioned'; $('profile-role').textContent = '—'; $('profile-id').textContent = '—';
@@ -122,6 +131,7 @@
       state.member = member;
       $('investing-view').hidden = false;
       $('proposals-view').hidden = false;
+      $('savings-goals-view').hidden = false;
       $('member-name').textContent = member.display_name;
       $('profile-name').textContent = member.display_name;
       $('profile-role').textContent = member.role;
@@ -159,6 +169,7 @@
       await loadMarket(thisLoad);
       await loadActivity(accountIds, thisLoad);
       await loadProposals(thisLoad);
+      await loadSavingsGoals(thisLoad);
     }
 
     async function loadActivity(accountIds, loadId = state.loadId) {
@@ -237,6 +248,79 @@
       if (error) throw error;
       state.proposals = data || [];
       renderProposals();
+    }
+
+    function savingsBalanceCents() {
+      const savings = state.accounts.find((account) => account.kind === 'savings');
+      if (!savings) return null;
+      return state.balances.get(savings.id) ?? 0;
+    }
+
+    async function loadSavingsGoals(loadId = state.loadId) {
+      if (!state.member) return;
+      const { data, error } = await supabase.from('savings_goals')
+        .select('id,goal_name,target_cents,created_at,updated_at')
+        .order('created_at', { ascending: false }).limit(50);
+      if (loadId !== state.loadId) return;
+      if (error) throw error;
+      state.savingsGoals = data || [];
+      renderSavingsGoals();
+    }
+
+    function renderSavingsGoals() {
+      const list = $('savings-goal-list');
+      if (!state.savingsGoals.length) {
+        list.replaceChildren(Object.assign(document.createElement('div'), {
+          className: 'empty', textContent: 'No savings goals yet. Add a target to start tracking progress.'
+        }));
+        return;
+      }
+      const balance = savingsBalanceCents();
+      const fragment = document.createDocumentFragment();
+      for (const goal of state.savingsGoals) {
+        const target = Number(goal.target_cents);
+        const progress = balance === null ? 0 : Math.max(0, Math.min(100, Math.round((balance / target) * 100)));
+        const row = document.createElement('article'); row.className = 'goal-row';
+        const header = document.createElement('div'); header.className = 'goal-header';
+        const title = document.createElement('strong'); title.className = 'goal-name'; title.textContent = goal.goal_name;
+        const actions = document.createElement('div'); actions.className = 'goal-actions';
+        const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'copy-btn';
+        edit.dataset.goalAction = 'edit'; edit.dataset.goalId = goal.id; edit.textContent = 'Edit';
+        const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'copy-btn';
+        remove.dataset.goalAction = 'delete'; remove.dataset.goalId = goal.id; remove.textContent = 'Delete';
+        actions.append(edit, remove); header.append(title, actions);
+        const detail = document.createElement('div'); detail.className = 'goal-progress-label';
+        detail.textContent = balance === null
+          ? `Target ${formatOrbs(target)} · Savings account not set up yet`
+          : `${formatOrbs(balance)} of ${formatOrbs(target)} · ${progress}%`;
+        const bar = document.createElement('progress'); bar.className = 'goal-progress';
+        bar.max = 100; bar.value = progress; bar.setAttribute('aria-label', `${goal.goal_name}: ${progress}% of target`);
+        row.append(header, detail, bar);
+        fragment.append(row);
+      }
+      list.replaceChildren(fragment);
+    }
+
+    function resetSavingsGoalForm() {
+      const form = $('savings-goal-form');
+      if (!form) return;
+      form.reset();
+      state.editingGoalId = null;
+      $('savings-goal-submit').textContent = 'Create goal';
+      $('savings-goal-cancel').hidden = true;
+      setMessage('savings-goal-message', '');
+    }
+
+    function editSavingsGoal(goal) {
+      state.editingGoalId = goal.id;
+      $('savings-goal-name').value = goal.goal_name;
+      const target = Number(goal.target_cents);
+      $('savings-goal-target').value = `${Math.floor(target / 100)}.${String(target % 100).padStart(2, '0')}`;
+      $('savings-goal-submit').textContent = 'Save changes';
+      $('savings-goal-cancel').hidden = false;
+      setMessage('savings-goal-message', 'Editing this goal changes only its name or target.');
+      $('savings-goal-name').focus();
+      $('savings-goal-form').scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
 
     function renderProposals() {
@@ -470,6 +554,74 @@
       $('trade-shares').value = '1';
       setMessage('trade-message', 'Simulated trade recorded. Your wallet, position, and ledger have been refreshed.', 'success');
       await refreshPortal();
+    });
+
+    $('savings-goal-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const button = $('savings-goal-submit');
+      const goalName = $('savings-goal-name').value.trim();
+      if (goalName.length < 1 || goalName.length > 80) {
+        setMessage('savings-goal-message', 'Enter a goal name between 1 and 80 characters.', 'error'); return;
+      }
+      let targetCents;
+      try { targetCents = parseCents($('savings-goal-target').value); }
+      catch (error) { setMessage('savings-goal-message', error.message, 'error'); return; }
+      const values = { goal_name: goalName, target_cents: targetCents };
+      const idleLabel = state.editingGoalId ? 'Save changes' : 'Create goal';
+      setMessage('savings-goal-message', ''); setBusy(button, true, 'Saving…');
+      let result;
+      try {
+        result = state.editingGoalId
+          ? await supabase.from('savings_goals').update(values).eq('id', state.editingGoalId)
+            .select('id,goal_name,target_cents,created_at,updated_at').maybeSingle()
+          : await supabase.from('savings_goals').insert(values)
+            .select('id,goal_name,target_cents,created_at,updated_at').single();
+      } catch {
+        setBusy(button, false, idleLabel);
+        setMessage('savings-goal-message', 'The goal could not be saved. Please try again.', 'error');
+        return;
+      }
+      setBusy(button, false, idleLabel);
+      if (result.error) { setMessage('savings-goal-message', friendlyError(result.error), 'error'); return; }
+      if (!result.data) { setMessage('savings-goal-message', 'That goal is no longer available. Refresh and try again.', 'error'); return; }
+      resetSavingsGoalForm();
+      setMessage('savings-goal-message', 'Goal saved. Your savings balance and ledger were not changed.', 'success');
+      try { await loadSavingsGoals(); }
+      catch { setMessage('savings-goal-message', 'Goal saved, but the list could not refresh. Use Refresh to check it.', 'success'); }
+    });
+
+    $('savings-goal-cancel').addEventListener('click', () => resetSavingsGoalForm());
+    $('savings-goal-list').addEventListener('click', async (event) => {
+      const button = event.target.closest('button[data-goal-action]');
+      if (!button) return;
+      const goal = state.savingsGoals.find((item) => item.id === button.dataset.goalId);
+      if (!goal) return;
+      if (button.dataset.goalAction === 'edit') { editSavingsGoal(goal); return; }
+      if (button.dataset.goalAction !== 'delete') return;
+      if (!window.confirm(`Delete “${goal.goal_name}”? This removes only the goal; your savings balance will not change.`)) return;
+      button.disabled = true;
+      const originalLabel = button.textContent;
+      button.textContent = 'Deleting…';
+      let result;
+      try {
+        result = await supabase.from('savings_goals').delete().eq('id', goal.id).select('id').maybeSingle();
+      } catch {
+        button.disabled = false; button.textContent = originalLabel;
+        setMessage('savings-goal-message', 'The goal could not be deleted. Please try again.', 'error');
+        return;
+      }
+      if (result.error) {
+        button.disabled = false; button.textContent = originalLabel;
+        setMessage('savings-goal-message', friendlyError(result.error), 'error'); return;
+      }
+      if (!result.data) {
+        button.disabled = false; button.textContent = originalLabel;
+        setMessage('savings-goal-message', 'That goal is no longer available. Refresh the list and try again.', 'error'); return;
+      }
+      if (state.editingGoalId === goal.id) resetSavingsGoalForm();
+      setMessage('savings-goal-message', 'Goal deleted. Your savings balance and ledger were not changed.', 'success');
+      try { await loadSavingsGoals(); }
+      catch { setMessage('savings-goal-message', 'Goal deleted, but the list could not refresh. Use Refresh to check it.', 'success'); }
     });
 
     $('proposal-form').addEventListener('submit', async (event) => {

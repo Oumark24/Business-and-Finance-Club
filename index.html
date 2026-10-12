@@ -141,6 +141,15 @@
     .proposal-copy { margin: 9px 0; }
     .proposal-details summary { color: var(--gold-bright); cursor: pointer; font-size: 11px; }
     .proposal-details p { margin: 8px 0 0; overflow-wrap: anywhere; }
+    .goal-row { border-top: 1px solid var(--line); padding: 13px 1px; }
+    .goal-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .goal-name { min-width: 0; overflow-wrap: anywhere; font-size: 12.5px; }
+    .goal-actions { display: flex; flex: 0 0 auto; gap: 7px; }
+    .goal-progress-label { margin: 7px 0 5px; color: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+    .goal-progress { display: block; width: 100%; height: 9px; border: 0; border-radius: 99px; overflow: hidden; background: var(--surface-3); accent-color: var(--green); }
+    .goal-progress::-webkit-progress-bar { border-radius: 99px; background: var(--surface-3); }
+    .goal-progress::-webkit-progress-value { border-radius: 99px; background: linear-gradient(90deg, #35a97a, var(--green)); }
+    .goal-progress::-moz-progress-bar { border-radius: 99px; background: linear-gradient(90deg, #35a97a, var(--green)); }
     .empty { padding: 18px 8px; text-align: center; color: var(--muted); font-size: 12px; }
     .member-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
     .member-fact { min-width: 0; }
@@ -288,6 +297,34 @@
           <div class="form-message" id="move-message" role="status" aria-live="polite"></div>
         </form>
       </div>
+
+      <section id="savings-goals-view" hidden aria-labelledby="savings-goals-title">
+        <div class="section-title"><h2 id="savings-goals-title">Savings goals</h2><span class="muted small">Personal targets · Private to you</span></div>
+        <div class="grid cards-two">
+          <form class="panel form-card" id="savings-goal-form">
+            <h3>Set a savings target</h3>
+            <div class="card-intro">Track what you are saving for. Goal actions change only goal details; they never move or edit orbs.</div>
+            <div class="field">
+              <label for="savings-goal-name">Goal name</label>
+              <input class="control" id="savings-goal-name" name="goalName" maxlength="80" autocomplete="off" placeholder="For example, club trip" required>
+            </div>
+            <div class="field">
+              <label for="savings-goal-target">Target (orbs)</label>
+              <input class="control" id="savings-goal-target" name="target" type="number" min="0.01" max="90071992547409.91" step="0.01" inputmode="decimal" placeholder="0.00" required>
+            </div>
+            <div class="form-row">
+              <button class="btn btn-primary full" type="submit" id="savings-goal-submit">Create goal</button>
+              <button class="btn btn-secondary" type="button" id="savings-goal-cancel" hidden>Cancel edit</button>
+            </div>
+            <div class="form-message" id="savings-goal-message" role="status" aria-live="polite"></div>
+          </form>
+          <section class="panel portfolio-card" aria-labelledby="savings-goal-list-title">
+            <h3 id="savings-goal-list-title">Your goals</h3>
+            <div class="card-intro">Progress uses your ledger-derived savings balance, not a goal-editable amount. Each member can see and manage only their own goals.</div>
+            <div id="savings-goal-list" class="activity-list"><div class="empty">Sign in to view your savings goals.</div></div>
+          </section>
+        </div>
+      </section>
 
       <section id="investing-view" hidden aria-labelledby="investing-title">
         <div class="section-title"><h2 id="investing-title">Classroom investing</h2><span class="muted small">Fictional assets · synthetic quote fixtures</span></div>
