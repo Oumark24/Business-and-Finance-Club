@@ -1,0 +1,70 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function myMemberPath() {
+      return /databases/$(database)/documents/members/$(request.auth.uid);
+    }
+
+    function isActiveMember(clubId) {
+      return signedIn()
+        && exists(myMemberPath())
+        && get(myMemberPath()).data.clubId == clubId
+        && get(myMemberPath()).data.status == 'active';
+    }
+
+    function isClubStaff(clubId) {
+      return isActiveMember(clubId)
+        && get(myMemberPath()).data.role in ['officer', 'admin', 'treasurer'];
+    }
+
+    function canReadLedger(clubId) {
+      return isActiveMember(clubId)
+        && (isClubStaff(clubId)
+          || resource.data.accountIds.hasAny([
+            'wallet:' + request.auth.uid,
+            'savings:' + request.auth.uid
+          ]));
+    }
+
+    match /members/{uid} {
+      allow get: if signedIn() && (
+        request.auth.uid == uid
+        || (resource.data.clubId is string && isClubStaff(resource.data.clubId))
+      );
+      allow list: if signedIn()
+        && resource.data.clubId is string
+        && isClubStaff(resource.data.clubId);
+      // Provisioning and role changes are intentionally server-only.
+      allow create, update, delete: if false;
+    }
+
+    match /clubs/{clubId} {
+      allow get: if isActiveMember(clubId);
+      allow list: if false;
+      allow create, update, delete: if false;
+
+      match /ledgerEntries/{entryId} {
+        allow get, list: if canReadLedger(clubId);
+        // All ledger writes go through trusted Cloud Functions transactions.
+        allow create, update, delete: if false;
+      }
+
+      match /accountLocks/{accountId} {
+        allow read, write: if false;
+      }
+    }
+
+    match /processedRequests/{requestId} {
+      allow read, write: if false;
+    }
+
+    // Default deny for every collection not explicitly opened above.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
