@@ -20,7 +20,13 @@ Admin powers, broader enrollment, marketplace/business operations, and other led
 
 - Netlify preview: <https://mh-orbs-business-and-finance-club.netlify.app>
 - Hosted under the owner's existing **Free** Netlify team. No payment method was added and no billing was enabled.
-- The first hosted version is the original demo page. Its sample personas/balances are not connected to Supabase and are not real account records.
+- The preview serves the new login-only student portal, not the old demo dashboard or sample personas.
+
+## Student client
+
+`index.html` uses Supabase Auth password sign-in, reads the signed-in member's accounts/balances/recent ledger activity, and calls only `rpc_transfer` and `rpc_move` for money actions. It contains no public sign-up form, admin interface, direct ledger/account writes, or service-role credential. Auth users, membership rows, wallets, and savings accounts must be provisioned by a trusted operator; no test or student account is seeded. A transfer uses the recipient's member UUID, visible in their profile.
+
+Before testing password recovery, add `https://mh-orbs-business-and-finance-club.netlify.app/**` to Supabase Auth's redirect allow-list and set the Site URL to the Netlify origin. The portal itself does not expose public enrollment; confirm Auth signup policy in the dashboard before inviting members.
 
 ## Database files and checks
 
