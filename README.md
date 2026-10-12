@@ -35,9 +35,9 @@ The `demo-mh-orbs-local` project alias is for Emulator Suite use only and cannot
 
 ## Real Firebase project setup
 
-A project still needs to be selected in the owner's Google account before it can be connected to a live environment. Do not commit `.firebaserc`, service-account credentials, or private keys. Firebase web configuration is designed to be public, but the client should only be connected after the rules and Auth settings are deployed and reviewed.
+Access to the owner's test Firebase project is confirmed. The local `.firebaserc` maps alias `test` to that project and leaves `default` set to `demo-mh-orbs-local`; `.firebaserc` stays untracked and must not be committed. The cloud project currently has no Firestore database and the Firestore API is disabled. Creating a hosted database requires selecting a location, a durable data-residency choice. No real member or student records have been loaded. Do not commit `.firebaserc`, service-account credentials, or private keys. Firebase web configuration is designed to be public, but the client should only be connected after the rules and Auth settings are deployed and reviewed.
 
-**Do not deploy to a real project or enable pay-as-you-go billing yet.** Firebase Cloud Functions deployment requires the Blaze pay-as-you-go plan; the user has not authorized billing. Keep using local emulators until the owner explicitly chooses whether to proceed with billing and provides the Firebase project/account context.
+**Do not enable billing or deploy Cloud Functions.** The owner has explicitly said not to add a credit card to any service. Cloud Functions deployment requires the Blaze plan and may incur charges, so keep functions in the emulator. Do not connect the client until the database location, Auth enrollment, and club role/invitation policies are confirmed.
 
 ## Backend files
 
