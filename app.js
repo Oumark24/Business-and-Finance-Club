@@ -14,7 +14,7 @@
     const state = {
       session: null, member: null, accounts: [], balances: new Map(), loadId: 0,
       marketAssets: [], quoteBySymbol: new Map(), positions: [], recentTrades: [], tradeFeeBps: 50,
-      proposals: [], savingsGoals: [], editingGoalId: null, demoMode: false, demoActivity: [],
+      proposals: [], savingsGoals: [], editingGoalId: null, adminMembers: [], adminActivePanel: 'overview', demoMode: false, demoActivity: [],
       passwordSetupRequired: ['invite', 'recovery'].includes(initialAuthFlow), passwordSetupSubmitting: false,
       adminClaimRequired: false
     };
@@ -268,6 +268,8 @@
       state.marketAssets = []; state.quoteBySymbol.clear(); state.positions = []; state.recentTrades = [];
       state.proposals = [];
       state.savingsGoals = []; state.editingGoalId = null;
+      state.adminMembers = []; state.adminActivePanel = 'overview';
+      resetAdminView('Sign in to view the admin roster.');
       activePortalPage = 'overview';
       $('savings-goals-view').hidden = true;
       $('admin-tools-view').hidden = true;
@@ -319,6 +321,7 @@
       if (state.demoMode) return;
       const thisLoad = ++state.loadId;
       state.session = session;
+      resetAdminView('Loading roster…');
       setDemoLabels(false);
       state.proposals = [];
       state.savingsGoals = [];
@@ -326,7 +329,10 @@
       $('savings-goal-list').replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Loading your savings goals…' }));
       $('savings-goals-view').hidden = true;
       $('admin-tools-view').hidden = true;
+      state.adminMembers = [];
       $('admin-member-list').replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Loading club members…' }));
+      $('admin-roster-meta').textContent = 'Loading roster…';
+      showAdminPanel('overview');
       $('proposals-view').hidden = true;
       $('proposal-list').replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Loading your proposals…' }));
       if (!state.member) setPortalNavigation(false, false);
@@ -362,6 +368,8 @@
 
       state.member = member;
       setPortalNavigation(true, member.role === 'admin');
+      if (member.role === 'admin') showAdminPanel(state.adminActivePanel);
+      else resetAdminView('Admin roster is available to club admins only.');
       $('investing-view').hidden = false;
       $('proposals-view').hidden = false;
       $('savings-goals-view').hidden = false;
@@ -412,36 +420,96 @@
       }
     }
 
-    async function loadAdminMembers(loadId = state.loadId) {
+    function showAdminPanel(panelName = 'overview') {
       if (!state.member || state.member.role !== 'admin') return;
-      const list = $('admin-member-list');
-      list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Loading club members…' }));
+      const allowed = new Set(['overview', 'members', 'modules', 'settings']);
+      const selected = allowed.has(panelName) ? panelName : 'overview';
+      state.adminActivePanel = selected;
+      document.querySelectorAll('[data-admin-panel]').forEach((panel) => {
+        panel.hidden = panel.dataset.adminPanel !== selected;
+      });
+      document.querySelectorAll('[data-admin-target]').forEach((tab) => {
+        const active = tab.dataset.adminTarget === selected;
+        tab.setAttribute('aria-selected', String(active));
+        tab.tabIndex = active ? 0 : -1;
+      });
+    }
+
+    function resetAdminView(rosterMessage = 'Sign in to view the admin roster.') {
+      state.adminMembers = [];
+      state.adminActivePanel = 'overview';
+      ['admin-count-members', 'admin-count-admins', 'admin-count-officers', 'admin-count-treasurers'].forEach((id) => { $(id).textContent = '—'; });
+      $('admin-member-search').value = '';
+      $('admin-role-filter').value = 'all';
+      $('admin-roster-meta').textContent = rosterMessage;
+      $('admin-member-list').replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: rosterMessage }));
       setMessage('admin-role-message', '');
-      const { data, error } = await supabase.rpc('rpc_admin_list_members');
-      if (loadId !== state.loadId) return;
-      if (error) throw error;
-      if (!data?.length) {
+      document.querySelectorAll('[data-admin-panel]').forEach((panel) => { panel.hidden = panel.dataset.adminPanel !== 'overview'; });
+      document.querySelectorAll('[data-admin-target]').forEach((tab) => {
+        const active = tab.dataset.adminTarget === 'overview';
+        tab.setAttribute('aria-selected', String(active));
+        tab.tabIndex = active ? 0 : -1;
+      });
+    }
+
+    function renderAdminSummary() {
+      const counts = { member: 0, officer: 0, treasurer: 0, admin: 0 };
+      for (const member of state.adminMembers) {
+        if (Object.hasOwn(counts, member.member_role)) counts[member.member_role]++;
+      }
+      $('admin-count-members').textContent = String(state.adminMembers.length);
+      $('admin-count-admins').textContent = String(counts.admin);
+      $('admin-count-officers').textContent = String(counts.officer);
+      $('admin-count-treasurers').textContent = String(counts.treasurer);
+    }
+
+    function renderAdminMemberList() {
+      const list = $('admin-member-list');
+      const search = $('admin-member-search').value.trim().toLocaleLowerCase();
+      const roleFilter = $('admin-role-filter').value;
+      const filtered = state.adminMembers.filter((member) => {
+        const role = String(member.member_role || '');
+        const matchesRole = roleFilter === 'all' || role === roleFilter;
+        const searchable = `${member.display_name || ''} ${member.member_id || ''} ${roleLabel[role] || role}`.toLocaleLowerCase();
+        return matchesRole && (!search || searchable.includes(search));
+      });
+      $('admin-roster-meta').textContent = `Showing ${filtered.length} of ${state.adminMembers.length} members · Name, ID, role, and join date only`;
+      if (!state.adminMembers.length) {
         list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No club members were returned.' }));
+        return;
+      }
+      if (!filtered.length) {
+        list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No members match those filters.' }));
         return;
       }
 
       const fragment = document.createDocumentFragment();
-      for (const member of data) {
+      for (const member of filtered) {
+        const isSelf = member.member_id === state.member.id;
         const row = document.createElement('div');
         row.className = 'admin-member-row';
+        row.dataset.self = String(isSelf);
         const info = document.createElement('div');
         info.className = 'admin-member-info';
         const name = document.createElement('strong');
-        name.textContent = `${member.display_name || 'Member'}${member.member_id === state.member.id ? ' (you)' : ''}`;
+        name.textContent = `${member.display_name || 'Member'}${isSelf ? ' (you)' : ''}`;
         const detail = document.createElement('span');
-        detail.textContent = `Member ID: ${member.member_id} · Current role: ${roleLabel[member.member_role] || member.member_role}`;
-        info.append(name, detail);
+        const joinedAt = member.created_at ? new Date(member.created_at) : null;
+        const joined = joinedAt && !Number.isNaN(joinedAt.valueOf())
+          ? `Joined ${joinedAt.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}`
+          : 'Join date unavailable';
+        detail.textContent = `Member ID: ${member.member_id} · ${joined}`;
+        const badge = document.createElement('span');
+        badge.className = 'admin-member-role';
+        badge.textContent = roleLabel[member.member_role] || member.member_role;
+        info.append(name, detail, badge);
 
         const controls = document.createElement('div');
         controls.className = 'admin-member-controls';
         const select = document.createElement('select');
         select.className = 'control';
         select.setAttribute('aria-label', `Role for ${member.display_name || 'member'}`);
+        select.dataset.currentRole = member.member_role;
         for (const role of memberRoles) {
           const option = document.createElement('option');
           option.value = role.value;
@@ -452,16 +520,29 @@
         const save = document.createElement('button');
         save.className = 'btn btn-secondary';
         save.type = 'button';
-        save.textContent = member.member_id === state.member.id ? 'Your role' : 'Save role';
+        save.textContent = isSelf ? 'Your role' : 'Save role';
         save.dataset.memberId = member.member_id;
-        const isSelf = member.member_id === state.member.id;
-        select.disabled = isSelf;
         save.disabled = isSelf;
+        select.disabled = isSelf;
         controls.append(select, save);
         row.append(info, controls);
         fragment.append(row);
       }
       list.replaceChildren(fragment);
+    }
+
+    async function loadAdminMembers(loadId = state.loadId) {
+      if (!state.member || state.member.role !== 'admin') return;
+      const list = $('admin-member-list');
+      list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Loading club members…' }));
+      $('admin-roster-meta').textContent = 'Loading roster…';
+      setMessage('admin-role-message', '');
+      const { data, error } = await supabase.rpc('rpc_admin_list_members');
+      if (loadId !== state.loadId) return;
+      if (error) throw error;
+      state.adminMembers = data || [];
+      renderAdminSummary();
+      renderAdminMemberList();
     }
 
     async function loadActivity(accountIds, loadId = state.loadId) {
@@ -1339,8 +1420,33 @@
     $('trade-side').addEventListener('change', updateTradeEstimate);
     $('trade-shares').addEventListener('input', updateTradeEstimate);
 
+    $('admin-tabs').addEventListener('click', (event) => {
+      const tab = event.target.closest('button[data-admin-target]');
+      if (!tab || !state.member || state.member.role !== 'admin') return;
+      showAdminPanel(tab.dataset.adminTarget);
+    });
+    $('admin-tabs').addEventListener('keydown', (event) => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      const tabs = [...document.querySelectorAll('#admin-tabs button[data-admin-target]')];
+      const current = tabs.indexOf(document.activeElement);
+      if (current < 0) return;
+      event.preventDefault();
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+        : (current + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length;
+      tabs[next].focus();
+      showAdminPanel(tabs[next].dataset.adminTarget);
+    });
+    $('admin-member-search').addEventListener('input', () => renderAdminMemberList());
+    $('admin-role-filter').addEventListener('change', () => renderAdminMemberList());
+    $('admin-member-list').addEventListener('change', (event) => {
+      const select = event.target.closest('select[data-current-role]');
+      if (!select) return;
+      const save = select.closest('.admin-member-controls')?.querySelector('button[data-member-id]');
+      if (save) save.disabled = !state.member || save.dataset.memberId === state.member.id || select.value === select.dataset.currentRole;
+    });
     $('admin-refresh-button').addEventListener('click', async (event) => {
       if (state.demoMode) return;
+      if (!state.member || state.member.role !== 'admin') return;
       const button = event.currentTarget;
       setBusy(button, true, 'Refreshing…');
       try {
@@ -1360,13 +1466,22 @@
       if (!select) return;
       const memberName = row.querySelector('.admin-member-info strong')?.textContent || 'member';
       const newRole = select.value;
+      const currentRole = select.dataset.currentRole;
+      if (newRole === currentRole) return;
+      if (!window.confirm(`Change ${memberName} from ${roleLabel[currentRole] || currentRole} to ${roleLabel[newRole] || newRole}? This changes their club permissions and is recorded in the role audit.`)) {
+        select.value = currentRole;
+        button.disabled = true;
+        return;
+      }
       setBusy(button, true, 'Saving…');
+      select.disabled = true;
       try {
         const { error } = await supabase.rpc('rpc_admin_change_member_role', {
           p_member_id: button.dataset.memberId,
           p_new_role: newRole
         });
         setBusy(button, false, 'Save role');
+        select.disabled = false;
         if (error) {
           setMessage('admin-role-message', friendlyError(error), 'error');
           return;
@@ -1379,6 +1494,7 @@
         }
       } catch {
         setBusy(button, false, 'Save role');
+        select.disabled = false;
         setMessage('admin-role-message', 'The role change could not reach the server. Please refresh and try again.', 'error');
       }
     });
