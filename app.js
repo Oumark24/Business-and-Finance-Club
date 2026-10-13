@@ -939,8 +939,11 @@
       const button = $('reset-button'); button.disabled = true; setMessage('login-message', 'Requesting password reset…');
       const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + '/' });
       button.disabled = false;
+      const rateLimited = error?.status === 429 || error?.code === 'over_email_send_rate_limit';
       setMessage('login-message', error
-        ? 'Password recovery is not configured for this address yet. Please contact a club officer.'
+        ? rateLimited
+          ? 'Too many password-reset requests were made. Wait before trying again; this request did not send another email.'
+          : 'Password reset could not be started. If an account exists for that address, try again later or contact a club officer.'
         : 'If an account exists for that address, password-reset instructions will be sent.', error ? 'error' : 'success');
     });
 
