@@ -3,6 +3,9 @@
     const SUPABASE_URL = 'https://ufmrdfymocbpvqmkhooi.supabase.co';
     // Publishable key: safe for a browser when RLS is configured.
     const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_kMAGzpzTNqKhPZKfiotoUw_lA1uclfA';
+    const authHashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const authQueryParams = new URLSearchParams(window.location.search);
+    const initialAuthFlow = authHashParams.get('type') || authQueryParams.get('type') || '';
     const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
     });
@@ -11,7 +14,9 @@
     const state = {
       session: null, member: null, accounts: [], balances: new Map(), loadId: 0,
       marketAssets: [], quoteBySymbol: new Map(), positions: [], recentTrades: [], tradeFeeBps: 50,
-      proposals: [], savingsGoals: [], editingGoalId: null, demoMode: false, demoActivity: []
+      proposals: [], savingsGoals: [], editingGoalId: null, demoMode: false, demoActivity: [],
+      passwordSetupRequired: ['invite', 'recovery'].includes(initialAuthFlow), passwordSetupSubmitting: false,
+      adminClaimRequired: false
     };
     const accountName = { wallet: 'Wallet', savings: 'Savings' };
     const memberRoles = [
@@ -35,6 +40,43 @@
       $('auth-view').hidden = authenticated;
       $('portal-view').hidden = !authenticated;
       $('user-area').hidden = !authenticated;
+    }
+    function showPasswordSetup(session) {
+      if (!session) return;
+      state.session = session;
+      state.demoMode = false;
+      setViews(false);
+      $('login-card').hidden = true;
+      const wasHidden = $('password-setup-card').hidden;
+      $('password-setup-card').hidden = false;
+      $('initial-admin-claim-card').hidden = true;
+      if (wasHidden) {
+        setMessage('password-setup-message', '');
+        $('new-password').value = '';
+        $('confirm-password').value = '';
+        $('new-password').focus();
+      }
+    }
+    function clearAuthCallbackFromUrl() {
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.hash = '';
+      ['type', 'access_token', 'refresh_token', 'expires_in', 'expires_at', 'token_type', 'token_hash'].forEach((key) => cleanUrl.searchParams.delete(key));
+      window.history.replaceState({}, document.title, `${cleanUrl.pathname}${cleanUrl.search}`);
+    }
+    function showInitialAdminClaim(session) {
+      if (!session) return;
+      state.session = session;
+      state.demoMode = false;
+      setViews(false);
+      $('login-card').hidden = true;
+      $('password-setup-card').hidden = true;
+      const wasHidden = $('initial-admin-claim-card').hidden;
+      $('initial-admin-claim-card').hidden = false;
+      if (wasHidden) {
+        setMessage('initial-admin-claim-message', '');
+        $('admin-bootstrap-code').value = '';
+        $('admin-bootstrap-code').focus();
+      }
     }
     function setDemoLabels(enabled) {
       $('economy-label').textContent = enabled ? 'Public guest demo' : 'Simulated economy';
@@ -97,7 +139,8 @@
       $('proposal-list-intro').textContent = enabled
         ? 'The sample submission and anything you add are fictional demo data; nothing is saved or sent.'
         : 'Only your own proposals are shown. Status starts at “Submitted”; review and status changes are not available in this student portal yet.';
-      $('demo-banner').hidden = !enabled;
+      const demoBanner = $('demo-banner');
+      if (demoBanner) demoBanner.hidden = !enabled;
     }
     function formatOrbs(value) {
       const cents = Number(value ?? 0);
@@ -154,6 +197,8 @@
     function showSignedOut() {
       state.session = null; state.member = null; state.accounts = []; state.balances.clear(); state.loadId++;
       state.demoMode = false; state.demoActivity = [];
+      state.passwordSetupRequired = false; state.passwordSetupSubmitting = false;
+      state.adminClaimRequired = false;
       state.marketAssets = []; state.quoteBySymbol.clear(); state.positions = []; state.recentTrades = [];
       state.proposals = [];
       state.savingsGoals = []; state.editingGoalId = null;
@@ -162,12 +207,45 @@
       $('admin-member-list').replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Sign in to view club members.' }));
       $('savings-goal-list').replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Sign in to manage your goals.' }));
       resetSavingsGoalForm();
+      $('login-card').hidden = false;
+      $('password-setup-card').hidden = true;
+      $('initial-admin-claim-card').hidden = true;
+      $('login-form').hidden = false;
+      $('signup-form').hidden = true;
+      $('signup-form').reset();
+      $('password-setup-form').reset();
+      $('initial-admin-claim-form').reset();
       setViews(false);
       setDemoLabels(false);
       $('user-email').textContent = '';
       $('user-avatar').textContent = 'M';
       $('login-password').value = '';
       setMessage('login-message', '');
+      setMessage('signup-message', '');
+      setMessage('password-setup-message', '');
+      setMessage('initial-admin-claim-message', '');
+    }
+
+    async function routeAuthenticatedUser(session) {
+      if (!session) { showSignedOut(); return; }
+      state.session = session;
+      if (state.passwordSetupRequired) { showPasswordSetup(session); return; }
+      const requestedAdmin = session.user?.user_metadata?.requested_role === 'admin';
+      if (requestedAdmin) {
+        const { data: member, error } = await supabase
+          .from('members')
+          .select('role')
+          .eq('id', session.user.id)
+          .maybeSingle();
+        if (error) throw error;
+        if (member?.role !== 'admin') {
+          state.adminClaimRequired = true;
+          showInitialAdminClaim(session);
+          return;
+        }
+      }
+      state.adminClaimRequired = false;
+      await loadPortal(session);
     }
 
     async function loadPortal(session) {
@@ -207,7 +285,7 @@
         $('savings-goals-view').hidden = true;
         $('admin-tools-view').hidden = true;
         $('portal-status').className = 'status-box error';
-        $('portal-status').textContent = 'Your sign-in works, but no club membership is linked to this account yet. Public registration and club join codes are not available in this preview; please contact a club officer.';
+        $('portal-status').textContent = 'Your sign-in works, but verified membership setup is not complete. Refresh once; contact a club administrator if this message remains.';
         $('profile-name').textContent = 'Not provisioned'; $('profile-role').textContent = '—'; $('profile-id').textContent = '—';
         $('account-access-value').textContent = 'Signed in · membership not linked';
         return;
@@ -761,11 +839,98 @@
       setBusy(button, false, 'Sign in');
       if (error) { setMessage('login-message', 'Sign-in failed. Check your details or contact a club officer.', 'error'); return; }
       setMessage('login-message', 'Signed in. Loading your membership…', 'success');
-      try { await loadPortal(data.session); }
+      try { await routeAuthenticatedUser(data.session); }
       catch (loadError) { $('portal-status').className = 'status-box error'; $('portal-status').textContent = friendlyError(loadError); }
     });
 
-    $('demo-button').addEventListener('click', () => startDemo());
+    $('show-signup-button').addEventListener('click', () => {
+      $('login-form').hidden = true;
+      $('signup-form').hidden = false;
+      $('signup-email').value = $('login-email').value.trim();
+      setMessage('signup-message', '');
+      $('signup-name').focus();
+    });
+    $('show-signin-button').addEventListener('click', () => {
+      $('signup-form').hidden = true;
+      $('login-form').hidden = false;
+      $('login-email').value = $('signup-email').value.trim();
+      setMessage('login-message', '');
+      $('login-email').focus();
+    });
+    $('signup-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const displayName = $('signup-name').value.trim();
+      const email = $('signup-email').value.trim().toLowerCase();
+      const password = $('signup-password').value;
+      const confirmPassword = $('signup-password-confirm').value;
+      const requestedRole = $('signup-role').value === 'admin' ? 'admin' : 'member';
+      if (!displayName || displayName.length > 80) { setMessage('signup-message', 'Enter a display name up to 80 characters.', 'error'); return; }
+      if (!email) { setMessage('signup-message', 'Enter a valid email address.', 'error'); return; }
+      if (password.length < 12 || password.length > 128) { setMessage('signup-message', 'Choose a password between 12 and 128 characters.', 'error'); return; }
+      if (password !== confirmPassword) { setMessage('signup-message', 'The passwords do not match.', 'error'); return; }
+      const button = $('signup-button');
+      setMessage('signup-message', '');
+      setBusy(button, true, 'Creating account…');
+      let error = null;
+      try {
+        ({ error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            data: { display_name: displayName, requested_role: requestedRole },
+            emailRedirectTo: `${window.location.origin}/`
+          }
+        }));
+      } catch {
+        error = true;
+      }
+      setBusy(button, false, 'Create account');
+      $('signup-password').value = '';
+      $('signup-password-confirm').value = '';
+      if (error) {
+        setMessage('signup-message', 'Account registration could not be started. Check the details and try again later.', 'error');
+        return;
+      }
+      setMessage('signup-message', requestedRole === 'admin'
+        ? 'Check your inbox to verify the email. Initial admin access is granted only to the designated owner, with the one-time server check while no admin exists; otherwise this account remains a Student account.'
+        : 'Check your inbox to verify the email. After verification, your Student membership and zero-balance wallet and savings accounts will be provisioned automatically.', 'success');
+    });
+
+    $('initial-admin-claim-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const code = $('admin-bootstrap-code').value;
+      if (!code) { setMessage('initial-admin-claim-message', 'Enter the one-time admin code.', 'error'); return; }
+      const button = $('initial-admin-claim-button');
+      setMessage('initial-admin-claim-message', 'Checking initial admin eligibility…');
+      setBusy(button, true, 'Checking…');
+      let data = false;
+      let error = null;
+      try {
+        ({ data, error } = await supabase.rpc('rpc_claim_initial_admin', { p_code: code }));
+      } catch {
+        error = true;
+      }
+      $('admin-bootstrap-code').value = '';
+      setBusy(button, false, 'Claim admin access');
+      if (error || data !== true) {
+        setMessage('initial-admin-claim-message', 'Initial admin access is unavailable, the code was not accepted, or an admin already exists. You can continue as a Student or ask an existing admin to assign a role.', 'error');
+        return;
+      }
+      state.adminClaimRequired = false;
+      setMessage('initial-admin-claim-message', 'Initial admin access is active. Loading your account…', 'success');
+      try { await routeAuthenticatedUser(state.session); }
+      catch (loadError) { $('initial-admin-claim-message').textContent = friendlyError(loadError); }
+    });
+    $('continue-as-member-button').addEventListener('click', async () => {
+      state.adminClaimRequired = false;
+      const session = state.session;
+      try {
+        await supabase.auth.updateUser({ data: { requested_role: 'member' } });
+        await loadPortal(session);
+      } catch (error) {
+        $('initial-admin-claim-message').textContent = friendlyError(error);
+      }
+    });
 
     $('reset-button').addEventListener('click', async () => {
       if (state.demoMode) return;
@@ -777,6 +942,36 @@
       setMessage('login-message', error
         ? 'Password recovery is not configured for this address yet. Please contact a club officer.'
         : 'If an account exists for that address, password-reset instructions will be sent.', error ? 'error' : 'success');
+    });
+
+    $('password-setup-form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (!state.session) { setMessage('password-setup-message', 'This setup link has expired. Sign in or request a fresh recovery link.', 'error'); return; }
+      const password = $('new-password').value;
+      const confirmPassword = $('confirm-password').value;
+      if (password.length < 12 || password.length > 128) { setMessage('password-setup-message', 'Choose a password between 12 and 128 characters.', 'error'); return; }
+      if (password !== confirmPassword) { setMessage('password-setup-message', 'The passwords do not match.', 'error'); return; }
+      const button = $('password-setup-button');
+      setMessage('password-setup-message', '');
+      setBusy(button, true, 'Saving password…');
+      state.passwordSetupSubmitting = true;
+      let error = null;
+      try { ({ error } = await supabase.auth.updateUser({ password })); }
+      catch { error = true; }
+      state.passwordSetupSubmitting = false;
+      setBusy(button, false, 'Save password');
+      $('new-password').value = '';
+      $('confirm-password').value = '';
+      if (error) {
+        setMessage('password-setup-message', 'The password could not be saved. The link may have expired; request a fresh invite or reset link.', 'error');
+        return;
+      }
+      state.passwordSetupRequired = false;
+      clearAuthCallbackFromUrl();
+      const { data: sessionData } = await supabase.auth.getSession();
+      setMessage('password-setup-message', 'Password saved. Loading your account…', 'success');
+      try { await routeAuthenticatedUser(sessionData.session || state.session); }
+      catch (loadError) { $('password-setup-message').textContent = friendlyError(loadError); }
     });
 
     $('transfer-form').addEventListener('submit', async (event) => {
@@ -1108,9 +1303,15 @@
 
     supabase.auth.onAuthStateChange((event, session) => {
       if (state.demoMode) return;
+      if (event === 'PASSWORD_RECOVERY') {
+        if (!session) { showSignedOut(); return; }
+        state.passwordSetupRequired = true;
+        showPasswordSetup(session);
+        return;
+      }
       if (event === 'SIGNED_OUT' || !session) { showSignedOut(); return; }
       if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
-        queueMicrotask(() => loadPortal(session).catch((error) => {
+        queueMicrotask(() => routeAuthenticatedUser(session).catch((error) => {
           $('portal-status').className = 'status-box error'; $('portal-status').textContent = friendlyError(error);
         }));
       }
@@ -1119,7 +1320,7 @@
     const { data: initial } = await supabase.auth.getSession();
     if (!state.demoMode) {
       if (initial.session) {
-        try { await loadPortal(initial.session); }
+        try { await routeAuthenticatedUser(initial.session); }
         catch (error) { setViews(true); $('portal-status').className = 'status-box error'; $('portal-status').textContent = friendlyError(error); }
       } else {
         showSignedOut();
