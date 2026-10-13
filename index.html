@@ -42,15 +42,24 @@
     .wrap { width: min(1120px, calc(100% - 40px)); margin: 0 auto; }
     .topbar { height: 76px; display: flex; align-items: center; border-bottom: 1px solid var(--line); }
     .topbar-inner { display: flex; align-items: center; gap: 14px; }
+    .nav-toggle { display: none; width: 40px; height: 40px; place-items: center; border: 1px solid var(--line-strong); border-radius: 12px; color: var(--gold-bright); background: var(--surface); font-size: 20px; }
     .brand { display: flex; align-items: center; gap: 11px; color: var(--text); text-decoration: none; }
     .brand-mark { width: 40px; height: 40px; border: 1px solid rgba(223,189,118,.44); border-radius: 13px; display: grid; place-items: center; color: var(--gold-bright); background: linear-gradient(140deg, #26385f, #10192e); font-size: 19px; box-shadow: 0 0 26px rgba(223,189,118,.1); }
-    .brand-title { font-weight: 760; letter-spacing: .02em; font-size: 15px; }
-    .brand-sub { color: var(--muted); font-size: 11px; margin-top: -2px; }
+    .brand-title { display: block; font-weight: 760; letter-spacing: .02em; font-size: 15px; }
+    .brand-sub { display: block; color: var(--muted); font-size: 11px; margin-top: -2px; }
     .top-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
     .pill { display: inline-flex; align-items: center; gap: 7px; border: 1px solid rgba(223,189,118,.3); background: rgba(223,189,118,.1); color: var(--gold-bright); border-radius: 99px; padding: 5px 10px; font-size: 11px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; }
     .pill-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--gold); }
     .user-area { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
     .avatar { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-3); border: 1px solid var(--line-strong); color: var(--gold-bright); font-weight: 700; }
+    .portal-nav { display: flex; align-items: center; gap: 6px; margin: 0 0 25px; padding: 7px; border: 1px solid var(--line); border-radius: 16px; background: rgba(16,24,42,.82); }
+    .nav-tab { flex: 1 1 0; min-width: 88px; min-height: 48px; display: flex; align-items: center; gap: 9px; padding: 9px 11px; border: 1px solid transparent; border-radius: 11px; color: var(--muted); background: transparent; text-align: left; font-weight: 650; white-space: nowrap; transition: color .16s, background .16s, border-color .16s; }
+    .nav-tab:hover { color: var(--text); background: rgba(255,255,255,.04); }
+    .nav-tab[aria-current="page"] { color: var(--gold-bright); background: rgba(223,189,118,.13); border-color: rgba(223,189,118,.24); }
+    .nav-icon { width: 23px; flex: 0 0 23px; text-align: center; color: var(--gold); font-size: 17px; line-height: 1; }
+    .nav-backdrop { display: none; }
+    body.menu-open { overflow: hidden; }
+    .portal-page { min-width: 0; }
     main { padding: 42px 0 80px; }
     .auth-layout { min-height: calc(100vh - 160px); display: grid; grid-template-columns: 1.15fr .85fr; align-items: center; gap: clamp(28px, 7vw, 96px); }
     .hero-copy { max-width: 510px; }
@@ -78,6 +87,10 @@
     .btn-link { min-height: auto; padding: 4px 0; color: var(--gold-bright); background: transparent; border: 0; font-weight: 600; }
     .full { width: 100%; }
     .login-actions { display: grid; gap: 10px; margin-top: 20px; }
+    .wizard-progress { height: 5px; margin: 18px 0 10px; overflow: hidden; border-radius: 99px; background: var(--surface-3); }
+    .wizard-progress span { display: block; width: 50%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--gold), var(--gold-bright)); transition: width .2s ease; }
+    .wizard-step-copy { margin: 0 0 5px; color: var(--gold); font-size: 10px; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; }
+    .signup-step-actions { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; margin-top: 18px; }
     .form-message { min-height: 20px; margin-top: 12px; font-size: 12px; color: var(--muted); }
     .form-message.error { color: var(--red); }
     .form-message.success { color: var(--green); }
@@ -176,7 +189,20 @@
     @keyframes spin { to { transform: rotate(360deg); } }
     @media (max-width: 760px) {
       .wrap { width: min(100% - 28px, 560px); }
-      .topbar { height: 67px; }
+      .topbar { position: sticky; top: 0; z-index: 40; height: 67px; background: rgba(9,13,24,.94); backdrop-filter: blur(14px); }
+      .topbar-inner { gap: 9px; }
+      .nav-toggle:not([hidden]) { display: grid; flex: 0 0 40px; }
+      .brand { gap: 8px; }
+      .brand-mark { width: 36px; height: 36px; }
+      .brand-title { font-size: 13px; }
+      .brand-sub { font-size: 10px; }
+      #auth-view.signup-mode .hero-copy { display: none; }
+      #auth-view.signup-mode { padding-top: 18px; }
+      #auth-view.signup-mode .login-card { scroll-margin-top: 82px; }
+      .portal-nav { display: none; position: fixed; top: 67px; bottom: 0; left: 0; z-index: 39; width: min(84vw, 320px); margin: 0; padding: 14px; flex-direction: column; align-items: stretch; justify-content: flex-start; overflow-y: auto; border-radius: 0 17px 0 0; border: 1px solid var(--line-strong); border-left: 0; background: #0e1627; box-shadow: 20px 0 50px rgba(0,0,0,.4); }
+      .portal-nav[data-open="true"] { display: flex; }
+      .nav-tab { flex: 0 0 auto; min-height: 52px; width: 100%; }
+      .nav-backdrop:not([hidden]) { display: block; position: fixed; inset: 67px 0 0; z-index: 38; width: 100%; border: 0; background: rgba(4,8,15,.62); }
       .auth-layout { min-height: auto; padding: 30px 0 12px; grid-template-columns: 1fr; gap: 24px; }
       .hero-copy h1 { font-size: clamp(36px, 11vw, 48px); }
       .hero-copy p { font-size: 14px; }
@@ -188,7 +214,10 @@
       .member-grid { grid-template-columns: 1fr; }
       .admin-member-row { align-items: stretch; flex-direction: column; gap: 8px; }
       .admin-member-controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
-      .user-email { display: none; }
+      .user-email, .top-right > .pill { display: none; }
+      .user-area { gap: 7px; }
+      #signout-button { min-height: 38px; padding: 7px 10px; font-size: 11px; }
+      .portal-nav .nav-tab { justify-content: flex-start; }
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
@@ -198,6 +227,7 @@
 <body>
   <header class="topbar">
     <div class="wrap topbar-inner">
+      <button class="nav-toggle" id="nav-toggle" type="button" aria-label="Open navigation" aria-controls="portal-nav" aria-expanded="false" hidden><span aria-hidden="true">☰</span></button>
       <a class="brand" href="/" aria-label="MH Orbs home">
         <span class="brand-mark" aria-hidden="true">◈</span>
         <span><span class="brand-title">MH ORBS</span><span class="brand-sub">Business &amp; Finance Club</span></span>
@@ -224,7 +254,7 @@
       <section class="panel login-card" id="login-card" aria-labelledby="login-title">
         <div class="eyebrow">Secure member access</div>
         <h2 id="login-title">Sign in to MH Orbs</h2>
-        <p class="muted small">Sign in with the email and password you used to create your account.</p>
+        <p class="muted small" id="login-intro">Sign in with the email and password you used to create your account.</p>
         <form id="login-form" novalidate>
           <div class="field">
             <label for="login-email">Email address</label>
@@ -242,6 +272,9 @@
           <div class="form-message" id="login-message" role="status" aria-live="polite"></div>
         </form>
         <form id="signup-form" hidden novalidate>
+          <div class="wizard-progress" aria-hidden="true"><span id="signup-progress-bar"></span></div>
+          <p class="wizard-step-copy" id="signup-step-copy" role="status" aria-live="polite">Step 1 of 2 · Your profile</p>
+          <div class="signup-step" id="signup-step-one">
           <div class="field">
             <label for="signup-name">Display name</label>
             <input class="control" id="signup-name" name="display_name" type="text" autocomplete="name" maxlength="80" placeholder="Your name" required>
@@ -258,6 +291,9 @@
             </select>
             <span class="muted small">New accounts start with student access. Initial admin access is owner-only and one-time; later role changes require an existing admin.</span>
           </div>
+            <button class="btn btn-primary full" id="signup-next-button" type="button">Continue</button>
+          </div>
+          <div class="signup-step" id="signup-step-two" hidden>
           <div class="field">
             <label for="signup-password">Choose a password</label>
             <input class="control" id="signup-password" name="new-password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
@@ -266,10 +302,12 @@
             <label for="signup-password-confirm">Confirm password</label>
             <input class="control" id="signup-password-confirm" name="new-password-confirm" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
           </div>
-          <div class="login-actions">
-            <button class="btn btn-primary full" id="signup-button" type="submit">Create account</button>
-            <button class="btn btn-link" id="show-signin-button" type="button">Already have an account? Sign in</button>
+            <div class="signup-step-actions">
+              <button class="btn btn-secondary" id="signup-back-button" type="button">Back</button>
+              <button class="btn btn-primary full" id="signup-button" type="submit">Create account</button>
+            </div>
           </div>
+          <div class="login-actions"><button class="btn btn-link" id="show-signin-button" type="button">Already have an account? Sign in</button></div>
           <div class="form-message" id="signup-message" role="status" aria-live="polite"></div>
         </form>
         <div class="divider"></div>
@@ -313,6 +351,17 @@
     </section>
 
     <section id="portal-view" hidden>
+      <nav class="portal-nav" id="portal-nav" aria-label="Member portal navigation" data-open="false">
+        <button class="nav-tab" type="button" data-portal-target="overview" aria-current="page"><span class="nav-icon" aria-hidden="true">⌂</span>Overview</button>
+        <button class="nav-tab" type="button" data-member-only data-portal-target="savings"><span class="nav-icon" aria-hidden="true">◉</span>Savings</button>
+        <button class="nav-tab" type="button" data-member-only data-portal-target="investing"><span class="nav-icon" aria-hidden="true">↗</span>Investing</button>
+        <button class="nav-tab" type="button" data-member-only data-portal-target="business"><span class="nav-icon" aria-hidden="true">✦</span>Business</button>
+        <button class="nav-tab" type="button" data-member-only data-portal-target="activity"><span class="nav-icon" aria-hidden="true">≋</span>Activity</button>
+        <button class="nav-tab" type="button" data-portal-target="profile"><span class="nav-icon" aria-hidden="true">◎</span>Profile</button>
+        <button class="nav-tab" id="admin-nav-tab" type="button" data-portal-target="admin" hidden><span class="nav-icon" aria-hidden="true">⚙</span>Admin</button>
+      </nav>
+      <button class="nav-backdrop" id="nav-backdrop" type="button" aria-label="Close navigation" hidden></button>
+      <section class="portal-page" id="overview-page" data-portal-page="overview" aria-label="Overview">
       <div class="dashboard-head">
         <div>
           <div class="eyebrow" id="club-label">Business &amp; Finance Club</div>
@@ -376,7 +425,9 @@
           <div class="form-message" id="move-message" role="status" aria-live="polite"></div>
         </form>
       </div>
+      </section>
 
+      <section class="portal-page" id="savings-page" data-portal-page="savings" hidden aria-label="Savings">
       <section id="savings-goals-view" hidden aria-labelledby="savings-goals-title">
         <div class="section-title"><h2 id="savings-goals-title">Savings goals</h2><span class="muted small" id="goal-section-note">Personal targets · Private to you</span></div>
         <div class="grid cards-two">
@@ -404,7 +455,9 @@
           </section>
         </div>
       </section>
+      </section>
 
+      <section class="portal-page" id="investing-page" data-portal-page="investing" hidden aria-label="Investing">
       <section id="investing-view" hidden aria-labelledby="investing-title">
         <div class="section-title"><h2 id="investing-title">Classroom investing</h2><span class="muted small">Fictional assets · synthetic quote fixtures</span></div>
         <div class="grid cards-two">
@@ -460,7 +513,9 @@
         </div>
         <div class="status-box market-disclaimer" id="market-disclaimer">Classroom simulation only: no real companies, live market data, brokerage, bank connection, cash, or real-money trade is involved. Quotes are fixed synthetic fixtures until changed by a trusted database operator.</div>
       </section>
+      </section>
 
+      <section class="portal-page" id="business-page" data-portal-page="business" hidden aria-label="Business proposals">
       <section id="proposals-view" hidden aria-labelledby="proposals-title">
         <div class="section-title"><h2 id="proposals-title">Business proposals</h2><span class="muted small">Non-financial · Status visible to you</span></div>
         <div class="grid cards-two">
@@ -504,13 +559,17 @@
         </div>
         <div class="status-box market-disclaimer" id="proposal-disclaimer">Proposal intake only: no budgets, payments, inventory, marketplace listings, or business launch are part of this step. A club leader must review proposals separately.</div>
       </section>
+      </section>
 
-      <div class="section-title"><h2>Recent activity</h2><button class="btn btn-secondary" type="button" id="refresh-button">Refresh</button></div>
+      <section class="portal-page" id="activity-page" data-portal-page="activity" hidden aria-labelledby="activity-page-title">
+      <div class="section-title"><h2 id="activity-page-title">Recent activity</h2><button class="btn btn-secondary" type="button" id="refresh-button">Refresh</button></div>
       <section class="panel activity-card" aria-labelledby="activity-title">
         <h3 id="activity-title">Ledger entries</h3>
         <div class="activity-list" id="activity-list"><div class="empty">Loading your recent activity…</div></div>
       </section>
+      </section>
 
+      <section class="portal-page" id="profile-page" data-portal-page="profile" hidden aria-labelledby="membership-title">
       <div class="section-title"><h2 id="membership-title">Your membership</h2></div>
       <section class="panel member-card">
         <h3>Member profile</h3>
@@ -522,6 +581,8 @@
           <div class="member-fact"><span>Account access</span><strong id="account-access-value">Verified member</strong></div>
         </div>
       </section>
+      </section>
+      <section class="portal-page" id="admin-page" data-portal-page="admin" hidden aria-labelledby="admin-tools-title">
       <section id="admin-tools-view" hidden aria-labelledby="admin-tools-title">
         <div class="section-title">
           <h2 id="admin-tools-title">Admin tools</h2>
@@ -533,6 +594,7 @@
           <div class="activity-list" id="admin-member-list" aria-live="polite"><div class="empty">Loading club members…</div></div>
           <div class="form-message" id="admin-role-message" role="status" aria-live="polite"></div>
         </section>
+      </section>
       </section>
       <div class="status-box" id="portal-status" role="status" aria-live="polite">Balances are simulated club units, not real money.</div>
     </section>

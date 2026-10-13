@@ -26,6 +26,61 @@
       { value: 'admin', label: 'Admin' }
     ];
     const roleLabel = Object.fromEntries(memberRoles.map((role) => [role.value, role.label]));
+    const portalPageNames = new Set(['overview', 'savings', 'investing', 'business', 'activity', 'profile', 'admin']);
+    let activePortalPage = 'overview';
+    let signupStep = 1;
+
+    function setMobileNav(open) {
+      const nav = $('portal-nav');
+      const isOpen = Boolean(open && window.matchMedia('(max-width: 760px)').matches && !$('portal-view').hidden);
+      nav.dataset.open = String(isOpen);
+      $('nav-toggle').setAttribute('aria-expanded', String(isOpen));
+      $('nav-toggle').setAttribute('aria-label', isOpen ? 'Close navigation' : 'Open navigation');
+      $('nav-backdrop').hidden = !isOpen;
+      document.body.classList.toggle('menu-open', isOpen);
+    }
+    function showPortalPage(page = 'overview') {
+      const requested = portalPageNames.has(page) ? page : 'overview';
+      const navItem = document.querySelector(`[data-portal-target="${requested}"]`);
+      const target = navItem?.hidden ? 'overview' : requested;
+      activePortalPage = target;
+      document.querySelectorAll('[data-portal-page]').forEach((view) => {
+        view.hidden = view.dataset.portalPage !== target;
+      });
+      document.querySelectorAll('[data-portal-target]').forEach((button) => {
+        if (button.dataset.portalTarget === target) button.setAttribute('aria-current', 'page');
+        else button.removeAttribute('aria-current');
+      });
+      setMobileNav(false);
+    }
+    function setPortalNavigation(memberActive, isAdmin = false) {
+      document.querySelectorAll('[data-member-only]').forEach((button) => { button.hidden = !memberActive; });
+      $('admin-nav-tab').hidden = !memberActive || !isAdmin;
+      if ((!memberActive && !['overview', 'profile'].includes(activePortalPage)) || (!isAdmin && activePortalPage === 'admin')) {
+        showPortalPage('overview');
+      }
+    }
+    function setSignupStep(step) {
+      signupStep = step === 2 ? 2 : 1;
+      $('signup-step-one').hidden = signupStep !== 1;
+      $('signup-step-two').hidden = signupStep !== 2;
+      $('signup-progress-bar').style.width = signupStep === 1 ? '50%' : '100%';
+      $('signup-step-copy').textContent = signupStep === 1 ? 'Step 1 of 2 · Your profile' : 'Step 2 of 2 · Secure access';
+    }
+    function validateSignupProfile() {
+      const name = $('signup-name');
+      const email = $('signup-email');
+      if (!name.value.trim()) {
+        setMessage('signup-message', 'Enter your display name to continue.', 'error');
+        name.focus();
+        return false;
+      }
+      for (const field of [name, email, $('signup-role')]) {
+        if (!field.checkValidity()) { field.reportValidity(); return false; }
+      }
+      setMessage('signup-message', '');
+      return true;
+    }
 
     function setMessage(id, message, kind = '') {
       const node = $(id);
@@ -40,6 +95,13 @@
       $('auth-view').hidden = authenticated;
       $('portal-view').hidden = !authenticated;
       $('user-area').hidden = !authenticated;
+      $('nav-toggle').hidden = !authenticated;
+      if (!authenticated) {
+        setPortalNavigation(false, false);
+        showPortalPage('overview');
+      } else {
+        showPortalPage(activePortalPage);
+      }
     }
     function showPasswordSetup(session) {
       if (!session) return;
@@ -199,9 +261,14 @@
       state.demoMode = false; state.demoActivity = [];
       state.passwordSetupRequired = false; state.passwordSetupSubmitting = false;
       state.adminClaimRequired = false;
+      setSignupStep(1);
+      $('login-title').textContent = 'Sign in to MH Orbs';
+      $('login-intro').textContent = 'Sign in with the email and password you used to create your account.';
+      $('auth-view').classList.remove('signup-mode');
       state.marketAssets = []; state.quoteBySymbol.clear(); state.positions = []; state.recentTrades = [];
       state.proposals = [];
       state.savingsGoals = []; state.editingGoalId = null;
+      activePortalPage = 'overview';
       $('savings-goals-view').hidden = true;
       $('admin-tools-view').hidden = true;
       $('admin-member-list').replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Sign in to view club members.' }));
@@ -262,6 +329,7 @@
       $('admin-member-list').replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Loading club members…' }));
       $('proposals-view').hidden = true;
       $('proposal-list').replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Loading your proposals…' }));
+      if (!state.member) setPortalNavigation(false, false);
       setViews(true);
       $('user-email').textContent = session.user.email || '';
       $('user-avatar').textContent = initials(session.user.email || 'Member');
@@ -276,6 +344,7 @@
       if (memberError) throw memberError;
       if (!member) {
         state.member = null; state.accounts = [];
+        setPortalNavigation(false, false);
         $('proposals-view').hidden = true;
         $('member-name').textContent = 'member';
         $('activity-list').replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No activity is available until your membership is activated.' }));
@@ -292,6 +361,7 @@
       }
 
       state.member = member;
+      setPortalNavigation(true, member.role === 'admin');
       $('investing-view').hidden = false;
       $('proposals-view').hidden = false;
       $('savings-goals-view').hidden = false;
@@ -704,6 +774,7 @@
       state.demoMode = true;
       state.session = null;
       state.member = { id: 'DEMO-STUDENT-001', club_id: 'DEMO-CLUB', display_name: 'Jordan Sample', role: 'member' };
+      setPortalNavigation(true, false);
       state.accounts = [{ id: 'demo-wallet', kind: 'wallet' }, { id: 'demo-savings', kind: 'savings' }];
       state.balances = new Map([['demo-wallet', 12500], ['demo-savings', 8400]]);
       state.marketAssets = [
@@ -846,19 +917,43 @@
     $('show-signup-button').addEventListener('click', () => {
       $('login-form').hidden = true;
       $('signup-form').hidden = false;
+      $('auth-view').classList.add('signup-mode');
       $('signup-email').value = $('login-email').value.trim();
+      $('login-title').textContent = 'Create your account';
+      $('login-intro').textContent = 'A couple of quick steps to set up your club membership.';
+      setSignupStep(1);
       setMessage('signup-message', '');
-      $('signup-name').focus();
+      if (window.matchMedia('(max-width: 760px)').matches) $('login-card').scrollIntoView({ block: 'start', behavior: 'auto' });
+      $('signup-name').focus({ preventScroll: true });
     });
     $('show-signin-button').addEventListener('click', () => {
       $('signup-form').hidden = true;
       $('login-form').hidden = false;
+      $('auth-view').classList.remove('signup-mode');
       $('login-email').value = $('signup-email').value.trim();
+      $('login-title').textContent = 'Sign in to MH Orbs';
+      $('login-intro').textContent = 'Sign in with the email and password you used to create your account.';
+      setSignupStep(1);
       setMessage('login-message', '');
       $('login-email').focus();
     });
+    $('signup-next-button').addEventListener('click', () => {
+      if (!validateSignupProfile()) return;
+      setSignupStep(2);
+      $('signup-password').focus();
+    });
+    $('signup-back-button').addEventListener('click', () => {
+      setSignupStep(1);
+      $('signup-name').focus();
+    });
     $('signup-form').addEventListener('submit', async (event) => {
       event.preventDefault();
+      if (signupStep === 1) {
+        if (!validateSignupProfile()) return;
+        setSignupStep(2);
+        $('signup-password').focus();
+        return;
+      }
       const displayName = $('signup-name').value.trim();
       const email = $('signup-email').value.trim().toLowerCase();
       const password = $('signup-password').value;
@@ -1293,6 +1388,22 @@
       const { error } = await supabase.auth.signOut();
       if (error) { setMessage('login-message', 'Sign out could not be completed. Please try again.', 'error'); return; }
       showSignedOut();
+    });
+    $('portal-nav').addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-portal-target]');
+      if (!button || button.hidden) return;
+      showPortalPage(button.dataset.portalTarget);
+    });
+    $('nav-toggle').addEventListener('click', () => setMobileNav($('portal-nav').dataset.open !== 'true'));
+    $('nav-backdrop').addEventListener('click', () => setMobileNav(false));
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && $('portal-nav').dataset.open === 'true') {
+        setMobileNav(false);
+        $('nav-toggle').focus();
+      }
+    });
+    window.addEventListener('resize', () => {
+      if (!window.matchMedia('(max-width: 760px)').matches) setMobileNav(false);
     });
     $('refresh-button').addEventListener('click', () => refreshPortal());
     $('copy-id').addEventListener('click', async () => {
