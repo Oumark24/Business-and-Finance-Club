@@ -1,0 +1,9 @@
+{
+  "name": "mh-orbs-public-preview",
+  "private": true,
+  "type": "module",
+  "description": "Standalone fictional-data preview; no backend client or real club records.",
+  "scripts": {
+    "test": "node --test ./tests/*.test.mjs"
+  }
+}
