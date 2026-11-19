@@ -30,16 +30,41 @@
     let activePortalPage = 'overview';
     let signupStep = 1;
 
-    function setMobileNav(open) {
+    function setMobileNav(open, { restoreFocus = false } = {}) {
       const nav = $('portal-nav');
-      const isOpen = Boolean(open && window.matchMedia('(max-width: 760px)').matches && !$('portal-view').hidden);
+      const toggle = $('nav-toggle');
+      const wasOpen = nav.dataset.open === 'true';
+      const isMobile = window.matchMedia('(max-width: 760px)').matches;
+      const isOpen = Boolean(open && isMobile && !$('portal-view').hidden);
       nav.dataset.open = String(isOpen);
-      $('nav-toggle').setAttribute('aria-expanded', String(isOpen));
-      $('nav-toggle').setAttribute('aria-label', isOpen ? 'Close navigation' : 'Open navigation');
+      toggle.setAttribute('aria-expanded', String(isOpen));
+      toggle.setAttribute('aria-label', isOpen ? 'Close navigation' : 'Open navigation');
       $('nav-backdrop').hidden = !isOpen;
       document.body.classList.toggle('menu-open', isOpen);
+      document.querySelectorAll('#portal-view > .portal-page, #portal-status').forEach((region) => {
+        if (isOpen) {
+          region.setAttribute('inert', '');
+          region.setAttribute('aria-hidden', 'true');
+        } else {
+          region.removeAttribute('inert');
+          region.removeAttribute('aria-hidden');
+        }
+      });
+      if (isMobile && !isOpen) {
+        nav.setAttribute('inert', '');
+        nav.setAttribute('aria-hidden', 'true');
+      } else {
+        nav.removeAttribute('inert');
+        nav.removeAttribute('aria-hidden');
+      }
+      if (isOpen && !wasOpen) {
+        requestAnimationFrame(() => nav.querySelector('button[data-portal-target]:not([hidden])')?.focus({ preventScroll: true }));
+      } else if (!isOpen && wasOpen && restoreFocus && !toggle.hidden) {
+        toggle.focus({ preventScroll: true });
+      }
     }
     function showPortalPage(page = 'overview') {
+      const menuWasOpen = $('portal-nav').dataset.open === 'true';
       const requested = portalPageNames.has(page) ? page : 'overview';
       const navItem = document.querySelector(`[data-portal-target="${requested}"]`);
       const target = navItem?.hidden ? 'overview' : requested;
@@ -52,9 +77,17 @@
         else button.removeAttribute('aria-current');
       });
       setMobileNav(false);
+      if (menuWasOpen && !$('portal-view').hidden) {
+        const destination = document.querySelector(`[data-portal-page="${target}"]`);
+        const heading = destination?.querySelector('h1, h2') || destination;
+        if (heading && !heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+        heading?.focus();
+      }
     }
     function setPortalNavigation(memberActive, isAdmin = false) {
       document.querySelectorAll('[data-member-only]').forEach((button) => { button.hidden = !memberActive; });
+      document.querySelectorAll('[data-member-nav-group]').forEach((group) => { group.hidden = !memberActive; });
+      $('admin-nav-group').hidden = !memberActive || !isAdmin;
       $('admin-nav-tab').hidden = !memberActive || !isAdmin;
       if ((!memberActive && !['overview', 'profile'].includes(activePortalPage)) || (!isAdmin && activePortalPage === 'admin')) {
         showPortalPage('overview');
@@ -155,10 +188,10 @@
       $('savings-caption').textContent = enabled ? 'Fictional sample orbs · not a real balance' : 'A separate club-ledger account';
       $('transfer-intro').textContent = enabled
         ? 'Try a sample transfer. It changes only the temporary demo wallet and sends nothing to a real member.'
-        : 'Transfers stay inside your club and cannot exceed your wallet balance.';
+        : 'Transfers are immediate. Confirm the member ID and amount; you cannot send more than your wallet balance.';
       $('recipient-help').textContent = enabled
         ? 'Use DEMO-MEMBER-002. No real recipient or server request exists in demo mode.'
-        : 'Ask the recipient to share their member ID; it is shown in their profile below.';
+        : 'Ask the member to copy their ID from Profile, under Member ID, and send it to you. Share IDs only within your club.';
       $('move-intro').textContent = enabled
         ? 'Try moving fictional sample orbs between the two demo accounts; the total stays unchanged.'
         : 'A move changes where your orbs are held, not your total balance.';
@@ -184,7 +217,7 @@
       $('activity-title').textContent = enabled ? 'Sample demo activity' : 'Ledger entries';
       $('transfer-title').textContent = enabled ? 'Try a demo transfer' : 'Send orbs to a member';
       $('move-title').textContent = enabled ? 'Move sample orbs' : 'Move between accounts';
-      $('transfer-button').textContent = enabled ? 'Try demo transfer' : 'Review and send';
+      $('transfer-button').textContent = enabled ? 'Try demo transfer' : 'Send orbs now';
       $('move-button').textContent = enabled ? 'Move sample orbs' : 'Move orbs';
       $('trade-button').textContent = enabled ? 'Try sample trade' : 'Review and record trade';
       $('proposal-button').textContent = enabled ? 'Add sample proposal' : 'Submit for review';
@@ -255,6 +288,16 @@
       if (raw.includes('member_not_in_club')) return 'That member is not in your club.';
       if (raw.includes('invalid_member_role')) return 'Choose a valid club role and try again.';
       return 'That action could not be completed. Please refresh and try again, or contact a club officer.';
+    }
+    const activityIconPaths = Object.freeze({
+      move: '<path d="M4 8h15l-4-4m4 4-4 4M20 16H5l4 4m-4-4 4-4"/>',
+      trade: '<path d="m4 18.5 5.5-5.5 3.5 3.5L20 8M15.5 8H20v4.5"/>',
+      transfer: '<path d="M7 7h13m0 0-4-4m4 4-4 4M17 17H4m0 0 4 4m-4-4 4-4"/>'
+    });
+    function setActivityIcon(node, kind) {
+      const path = activityIconPaths[kind] || activityIconPaths.transfer;
+      node.setAttribute('aria-hidden', 'true');
+      node.innerHTML = `<svg viewBox="0 0 24 24" focusable="false" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${path}</svg>`;
     }
     function showSignedOut() {
       state.session = null; state.member = null; state.accounts = []; state.balances.clear(); state.loadId++;
@@ -576,7 +619,7 @@
         const trade = entry.kind === 'trade';
         const amount = move ? Math.max(0, ...ownLegs.map(Math.abs)) : ownLegs.reduce((sum, cents) => sum + cents, 0);
         const row = document.createElement('div'); row.className = 'activity-row';
-        const icon = document.createElement('div'); icon.className = 'activity-icon'; icon.textContent = move ? '↔' : trade ? '⇅' : (amount >= 0 ? '↓' : '↑');
+        const icon = document.createElement('div'); icon.className = 'activity-icon'; setActivityIcon(icon, move ? 'move' : trade ? 'trade' : 'transfer');
         const detail = document.createElement('div'); detail.className = 'activity-detail';
         const title = document.createElement('div'); title.className = 'activity-title'; title.textContent = entry.memo || (move ? 'Account move' : trade ? 'Simulated investment trade' : 'Member transfer');
         const meta = document.createElement('div'); meta.className = 'activity-meta';
@@ -820,7 +863,7 @@
         const amount = Number(item.amount_cents);
         const row = document.createElement('div'); row.className = 'activity-row';
         const icon = document.createElement('div'); icon.className = 'activity-icon';
-        icon.textContent = item.kind === 'move' ? '↔' : item.kind === 'trade' ? '⇅' : '◈';
+        setActivityIcon(icon, item.kind === 'move' ? 'move' : item.kind === 'trade' ? 'trade' : 'transfer');
         const detail = document.createElement('div'); detail.className = 'activity-detail';
         const title = document.createElement('div'); title.className = 'activity-title'; title.textContent = item.memo;
         const meta = document.createElement('div'); meta.className = 'activity-meta';
@@ -1510,12 +1553,29 @@
       if (!button || button.hidden) return;
       showPortalPage(button.dataset.portalTarget);
     });
-    $('nav-toggle').addEventListener('click', () => setMobileNav($('portal-nav').dataset.open !== 'true'));
-    $('nav-backdrop').addEventListener('click', () => setMobileNav(false));
+    $('nav-toggle').addEventListener('click', () => {
+      const isOpen = $('portal-nav').dataset.open === 'true';
+      setMobileNav(!isOpen, { restoreFocus: isOpen });
+    });
+    $('nav-backdrop').addEventListener('click', () => setMobileNav(false, { restoreFocus: true }));
     document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && $('portal-nav').dataset.open === 'true') {
-        setMobileNav(false);
-        $('nav-toggle').focus();
+      const nav = $('portal-nav');
+      if (nav.dataset.open !== 'true') return;
+      if (event.key === 'Escape') {
+        setMobileNav(false, { restoreFocus: true });
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const focusable = [...nav.querySelectorAll('button[data-portal-target]:not([hidden]):not(:disabled)')];
+      const first = focusable[0];
+      const last = focusable.at(-1);
+      if (!first || !last) return;
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
       }
     });
     window.addEventListener('resize', () => {
