@@ -15,4 +15,4 @@ Then open `http://localhost:4080/`. The preview has no build step or runtime pac
 npm test
 ```
 
-This folder is intended for preview/review on the feature branch only. Pushing it does not deploy or replace the production app.
+The GitHub Pages root temporarily redirects here while member sign-in is paused. The preview loads only its own local assets and fictional data; it does not load the authenticated root app. To restore the login page later, update the repository-root `index.html`; the underlying sign-in and backend code remain unchanged.
