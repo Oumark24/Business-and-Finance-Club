@@ -1,17 +1,9 @@
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const expectedDistEntries = ['business-finance-public', 'index.html'];
-const expectedPreviewFiles = [
-  'app.js',
-  'demo-role.js',
-  'icons.svg',
-  'index.html',
-  'look-studio.css',
-  'look-studio.js'
-];
+const expectedDistEntries = ['assets', 'index.html'];
 const defaultBasePath = '/Business-and-Finance-Club/';
 
 function fail(message) {
@@ -29,12 +21,12 @@ function statPath(filePath, label) {
 
 function expectDirectory(dirPath, label) {
   const metadata = statPath(dirPath, label);
-  if (!metadata.isDirectory()) fail(`${label} is not a directory: ${dirPath}`);
+  if (!metadata.isDirectory() || metadata.isSymbolicLink()) fail(`${label} is not a regular directory: ${dirPath}`);
 }
 
 function expectRegularFile(filePath, label) {
   const metadata = statPath(filePath, label);
-  if (!metadata.isFile()) fail(`${label} is not a regular file: ${filePath}`);
+  if (!metadata.isFile() || metadata.isSymbolicLink()) fail(`${label} is not a regular file: ${filePath}`);
 }
 
 function expectExactNames(actualNames, expectedNames, label) {
@@ -48,41 +40,57 @@ function expectExactNames(actualNames, expectedNames, label) {
   }
 }
 
-function validateRootEntry(entryHtml, basePath) {
-  const requiredPatterns = [
-    [/window\.location\.pathname\.replace\(/, 'path-aware redirect'],
-    [/new URL\(\s*['"]business-finance-public\/['"]\s*,/, 'relative demo destination'],
-    [/window\.location\.replace\(\s*demoUrl\.href\s*\)/, 'automatic preview navigation']
-  ];
-
-  for (const [pattern, description] of requiredPatterns) {
-    if (!pattern.test(entryHtml)) fail(`Pages root is missing its ${description}`);
+function listAssetFiles(directory, prefix = '') {
+  const files = [];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const relativePath = prefix ? join(prefix, entry.name) : entry.name;
+    const absolutePath = join(directory, entry.name);
+    if (entry.isSymbolicLink()) fail(`Symbolic links are not allowed in build assets: ${relativePath}`);
+    if (entry.isDirectory()) {
+      files.push(...listAssetFiles(absolutePath, relativePath));
+    } else if (entry.isFile()) {
+      files.push(relativePath);
+    } else {
+      fail(`Unexpected build asset entry: ${relativePath}`);
+    }
   }
-  const expectedFallback = `${basePath}business-finance-public/`;
-  if (!entryHtml.includes(`href="${expectedFallback}"`) && !entryHtml.includes(`href='${expectedFallback}'`)) {
-    fail(`Pages root is missing its no-script fallback under ${basePath}`);
-  }
-  if (/<script\b[^>]*\bsrc\s*=|<link\b[^>]*rel=["']stylesheet/i.test(entryHtml)) {
-    fail('Pages root must not load an application bundle or stylesheet');
-  }
-  if (/src\/main\.js|supabase|login-form|signup-form/i.test(entryHtml)) {
-    fail('Pages root must not mount the authenticated or Supabase-backed app');
-  }
+  return files;
 }
 
-function validatePreviewEntry(previewDir) {
-  const html = readFileSync(join(previewDir, 'index.html'), 'utf8');
-  for (const reference of ['./look-studio.css', './icons.svg', './app.js']) {
-    if (!html.includes(reference)) fail(`Preview entry is missing relative asset reference ${reference}`);
+function localAssetPath(url, basePath, outputDir, label) {
+  if (!url.startsWith(basePath + 'assets/')) {
+    fail(`${label} must use the GitHub Pages project base and assets directory: ${url}`);
   }
-  if (/(?:src|href)=["']\/(?!\/)/i.test(html)) {
-    fail('Preview entry contains an absolute local asset path that would break under the GitHub Pages project base');
-  }
+  const relativePath = decodeURIComponent(url.slice(1));
+  const filePath = resolve(outputDir, relativePath);
+  if (!filePath.startsWith(resolve(outputDir) + '/')) fail(`${label} escapes the build output: ${url}`);
+  expectRegularFile(filePath, `${label} ${url}`);
+  return relative(outputDir, filePath).replaceAll('\\', '/');
+}
 
-  const appSource = readFileSync(join(previewDir, 'app.js'), 'utf8');
-  for (const reference of ["'./demo-role.js'", "'./look-studio.js'"]) {
-    if (!appSource.includes(reference)) fail(`Preview app is missing local module dependency ${reference}`);
+function validateRootEntry(entryHtml, basePath, outputDir) {
+  if (!/<div\s+id=["']app["']\s*>/i.test(entryHtml)) fail('Pages root is missing the Svelte mount target');
+  if (!/<meta\s+name=["']robots["']\s+content=["']noindex,\s*nofollow["']/i.test(entryHtml)) {
+    fail('Pages root is missing noindex metadata');
   }
+  if (/business-finance-public|demo-role\.js/i.test(entryHtml)) fail('Pages root must not link to the retired fictional preview');
+
+  const tags = [...entryHtml.matchAll(/<(script|link)\b[^>]*>/gi)].map(([tag]) => tag);
+  const moduleScripts = tags.filter((tag) => /<script\b/i.test(tag) && /\btype=["']module["']/i.test(tag));
+  const stylesheets = tags.filter((tag) => /<link\b/i.test(tag) && /\brel=["']stylesheet["']/i.test(tag));
+  const scriptUrls = moduleScripts.map((tag) => tag.match(/\bsrc=["']([^"']+)["']/i)?.[1]).filter(Boolean);
+  const stylesheetUrls = stylesheets.map((tag) => tag.match(/\bhref=["']([^"']+)["']/i)?.[1]).filter(Boolean);
+  if (scriptUrls.length === 0) fail('Pages root is missing its built Svelte module');
+  if (stylesheetUrls.length === 0) fail('Pages root is missing its built application stylesheet');
+
+  const referencedFiles = new Set();
+  for (const url of [...scriptUrls, ...stylesheetUrls]) {
+    referencedFiles.add(localAssetPath(url, basePath, outputDir, 'Application asset'));
+  }
+  for (const filename of referencedFiles) {
+    if (!filename.startsWith('assets/')) fail(`Application asset is outside the assets directory: ${filename}`);
+  }
+  return { scriptUrls, stylesheetUrls };
 }
 
 export function validateBuildArtifact({ distDir = resolve(projectRoot, 'dist'), basePath = defaultBasePath } = {}) {
@@ -95,22 +103,16 @@ export function validateBuildArtifact({ distDir = resolve(projectRoot, 'dist'), 
 
   const entryHtmlPath = join(outputDir, 'index.html');
   expectRegularFile(entryHtmlPath, 'Pages root entry HTML');
-  validateRootEntry(readFileSync(entryHtmlPath, 'utf8'), basePath);
+  const entry = validateRootEntry(readFileSync(entryHtmlPath, 'utf8'), basePath, outputDir);
 
-  const previewDir = join(outputDir, 'business-finance-public');
-  expectDirectory(previewDir, 'Isolated public preview directory');
-  const previewEntries = readdirSync(previewDir, { withFileTypes: true });
-  for (const entry of previewEntries) {
-    if (entry.isSymbolicLink()) fail(`Symbolic links are not allowed in the preview: ${entry.name}`);
-    if (!entry.isFile()) fail(`Preview runtime entry is not a regular file: ${entry.name}`);
-  }
-  expectExactNames(previewEntries.map((entry) => entry.name), expectedPreviewFiles, 'preview runtime file');
-  for (const filename of expectedPreviewFiles) {
-    expectRegularFile(join(previewDir, filename), `Preview runtime file ${filename}`);
-  }
-  validatePreviewEntry(previewDir);
+  const assetsDir = join(outputDir, 'assets');
+  expectDirectory(assetsDir, 'Application assets directory');
+  const assetFiles = listAssetFiles(assetsDir).map((filename) => `assets/${filename}`).sort((a, b) => a.localeCompare(b));
+  if (assetFiles.length === 0) fail('Application assets directory is empty');
+  if (!assetFiles.some((filename) => filename.endsWith('.js'))) fail('Application bundle is missing');
+  if (!assetFiles.some((filename) => filename.endsWith('.css'))) fail('Application stylesheet is missing');
 
-  return { basePath, previewFiles: [...expectedPreviewFiles].sort((left, right) => left.localeCompare(right)) };
+  return { basePath, assetFiles, entry };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -118,8 +120,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   try {
     const result = validateBuildArtifact({ distDir: requestedDist });
     console.log(
-      `Validated ${basename(requestedDist)}: path-aware root redirect to the isolated preview; ` +
-      `${result.previewFiles.length} approved runtime files; repository-only content excluded.`
+      `Validated ${basename(requestedDist)}: canonical Svelte entry, ${result.assetFiles.length} application assets, ` +
+      `Pages base ${result.basePath}, and no retired preview at the public root.`
     );
   } catch (error) {
     console.error(`Build artifact check failed: ${error.message}`);
