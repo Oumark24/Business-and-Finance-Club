@@ -1,0 +1,10 @@
+DM Sans local webfont assets
+
+Font files were fetched from Google Fonts using the Impeccable font-fetch helper.
+Upstream project: https://github.com/googlefonts/dm-fonts
+Google Fonts specimen: https://fonts.google.com/specimen/DM+Sans
+
+License: SIL Open Font License 1.1
+License text: https://github.com/googlefonts/dm-fonts/blob/main/Sans/OFL.txt
+Author attribution: https://github.com/googlefonts/dm-fonts/blob/main/AUTHORS.txt
+See OFL.txt and AUTHORS.txt in this directory.
