@@ -61,7 +61,7 @@ function localAssetPath(url, basePath, outputDir, label) {
   if (!url.startsWith(basePath + 'assets/')) {
     fail(`${label} must use the GitHub Pages project base and assets directory: ${url}`);
   }
-  const relativePath = decodeURIComponent(url.slice(1));
+  const relativePath = decodeURIComponent(url.slice(basePath.length));
   const filePath = resolve(outputDir, relativePath);
   if (!filePath.startsWith(resolve(outputDir) + '/')) fail(`${label} escapes the build output: ${url}`);
   expectRegularFile(filePath, `${label} ${url}`);
