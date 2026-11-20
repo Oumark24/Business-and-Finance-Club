@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node scripts/copy-preview.mjs",
+    "build": "vite build",
     "check:artifact": "node scripts/check-build-artifact.mjs",
     "verify:build": "npm run build && npm run check:artifact",
     "preview": "vite preview",
