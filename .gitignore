@@ -13,3 +13,7 @@ node_modules/
 functions/node_modules/
 functions/npm-debug.log*
 *.log
+
+# Generated build and test artifacts
+dist/
+coverage/

@@ -15,10 +15,12 @@ function openingTagFor(id) {
   return match[0];
 }
 
-test('the GitHub Pages root opens the fictional preview instead of showing member sign-in', () => {
-  assert.match(rootEntry, /http-equiv=["']refresh["'][^>]*content=["']0;\s*url=\.\/business-finance-public\//i);
-  assert.match(rootEntry, /href=["']\.\/business-finance-public\//i, 'keep a manual preview link if automatic redirect is unavailable');
-  assert.doesNotMatch(rootEntry, /id=["']login-card["']|sign in to mh orbs/i);
+test('the root entry bootstraps the MH Orbs app instead of redirecting to the separate preview', () => {
+  assert.match(rootEntry, /<div\b[^>]*\bid=["']app["']/i, 'the actual product shell mounts at the root');
+  assert.match(rootEntry, /<script\s+type=["']module["']\s+src=["']\/src\/main\.js["']/i, 'the Vite entrypoint loads the product app');
+  assert.doesNotMatch(rootEntry, /http-equiv=["']refresh["']/i, 'do not redirect the root to the fictional preview');
+  assert.match(rootEntry, /name=["']robots["'][^>]*content=["']noindex/i, 'noindex is only a discovery discouragement');
+  assert.doesNotMatch(rootEntry, /\b(?:demo|sample)\b/i, 'the actual product entry must not be labeled demo or sample');
 });
 
 test('the preview loads its own assets without escaping the GitHub Pages project path', () => {
