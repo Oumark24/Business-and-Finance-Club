@@ -14,9 +14,10 @@ let vite;
 let cacheDir;
 let controllerAst;
 let shellHtml;
+let controllerSource;
 
 before(async () => {
-  const controllerSource = await readFile(controllerPath, 'utf8');
+  controllerSource = await readFile(controllerPath, 'utf8');
   controllerAst = parse(controllerSource, { ecmaVersion: 'latest', sourceType: 'module' });
   cacheDir = await mkdtemp(join(tmpdir(), 'mh-orbs-product-safety-vite-'));
   vite = await createServer({
@@ -62,6 +63,15 @@ test('root controller has no guest-demo entry point, state, helpers, or fake mem
   for (const id of ['DEMO-STUDENT-001', 'DEMO-CLUB', 'DEMO-MEMBER-002']) {
     assert.equal(strings.has(id), false, `root controller must not contain fake member ID ${id}`);
   }
+});
+
+test('Supabase email callbacks use the GitHub Pages project base', () => {
+  const pagesCallback = new URL('/Business-and-Finance-Club/', 'https://oumark24.github.io').href;
+  assert.equal(pagesCallback, 'https://oumark24.github.io/Business-and-Finance-Club/');
+  assert.match(controllerSource, /const authRedirectUrl = new URL\(import\.meta\.env\.BASE_URL, window\.location\.origin\)\.href;/);
+  assert.match(controllerSource, /emailRedirectTo:\s*authRedirectUrl/);
+  assert.match(controllerSource, /resetPasswordForEmail\(email,\s*\{\s*redirectTo:\s*authRedirectUrl\s*\}\)/);
+  assert.doesNotMatch(controllerSource, /emailRedirectTo:\s*`\$\{window\.location\.origin\}\/`|redirectTo:\s*window\.location\.origin\s*\+\s*['"]\/['"]/);
 });
 
 test('the rendered authenticated product shell has no empty demo banner', () => {
