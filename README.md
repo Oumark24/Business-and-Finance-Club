@@ -36,24 +36,21 @@ If no row is returned, stop and have the trusted operator verify the Auth user a
 
 The admin interface is limited to listing club members and changing another member's role. Broader enrollment, business operations, student-to-student marketplace listings, jobs, missions, and other ledger activity are later phases. The proposal intake stores only a proposed name, category, customer need, offering, and first-step plan; it does not create an approved business, product, inventory, order, budget, or financial record. Club-leader review and status changes are not implemented. The classroom investing feature uses only made-up company names and fixed synthetic quote fixtures; it does not contact price APIs, connect to a brokerage, or handle real money. These RPCs are for the simulated club ledger only, not a complete production financial system.
 
-## Preview and hosting
+## GitHub Pages and deployment
 
-- Current public URL: <https://oumark24.github.io/Business-and-Finance-Club/>.
-- The Pages root redirects directly to the isolated `business-finance-public/` preview using a repository-path-aware URL. It opens in Student mode, with a visible Student/Admin selector.
-- The preview uses fictional fixtures and browser-local sample state only. It has no visible login wall, no active auth gate, no live prices, real permissions, or account mutations; its fixed preview-only runtime sends no backend requests.
-- The Svelte/Vite frontend, Supabase configuration, authentication source, migrations, and tests remain in the repository for later work. The Pages demo does not load the Svelte app or Supabase client configuration.
-- GitHub Pages URLs are public. `noindex` and repository privacy do not make a published site private.
-- The existing Supabase Auth Site URL and allowed redirect are documented as the former Netlify origin (`https://mh-orbs-business-and-finance-club.netlify.app/`). Verify the live Auth configuration and add the chosen production origin before any future host change; no Supabase settings are changed in this task.
+- Primary host and public URL: <https://oumark24.github.io/Business-and-Finance-Club/>. GitHub Pages is the deployment target; Vercel and other hosts are deferred.
+- The canonical source at the repository root now mounts the Svelte 5/Vite application. Its default build is the safe public shell: it loads no member records, financial data, authentication form, or Supabase client. It keeps all eight product areas available as honest access-needed states and preserves browser-local Look Studio.
+- The existing published Pages site has deliberately not been replaced. The workflow still tests and builds `main`, but its deploy action is held so the previous live deployment remains intact while the owner confirms the Auth/release gates. No authenticated app has been published.
+- `noindex,nofollow` discourages indexing but does not provide access control. GitHub Pages URLs are public; never treat an unlisted URL, private repository, or frontend flag as authorization.
+- The current Supabase Auth redirect allowlist contains the former Netlify/Workers destinations, not GitHub Pages. The app now builds callback URLs from Vite's project `BASE_URL`; the exact Pages redirect that must be allowlisted before email confirmation/recovery is `https://oumark24.github.io/Business-and-Finance-Club/`. No Supabase settings were changed. Password sign-in itself does not use a redirect, but signup verification and recovery cannot reliably return to Pages until this URI is allowed.
 
 ## Frontend development and status
 
-The frontend foundation uses Svelte 5 + Vite, JavaScript, CSS, and Lucide icons. Its source is in `src/` with page-level views under `src/pages/`; the GitHub Pages entry intentionally redirects to the standalone mock preview instead of mounting this app. The existing Svelte public shell remains available in source for later development, but it is not the Pages demo.
+The production build uses Svelte 5, Vite, JavaScript, CSS, Lucide icons, and the existing Supabase-backed controller. `src/` holds the product pages, shell, route handling, design system, and the product Look Studio; root `app.js` retains the authenticated controller. The authenticated shell is selected only when `VITE_MH_ORBS_AUTH_ENABLED=true` at build time, and that flag is not an access-control boundary.
 
-The authenticated shell is preserved in `src/AuthenticatedApp.svelte`, and its DOM controller remains in root `app.js`. The static preview does not initialize a Supabase client or include its configuration, credentials, or migrations; `business-finance-public/demo-role.js` pins `PREVIEW_ONLY = true`, so visible actions use fictional browser-local state. Build flags are not authorization and must not be treated as an access-control boundary.
+The fictional `business-finance-public/` source and its isolated tests remain in the repository for reference, but the preview is no longer the canonical Pages app and is not copied into the production artifact. Production output is only `dist/index.html` and its generated `dist/assets/` bundle. The artifact checker verifies the repository base path, built JavaScript/CSS, noindex metadata, and that repository-only files and the retired preview are absent.
 
-`business-finance-public/` is the isolated Pages demo and is copied into `dist/business-finance-public/` only as these six approved runtime files: `index.html`, `app.js`, `demo-role.js`, `look-studio.js`, `look-studio.css`, and `icons.svg`. Its assets are relative so the repository subpath works on GitHub Pages. Repository documentation, tests, `functions`, and SQL migrations are excluded from the build artifact.
-
-Use the following exact commands from the repository root:
+Run these commands from the repository root:
 
 ```sh
 npm ci
@@ -64,11 +61,9 @@ npm run dev
 npm run preview
 ```
 
-`npm test` runs the root and isolated-preview suites. `npm --prefix functions test` runs the separate legacy Functions suite. `npm run verify:build` runs `npm run build` and then the artifact validator: it checks the path-aware root redirect, requires the no-script fallback under `/Business-and-Finance-Club/`, rejects app bundles or stylesheets at the root, requires exactly the six approved preview files, checks their local relative assets, and rejects extra repository content from the Pages artifact.
+`npm test` runs the product/root suite and the isolated preview regression suite; the preview suite does not publish or mount that code. `npm --prefix functions test` checks the preserved legacy Functions logic. `npm run verify:build` runs the Vite production build and validates the curated Pages artifact.
 
-The final local responsive browser pass for the public shell is complete and recorded in `QA_CHECKLIST.md`. It used the local Vite preview, not the deployed GitHub Pages site; these checks and build results are not deployment approval.
-
-The Pages workflow is main-only. Do not publish the feature-branch build: owner-only server-side access remains a release gate, and the production Supabase Auth redirect must also be verified before any future host change.
+The public shell previously received local responsive/accessibility browser checks at 390px, 768px, and 1366px. The current root build and artifact are verified by automated build-mode and artifact tests; they have not been deployed or rechecked on the live Pages URL because the deploy action is intentionally held.
 
 ## Preserved authenticated product behavior (controlled build only)
 
@@ -76,7 +71,7 @@ This section describes the preserved authenticated shell, not the public default
 
 When `VITE_MH_ORBS_AUTH_ENABLED` is exactly `true` at build time, `index.html` mounts the authenticated app; it supports email/password signup and sign-in. Email must be verified before the database provisions the fixed-club member profile and zero-balance wallet/savings pair; no student join code or officer approval is required. The signup account-type selection is not authority: all verified users start as `member`, and the server-only one-time initial-admin RPC is bound to the designated owner, locks the first-admin claim, and consumes the private verifier atomically. Once the first admin exists, further role changes go through `rpc_admin_change_member_role`. The client reads the signed-in member's accounts, balances, and recent ledger activity, and uses `rpc_transfer`, `rpc_move`, and `rpc_trade` for live member actions. Savings goals store only a name and target cents. Each member can create, edit, or delete only their own goals; progress is derived from the savings balance in `v_balances`, and goal actions never write financial records. Student business proposals are submitted only through `rpc_submit_business_proposal`; the server derives the member and club, validates the text, and assigns the initial `submitted` status. Students can read only their own proposals and cannot directly approve, decline, or delete them. The investing view shows fictional classroom assets and fixed synthetic quote fixtures; `rpc_trade` validates whole-share quantity, wallet funds, share ownership, fee, idempotency, and balanced ledger legs, so client previews are not authoritative. Admins can list same-club members through `rpc_admin_list_members`, and role-change audit rows are recorded server-side. The portal has no direct ledger/account/position/order/quote writes, live price feed, real-money flow, or service-role credential. A transfer uses the recipient's member UUID, visible in their profile.
 
-The existing Supabase Auth Site URL is documented as `https://mh-orbs-business-and-finance-club.netlify.app` with the exact allowed redirect `https://mh-orbs-business-and-finance-club.netlify.app/`. Signup confirmation, invitation, and recovery use this root redirect. Email verification remains enabled; do not disable it or add wildcard redirects for this flow. Verify and update the allowlist only as part of a separately authorized host configuration change.
+The existing Supabase Auth Site URL is documented as `https://mh-orbs-business-and-finance-club.netlify.app` with its Netlify root redirect; the current allowlist does not include GitHub Pages. The frontend now uses Vite’s `BASE_URL`, which resolves the Pages callback to `https://oumark24.github.io/Business-and-Finance-Club/`. Signup confirmation and password recovery require that exact URI in the allowlist before the full Auth flow can work on Pages. Email verification remains enabled; do not change the Supabase settings or add wildcard redirects without separate authorization.
 
 ## Database files and checks
 
