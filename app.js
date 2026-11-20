@@ -6,6 +6,7 @@
     const SUPABASE_URL = 'https://ufmrdfymocbpvqmkhooi.supabase.co';
     // Publishable key: safe for a browser when RLS is configured.
     const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_kMAGzpzTNqKhPZKfiotoUw_lA1uclfA';
+    const authRedirectUrl = new URL(import.meta.env.BASE_URL, window.location.origin).href;
     const authHashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
     const authQueryParams = new URLSearchParams(window.location.search);
     const initialAuthFlow = authHashParams.get('type') || authQueryParams.get('type') || '';
@@ -1018,7 +1019,7 @@
           password,
           options: {
             data: { display_name: displayName, requested_role: requestedRole },
-            emailRedirectTo: `${window.location.origin}/`
+            emailRedirectTo: authRedirectUrl
           }
         }));
       } catch {
@@ -1076,7 +1077,7 @@
       const email = $('login-email').value.trim();
       if (!email) { setMessage('login-message', 'Enter your email address first; if it is registered, reset instructions can be sent.', 'error'); $('login-email').focus(); return; }
       const button = $('reset-button'); button.disabled = true; setMessage('login-message', 'Requesting password reset…');
-      const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + '/' });
+      const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: authRedirectUrl });
       button.disabled = false;
       const rateLimited = error?.status === 429 || error?.code === 'over_email_send_rate_limit';
       setMessage('login-message', error
