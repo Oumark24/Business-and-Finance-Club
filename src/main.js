@@ -1,5 +1,11 @@
-import '../styles.css';
-import '../business-finance-public/look-studio.css';
+import './styles/tokens.css';
+import './styles/base.css';
+import './styles/shell.css';
+import './styles/components.css';
+import './styles/pages.css';
+import './styles/look-studio.css';
+import './styles/responsive.css';
+import './styles/accessibility.css';
 import { mount } from 'svelte';
 import App from './App.svelte';
 

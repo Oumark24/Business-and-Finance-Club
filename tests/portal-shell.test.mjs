@@ -11,15 +11,18 @@ const projectRoot = fileURLToPath(new URL('..', import.meta.url));
 const controllerPath = fileURLToPath(new URL('../app.js', import.meta.url));
 const portalPages = ['overview', 'savings', 'investing', 'business', 'activity', 'profile', 'admin', 'look-studio'];
 let vite;
+let cacheDir;
 let html;
 let controller;
 let render;
 
 before(async () => {
   controller = await readFile(controllerPath, 'utf8');
+  cacheDir = await mkdtemp(join(tmpdir(), 'mh-orbs-portal-shell-vite-'));
   vite = await createServer({
     configFile: fileURLToPath(new URL('../vite.config.js', import.meta.url)),
     root: projectRoot,
+    cacheDir,
     server: { middlewareMode: true },
     appType: 'custom',
     logLevel: 'silent'
@@ -31,6 +34,7 @@ before(async () => {
 
 after(async () => {
   await vite?.close();
+  if (cacheDir) await rm(cacheDir, { recursive: true, force: true });
 });
 
 test('server-rendered shell retains every literal controller ID target', () => {

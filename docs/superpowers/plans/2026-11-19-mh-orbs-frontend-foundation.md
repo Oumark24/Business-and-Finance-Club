@@ -96,18 +96,19 @@
 ### Task 4: Design system, responsive polish, and accessibility
 
 **Files:**
-- Create: `src/styles/tokens.css`, `src/styles/base.css`, `src/styles/shell.css`, `src/styles/components.css`, `src/styles/pages.css`, `src/styles/look-studio.css`, `src/styles/responsive.css`, `src/styles/accessibility.css`
+- Create: `src/styles/tokens.css`, `src/styles/base.css`, `src/styles/shell.css`, `src/styles/components.css`, `src/styles/pages.css`, `src/styles/look-studio.css`, `src/styles/responsive.css`, `src/styles/accessibility.css`, `tests/design-system.test.mjs`, `tests/browser/qa-checks.mjs`
 - Modify: `src/main.js`, component/page markup, and `src/features/look-studio/apply.js` only as needed to wire approved design tokens
+- Modify: `tests/controller-navigation.test.mjs` and `tests/portal-shell.test.mjs` so their concurrent Vite SSR fixtures use isolated temporary optimizer caches.
 
 **Interfaces:**
 - CSS tokens use semantic custom properties for surface, text, border, accent, spacing/density, radius, blur/lighting, and motion.
 - The default theme keeps the incumbent dark/navy + warm-gold direction and local DM Sans; user customizations apply through the same tokens.
 
-- [ ] **Step 1: Write browser-level responsive/accessibility checks.** At widths 320, 390, 768, and desktop, assert no body-level horizontal overflow, each nav item has a visible focus ring, controls have accessible names, and reduced-motion settings disable nonessential transitions.
-- [ ] **Step 2: Run the browser checks and confirm expected failures** on the unstyled/placeholder shell or missing token states.
-- [ ] **Step 3: Implement split CSS files and reusable theme tokens.** Keep glass blur restrained, make custom foreground selection contrast-aware, include safe-area insets, and provide `prefers-reduced-motion`/`prefers-reduced-transparency` fallbacks.
-- [ ] **Step 4: Run browser checks at all viewports.** Verify mobile bottom navigation, drawer focus, forms, Look Studio controls, keyboard-only access, and table/card behavior.
-- [ ] **Step 5: Commit.** Commit tokens, responsive/accessibility styles, and browser test configuration/helpers.
+- [x] **Step 1: Write browser-level responsive/accessibility checks.** At widths 320, 390, 768, and desktop, inspect real rendered text contrast, body overflow, accessible control names, keyboard-visible focus, reduced motion, and whether every Look Studio style changes the rendered surface. Keep the checks runnable in the existing Playwright MCP browser without adding a Playwright package.
+- [x] **Step 2: Run the checks and record the actual baseline failures.** The current shell is styled, not a placeholder; verify gaps from the mixed legacy root stylesheet and the public-preview Look Studio stylesheet currently imported by the product app.
+- [x] **Step 3: Implement product-owned split CSS and semantic theme tokens.** Stop importing either legacy stylesheet into the app; keep both files and all `business-finance-public/` runtime sources unchanged. Preserve the dark/navy + gold starting direction, use restrained glass, make custom foreground selection contrast-aware, include safe-area insets, and provide `prefers-reduced-motion`/`prefers-reduced-transparency` fallbacks.
+- [x] **Step 4: Run full verification under the normal test runner.** Run root and public-preview tests, production build, and browser checks at all viewports. Verify mobile bottom navigation, drawer focus, forms, Look Studio controls/style variants, keyboard-only access, color contrast, motion settings, and table/card behavior. The two Vite SSR test fixtures must use separate temporary optimizer caches so parallel test files cannot invalidate one another.
+- [x] **Step 5: Commit.** Commit the tokenized CSS modules, responsive/accessibility styles, browser helper, and tests.
 
 ### Task 5: Build artifact, deployment preparation, documentation, and final QA
 

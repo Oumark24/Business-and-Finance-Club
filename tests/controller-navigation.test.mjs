@@ -3,6 +3,9 @@ import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Window } from 'happy-dom';
 import { createServer } from 'vite';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url));
 const configFile = fileURLToPath(new URL('../vite.config.js', import.meta.url));
@@ -77,6 +80,7 @@ class ReadOnlyQuery {
 let vite;
 let browserWindow;
 let originalGlobals;
+let cacheDir;
 
 before(async () => {
   const supabase = {
@@ -118,9 +122,11 @@ before(async () => {
     Object.defineProperty(globalThis, key, { configurable: true, enumerable: true, writable: true, value });
   }
 
+  cacheDir = await mkdtemp(join(tmpdir(), 'mh-orbs-controller-navigation-vite-'));
   vite = await createServer({
     configFile,
     root: projectRoot,
+    cacheDir,
     plugins: [fakeSupabaseModule],
     server: { middlewareMode: true },
     appType: 'custom',
@@ -135,6 +141,7 @@ before(async () => {
 
 after(async () => {
   await vite?.close();
+  if (cacheDir) await rm(cacheDir, { recursive: true, force: true });
   browserWindow?.close();
   for (const [key, descriptor] of originalGlobals || []) {
     if (descriptor) Object.defineProperty(globalThis, key, descriptor);
