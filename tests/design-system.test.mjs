@@ -105,6 +105,7 @@ test('product entry imports product-owned styles only, never the public preview 
     './styles/pages.css',
     './styles/look-studio.css',
     './styles/responsive.css',
+    './styles/motion.css',
     './styles/accessibility.css'
   ], 'the canonical app must load only its ordered product-owned style modules');
 });

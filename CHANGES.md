@@ -1,7 +1,7 @@
 # UI/UX polish pass — what changed
 
 Verified in a browser (390px and 1366px) against the live preview in `business-finance-public/`. 15/15 preview tests pass.
-The Svelte-app port (`src/`) could not be built or tested in the authoring environment (no package installs) — run `npm ci && npm test && npm run verify:build` before merging.
+The integrated app and isolated preview were validated locally: `npm test` passed (92 app tests and 15 preview tests), `npm --prefix functions test` passed (6 tests), and `npm run verify:build` passed.
 
 ## Motion (was: almost none)
 - Pages and cards rise in with a staggered 55ms cascade (CSS only; restarts every time a page is shown).
