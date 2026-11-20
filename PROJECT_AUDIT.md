@@ -1,73 +1,35 @@
-# MH Orbs Project Audit
+# MH Orbs Business & Finance Club — Current Audit
 
-## Executive summary
+## Status
 
-The repository contains two materially different frontends. The real member portal is a Supabase-backed application in root `app.js` plus its portal shell and styles. The current root `index.html` on `main` redirects to `business-finance-public/`, a separate no-login fictional preview that uses local browser state and no backend. Look Studio currently exists only in that preview. Replacing the root redirect changes what the public Pages URL serves, so this work is isolated to a feature branch and will not be deployed or merged to `main` in this task.
+The current work is on feature branch `feat/mh-orbs-frontend-foundation`. The repository now contains a Svelte 5/Vite/JavaScript application at the root, with a CSS design system and componentized portal shell in `src/`. The root Vite base is `/Business-and-Finance-Club/`; production output is `dist/`.
 
-The authenticated product already has meaningful server-side security and finance behavior. The frontend refactor must preserve its DOM contracts and Supabase calls; the database, RPCs, RLS, and Firebase scaffold are not migration targets.
+The existing DOM-bound Supabase controller in root `app.js` is preserved. `src/App.svelte` imports it from `onMount`, after Svelte has rendered the portal shell and its required IDs and `data-*` contracts. This preserves the existing Auth, Supabase calls, server-authoritative financial behavior, and controller integration without changing the backend. The frontend currently runs in temporary no-login mode; the preserved Auth logic is not an active access gate.
 
-The owner intends to be the only authenticated user during development, but the existing app exposes self-service student registration and the project includes verified-email member provisioning. Owner-only access is not established by the frontend. This refactor will not change backend policies or be deployed; the authenticated product must not be made public until owner-only access is explicitly enforced and tested server-side.
+Look Studio now exists in the Svelte product under `src/features/look-studio/` and `src/pages/LookStudioPage.svelte`. It uses versioned browser-local persistence (`mh-orbs-product-look-studio:v1`), page overrides, presets, and CSS custom properties. The catalog has 14 unique styles, with Liquid Glass as the default. Appearance settings remain local to the browser and do not write to Supabase.
 
-## Current architecture and file inventory
+`business-finance-public/` remains a separate, unchanged no-login fictional preview. Its local demo state and preview Look Studio persistence are isolated from the authenticated product. The preview is included only as approved runtime files under `dist/business-finance-public/`; it is not a substitute for authenticated member state or authorization.
 
-- **`index.html`** — an 18-line meta refresh to `business-finance-public/`; it does not currently load the real portal.
-- **`app.js`** — the 1,618-line Supabase portal controller. It creates the browser client with a publishable key, handles auth/session state, role-gated navigation, data loading, UI rendering, and member actions. It is tightly coupled to element IDs and `data-*` attributes in the full portal shell.
-- **`styles.css`** — the existing portal stylesheet (596 lines); it defines the incumbent dark/navy and warm-accent visual system and responsive rules.
-- **`business-finance-public/`** — the page currently reached from the root. Its `app.js`, `demo-role.js`, and `look-studio.js` provide fictional browser-local state; its `public-entry.test.mjs` verifies it does not initialize Firebase/Supabase or call network APIs. Keep this surface isolated and preserve its fictional-data notice.
-- **`business-finance-public/look-studio.js` / `look-studio.css`** — localStorage-backed preview customization with 3 palettes, 3 appearance modes, 3 background-art choices, and a 12-item saved gallery. It is explicitly preview-only today; it has no authenticated-product persistence or page overrides.
-- **`supabase/migrations/` and `supabase/tests/database/`** — ordered schema/security migrations and rollback-only SQL tests for wallet/ledger, investing, proposals, savings goals, verified-email provisioning, and admin role controls.
-- **Firebase files and `functions/`** — legacy emulator scaffolding. Actual product use is unverified; it is not safe to delete based on this audit.
-- **`.github/workflows/static.yml`** — runs only preview tests and uploads the entire repository to GitHub Pages. The repository also has `_headers`, but that file does not configure headers on GitHub Pages.
-- **`assets/fonts/`** — locally bundled DM Sans font files; retain them for offline and predictable typography.
+## Build and deployment
 
-No root `package.json` or frontend build exists. The baseline preview suite passed 15 tests; the legacy Functions suite passed 6 tests. Supabase SQL tests and browser/device QA were not run during the audit.
+- `package.json` provides the root Vite/Svelte scripts: `dev`, `build`, `preview`, `test`, `check:artifact`, and `verify:build`.
+- `npm run verify:build` passes after a clean `npm ci` install.
+- The artifact validator enforces the project base path, follows emitted JavaScript module imports and CSS asset references, and closes the product asset tree over referenced files. It rejects unreferenced files, directories, symlinks, documentation, tests, legacy Functions files, Supabase SQL/migrations, and other repository-only content.
+- `.github/workflows/static.yml` tests the application and preview, tests legacy Functions logic, builds and validates `dist/`, uploads only that artifact, and deploys only when the ref is `main`. No feature-branch deployment is permitted by the workflow guard.
+- GitHub Pages preview is public. A private repository, unlisted URL, `noindex`, or hidden UI is not access control.
 
-## Existing features to preserve
+## Verification
 
-The authenticated source implements email/password auth with verified-email provisioning, a ledger-derived wallet and savings balance, atomic/idempotent transfer and account-move RPCs, member-owned savings-goal metadata, a fixed synthetic classroom market with server-validated trades, member-owned proposal intake, member-scoped Activity, read-only Profile, and same-club Admin member/role controls with server-side protections. The client must not gain direct writes to balances, ledger rows, positions, orders, quotes, or roles. Look Studio is the only feature missing from the authenticated source; its current local-storage implementation is not a backend feature.
+Final verification passed 79 tests: 58 root tests, 15 `business-finance-public/` preview tests, and 6 legacy Functions tests.
 
-## Duplicated functionality
+The Playwright helper passed at 390, 768, and 1366 pixel widths, including no horizontal overflow, no unnamed controls, mobile touch-target checks, contrast, reduced-motion behavior, and all 14 unique Look Studio styles. Real Tab keyboard focus-ring QA passed, and the 44px brand target passed. At 768px, two auth inputs were initially misreported by a condensed checker; the DOM confirms native `<label>` associations and the actual helper passes. This is not a product defect.
 
-The root Supabase controller and the public preview have overlapping navigation and page concepts, but different data and trust models. The preview's local fixtures and role switcher are not substitutes for Supabase member state or authorization. The preview copies Overview, Savings, Investing, Business, Activity, Profile, and Admin concepts, while Look Studio is only in the preview. Client validation also duplicates database validation by design; server validation remains authoritative.
+## Preserved warnings and release gates
 
-The full portal shell exists in the separate Look Studio branch, while `main` currently has only a redirect at the root. That shell has the IDs and `data-*` contracts the Supabase controller expects, but it requires review before being adopted. It includes some copy and icon markup that should not be carried into the actual product unchanged.
+1. **No backend changes are authorized for this refactor.** Do not change Supabase schema, migrations, RPCs, RLS, Auth configuration, Firebase/Functions scaffolding, or production data. Do not push, deploy, or make `main` changes as part of this work.
+2. **No-login surfaces must not contain fake or live member data.** The public preview must remain clearly fictional and browser-local; authenticated member and financial state must remain Supabase-backed and server-authoritative.
+3. **Owner-only access remains a release blocker.** The owner-only server-side access gate is not established merely by a private repository, hidden signup, unlisted URL, or frontend behavior. It must be enforced and verified server-side before an authenticated public release.
+4. **Supabase Auth redirect correctness remains a release blocker.** Verify the exact production origin and confirmation/recovery redirects in the live Supabase Auth configuration before a future host change or public release.
+5. **The public GitHub Pages preview remains publicly readable.** Treat everything shipped in the curated artifact as public, and do not place secrets, private source, migrations, tests, or sensitive data in it.
 
-## UI/UX and quality problems
-
-- The public root and the README's prior Netlify description do not describe the same deployed entrypoint.
-- The GitHub Pages workflow currently exposes the entire repository as static content instead of a curated build artifact; database test/scaffold files are not needed on the served site.
-- Netlify-style `_headers` are not enforced by GitHub Pages, so their CSP/security directives do not protect the current Pages URL.
-- The preview mobile drawer lacks some of the authenticated controller's inert/focus restoration behavior; porting it as-is could regress keyboard access.
-- The former authenticated shell's linked `styles.css` applies a light transit-wayfinding theme over older inline dark styles, while Look Studio has a separate liquid-glass system. This split leaves no canonical visual direction; the user-selected Liquid Glass system should guide the product, with its existing local palette and art controls.
-- The narrow-screen dashboard header can crowd a long club/member name; market tables rely on horizontal scrolling; long Activity titles are ellipsized; goals are capped without an obvious pagination path; and proposal load failures are coupled to other view state.
-- The current UI tests are mostly source/logic checks. There is no root Vite build or browser smoke test.
-
-## Unused files and safe-deletion review
-
-No application or backend file is confirmed safe to delete. The root controller is not reached by the current redirect but is still the canonical authenticated feature source. The Firebase scaffold is legacy but its use has not been disproved. The separate preview is the live root target and must remain. `_headers` is ineffective on GitHub Pages, but it may still serve a future Netlify/Cloudflare deployment, so it is retained pending a hosting decision. No obsolete dependency list exists at the repository root to audit.
-
-## Proposed architecture
-
-Use **Svelte 5 + Vite + JavaScript + CSS**, as preferred in the user's brief. Build a componentized Svelte shell and page markup while preserving the existing Supabase controller and its server calls. Mount the controller only after Svelte has rendered all required DOM IDs. Keep the preview in `business-finance-public/` as a separate static surface and copy only its runtime assets into the built artifact. Use the official, tree-shakeable Lucide Svelte package for the actual product UI.
-
-Use query-based page state (`?page=savings`) rather than hash routes: the existing Supabase auth flow reads `type` and tokens from the URL hash, so using the hash for app navigation would collide with auth callbacks. Build only to `dist/` and keep the GitHub Pages URL/subpath configuration; the workflow remains restricted to `main`. No deployment, backend change, hosting migration, or public data exposure is part of this work.
-
-Look Studio 2.0 will be a real appearance editor in the authenticated product, using CSS custom properties and versioned browser-local storage. It will support the 14 styles listed in the user's spec, independent light/dark/system mode, global settings, page overrides, advanced controls, and local presets. It will not write preferences to Supabase.
-
-## Migration risks
-
-1. The existing controller assumes a precise DOM and timing; omitting or renaming any selector can break auth, data loading, or actions.
-2. Supabase uses URL hash values for auth callbacks; hash-based page routing is unsafe.
-3. The public Pages URL is readable without signing in even though the repository is private; unlisted/noindex is not access control.
-4. Copying preview state or demo-role controls into the actual portal could replace real server state or confuse authorization.
-5. Publishing the whole repository unnecessarily exposes source, migrations, and tests. The build artifact should contain only the app and the separately isolated preview.
-6. GitHub Pages does not apply `_headers`; custom response headers need a separate hosting decision.
-7. Database tests require an approved disposable/local Supabase instance and must not run against production.
-8. The existing self-service student signup does not meet the owner's owner-only requirement. A private repository, hidden signup button, unlisted URL, or `noindex` is not an authorization control; server-side policy must be restricted and verified before any authenticated public release.
-9. The README records Supabase confirmation/recovery redirects on the former Netlify origin. Verify the live Auth settings and add the exact chosen production origin before a future host change; changing this backend configuration is outside the current frontend task.
-
-## External references
-
-- [Vite static deployment guide](https://vite.dev/guide/static-deploy) confirms that a project-site build needs the repository path as `base`, produces `dist` by default, and can be deployed through a GitHub Actions artifact.
-- [Svelte 5 `onMount` lifecycle](https://svelte.dev/docs/svelte/lifecycle-hooks) confirms the callback runs after the component is mounted, allowing the existing DOM-bound controller to load only after its shell exists.
-- [Lucide Svelte package guide](https://lucide.dev/guide/packages/lucide-svelte) documents `@lucide/svelte` for Svelte 5 and direct icon imports so unused icons are tree-shaken.
+The current frontend foundation is verified for its stated build, artifact, unit-test, and browser-QA scope. Remaining release gates are the owner-only server-side access policy and its verification, correct Supabase Auth redirects for the chosen production origin, and any future authorized deployment/release decision. No speculative product defect is recorded for the 768px auth-label check.

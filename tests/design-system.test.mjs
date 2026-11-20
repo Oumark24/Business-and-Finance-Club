@@ -114,6 +114,11 @@ test('portal sidebar spans only its active page and status row', () => {
   assert.match(css, /#portal-view\s*>\s*\.portal-nav\s*\{[^}]*grid-row:\s*1\s*\/\s*span\s*2\s*;/s);
 });
 
+test('MH Orbs home link keeps a 44px minimum touch target at desktop widths', () => {
+  const css = readProjectFile('src/styles/shell.css');
+  assert.match(css, /\.brand\s*\{[^}]*min-height:\s*44px\s*;/s);
+});
+
 test('mobile MH Orbs home link preserves a 44px minimum touch target', () => {
   const css = readProjectFile('src/styles/responsive.css');
   assert.match(css, /\.brand\s*\{[^}]*min-height:\s*44px\s*;/s);

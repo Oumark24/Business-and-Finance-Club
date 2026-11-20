@@ -40,15 +40,32 @@ The admin interface is limited to listing club members and changing another memb
 
 - Current public URL: <https://oumark24.github.io/Business-and-Finance-Club/>.
 - `main` currently serves the temporary no-login preview from `business-finance-public/`. Its content is fictional and stored in the browser; it does not connect to Supabase or write club records.
-- The authenticated Supabase source is preserved in the repository and is being prepared on a feature branch; this task does not deploy it or replace the current host.
+- The Svelte frontend foundation remains on a feature branch and has not been deployed; the current GitHub Pages no-login preview and its host remain unchanged.
 - GitHub Pages URLs are public. `noindex` and repository privacy do not make a published site private.
 - The existing Supabase Auth Site URL and allowed redirect are documented as the former Netlify origin (`https://mh-orbs-business-and-finance-club.netlify.app/`). Verify the live Auth configuration and add the chosen production origin before any future host change; no Supabase settings are changed in this task.
 
-## Frontend development
+## Frontend development and status
 
-The frontend uses Svelte 5, Vite, JavaScript, CSS, and Lucide icons. Install the locked dependencies with `npm ci`, run unit and preview checks with `npm test`, and start the development server with `npm run dev`. `npm run build` writes the product to `dist/` under the GitHub Pages project path and copies only the six approved runtime files of the separate fictional preview to `dist/business-finance-public/`. Repository docs, test files, functions, and SQL migrations are not build assets. `npm run preview` serves the production build locally.
+The frontend foundation uses Svelte 5 + Vite, JavaScript, CSS, and Lucide icons. Its entry point is `index.html`, with the application in `src/` and page-level views under `src/pages/`. It currently runs in temporary no-login mode; Supabase Auth and callback handling are preserved but do not act as an access gate. It does not seed fake member, account, ledger, market, or proposal records.
 
-The Pages workflow is main-only. Do not publish the feature-branch build until the owner-only server-side access gate and the production Supabase Auth redirect have been verified.
+The separate `business-finance-public/` directory remains a temporary no-login preview with fictional browser-local content. It is not the authenticated product, does not connect to Supabase, and is copied into `dist/business-finance-public/` only as these six approved runtime files: `index.html`, `app.js`, `demo-role.js`, `look-studio.js`, `look-studio.css`, and `icons.svg`. Repository documentation, tests, `functions`, and SQL migrations are excluded from the build artifact.
+
+Use the following exact commands from the repository root:
+
+```sh
+npm ci
+npm test
+npm --prefix functions test
+npm run verify:build
+npm run dev
+npm run preview
+```
+
+`npm test` runs the root and isolated-preview suites (58 root tests plus 15 preview tests). `npm --prefix functions test` runs the six-test legacy Functions suite. `npm run verify:build` runs `npm run build` and then the strict artifact validator: it requires the GitHub Pages base `/Business-and-Finance-Club/`, follows the emitted JavaScript module imports and CSS asset references, requires exactly the six approved preview files, and rejects repository-only or unreferenced content. A clean `npm ci` install and the verified build command both pass.
+
+Browser QA passed at 390px, 768px, and 1366px for responsive overflow, accessible names, and mobile touch targets. Contrast, reduced motion, keyboard focus, and all 14 distinct Look Studio styles also passed; the 768px fields are natively labeled and the desktop brand link is at least 44px.
+
+The Pages workflow is main-only. Do not publish the feature-branch build: owner-only server-side access remains a release gate, and the production Supabase Auth redirect must also be verified before any future host change.
 
 ## Authenticated product behavior
 
