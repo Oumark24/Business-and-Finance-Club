@@ -153,8 +153,7 @@ main.wrap {
 }
 
 #portal-view > .portal-page,
-#portal-view > #portal-status,
-#portal-view > #demo-banner {
+#portal-view > #portal-status {
   grid-column: 2;
   min-width: 0;
 }

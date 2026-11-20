@@ -11,8 +11,7 @@
 }
 
 .portal-nav,
-.admin-tabs,
-.demo-banner {
+.admin-tabs {
   backdrop-filter: blur(min(var(--look-glass-blur, var(--glass-blur)), 14px)) saturate(130%);
   -webkit-backdrop-filter: blur(min(var(--look-glass-blur, var(--glass-blur)), 14px)) saturate(130%);
 }

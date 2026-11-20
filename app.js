@@ -16,7 +16,7 @@
     const state = {
       session: null, member: null, accounts: [], balances: new Map(), loadId: 0,
       marketAssets: [], quoteBySymbol: new Map(), positions: [], recentTrades: [], tradeFeeBps: 50,
-      proposals: [], savingsGoals: [], editingGoalId: null, adminMembers: [], adminActivePanel: 'overview', demoMode: false, demoActivity: [],
+      proposals: [], savingsGoals: [], editingGoalId: null, adminMembers: [], adminActivePanel: 'overview',
       passwordSetupRequired: ['invite', 'recovery'].includes(initialAuthFlow), passwordSetupSubmitting: false,
       adminClaimRequired: false
     };
@@ -161,7 +161,6 @@
     function showPasswordSetup(session) {
       if (!session) return;
       state.session = session;
-      state.demoMode = false;
       setViews(false);
       $('login-card').hidden = true;
       const wasHidden = $('password-setup-card').hidden;
@@ -183,7 +182,6 @@
     function showInitialAdminClaim(session) {
       if (!session) return;
       state.session = session;
-      state.demoMode = false;
       setViews(false);
       $('login-card').hidden = true;
       $('password-setup-card').hidden = true;
@@ -195,69 +193,39 @@
         $('admin-bootstrap-code').focus();
       }
     }
-    function setDemoLabels(enabled) {
-      $('economy-label').textContent = enabled ? 'Public guest demo' : 'Simulated economy';
-      $('signout-button').textContent = enabled ? 'Exit demo' : 'Sign out';
-      $('portal-summary').textContent = enabled
-        ? 'Sample portal · all figures below are fictional and temporary.'
-        : 'Your balances and activity come from the club ledger.';
-      $('wallet-actions-help').textContent = enabled
-        ? 'Demo actions affect only temporary sample data in this browser.'
-        : 'All writes are validated by the database';
-      $('wallet-label').textContent = enabled ? 'Demo wallet · Sample' : 'Wallet · Available';
-      $('wallet-caption').textContent = enabled ? 'Fictional sample orbs · not a real balance' : 'Simulated orbs for sending and spending';
-      $('savings-label').textContent = enabled ? 'Demo savings · Sample' : 'Savings';
-      $('savings-caption').textContent = enabled ? 'Fictional sample orbs · not a real balance' : 'A separate club-ledger account';
-      $('transfer-intro').textContent = enabled
-        ? 'Try a sample transfer. It changes only the temporary demo wallet and sends nothing to a real member.'
-        : 'Transfers are immediate. Confirm the member ID and amount; you cannot send more than your wallet balance.';
-      $('recipient-help').textContent = enabled
-        ? 'Use DEMO-MEMBER-002. No real recipient or server request exists in demo mode.'
-        : 'Ask the member to copy their ID from Profile, under Member ID, and send it to you. Share IDs only within your club.';
-      $('move-intro').textContent = enabled
-        ? 'Try moving fictional sample orbs between the two demo accounts; the total stays unchanged.'
-        : 'A move changes where your orbs are held, not your total balance.';
-      $('goal-list-intro').textContent = enabled
-        ? 'Sample progress is calculated from the fictional demo savings amount; edits stay in this browser only.'
-        : 'Progress uses your ledger-derived savings balance, not a goal-editable amount. Each member can see and manage only their own goals.';
-      $('trade-intro').textContent = enabled
-        ? 'Whole shares only. The price and fee use fictional demo fixtures, and all changes stay in this browser.'
-        : "Whole shares only. The database chooses the fixture price, applies your club's fee, and checks your wallet or shares.";
-      $('positions-intro').textContent = enabled
-        ? 'These are fictional sample positions created for this guest demo.'
-        : 'Only your own positions are visible to this account.';
-      $('trades-intro').textContent = enabled
-        ? 'Sample trade history uses fictional prices and resets when you reload.'
-        : 'Trade history records the synthetic fixture price and the club-configured fee.';
-      $('goal-section-note').textContent = enabled ? 'Sample goals · temporary only' : 'Personal targets · Private to you';
-      $('membership-title').textContent = enabled ? 'Demo profile' : 'Your membership';
-      $('member-profile-intro').textContent = enabled
-        ? 'This sample identity and ID are fictional and cannot receive real transfers.'
-        : 'Share your member ID only with club members who need to send you orbs.';
-      $('account-access-value').textContent = enabled ? 'Guest demo · not signed in' : 'Verified member';
-      $('copy-id').textContent = enabled ? 'Copy demo ID' : 'Copy';
-      $('activity-title').textContent = enabled ? 'Sample demo activity' : 'Ledger entries';
-      $('transfer-title').textContent = enabled ? 'Try a demo transfer' : 'Send orbs to a member';
-      $('move-title').textContent = enabled ? 'Move sample orbs' : 'Move between accounts';
-      $('transfer-button').textContent = enabled ? 'Try demo transfer' : 'Send orbs now';
-      $('move-button').textContent = enabled ? 'Move sample orbs' : 'Move orbs';
-      $('trade-button').textContent = enabled ? 'Try sample trade' : 'Review and record trade';
-      $('proposal-button').textContent = enabled ? 'Add sample proposal' : 'Submit for review';
-      $('recipient-id').placeholder = enabled ? 'DEMO-MEMBER-002' : 'UUID from the recipient';
-      $('market-disclaimer').textContent = enabled
-        ? 'Guest-demo market only: every company, quote, holding, and trade is fictional sample data in this browser session.'
-        : 'Classroom simulation only: no real companies, live market data, brokerage, bank connection, cash, or real-money trade is involved. Quotes are fixed synthetic fixtures until changed by a trusted database operator.';
-      $('proposal-disclaimer').textContent = enabled
-        ? 'Guest-demo proposals are temporary samples and are never submitted for real club review.'
-        : 'Proposal intake only: no budgets, payments, inventory, marketplace listings, or business launch are part of this step. A club leader must review proposals separately.';
-      $('proposal-intro').textContent = enabled
-        ? 'Try a sample proposal. It stays in this browser only and is not sent for real club review.'
-        : 'Share the customer need, your offering, and first steps. A submission asks for later club-leader review; it does not create a business or spend or move orbs.';
-      $('proposal-list-intro').textContent = enabled
-        ? 'The sample submission and anything you add are fictional demo data; nothing is saved or sent.'
-        : 'Only your own proposals are shown. Status starts at “Submitted”; review and status changes are not available in this student portal yet.';
-      const demoBanner = $('demo-banner');
-      if (demoBanner) demoBanner.hidden = !enabled;
+    function setPortalLabels() {
+      $('economy-label').textContent = 'Simulated economy';
+      $('signout-button').textContent = 'Sign out';
+      $('portal-summary').textContent = 'Your balances and activity come from the club ledger.';
+      $('wallet-actions-help').textContent = 'All writes are validated by the database';
+      $('wallet-label').textContent = 'Wallet · Available';
+      $('wallet-caption').textContent = 'Simulated orbs for sending and spending';
+      $('savings-label').textContent = 'Savings';
+      $('savings-caption').textContent = 'A separate club-ledger account';
+      $('transfer-intro').textContent = 'Transfers are immediate. Confirm the member ID and amount; you cannot send more than your wallet balance.';
+      $('recipient-help').textContent = 'Ask the member to copy their ID from Profile, under Member ID, and send it to you. Share IDs only within your club.';
+      $('move-intro').textContent = 'A move changes where your orbs are held, not your total balance.';
+      $('goal-list-intro').textContent = 'Progress uses your ledger-derived savings balance, not a goal-editable amount. Each member can see and manage only their own goals.';
+      $('trade-intro').textContent = "Whole shares only. The database chooses the fixture price, applies your club's fee, and checks your wallet or shares.";
+      $('positions-intro').textContent = 'Only your own positions are visible to this account.';
+      $('trades-intro').textContent = 'Trade history records the synthetic fixture price and the club-configured fee.';
+      $('goal-section-note').textContent = 'Personal targets · Private to you';
+      $('membership-title').textContent = 'Your membership';
+      $('member-profile-intro').textContent = 'Share your member ID only with club members who need to send you orbs.';
+      $('account-access-value').textContent = 'Verified member';
+      $('copy-id').textContent = 'Copy';
+      $('activity-title').textContent = 'Ledger entries';
+      $('transfer-title').textContent = 'Send orbs to a member';
+      $('move-title').textContent = 'Move between accounts';
+      $('transfer-button').textContent = 'Send orbs now';
+      $('move-button').textContent = 'Move orbs';
+      $('trade-button').textContent = 'Review and record trade';
+      $('proposal-button').textContent = 'Submit for review';
+      $('recipient-id').placeholder = 'UUID from the recipient';
+      $('market-disclaimer').textContent = 'Classroom simulation only: no real companies, live market data, brokerage, bank connection, cash, or real-money trade is involved. Quotes are fixed synthetic fixtures until changed by a trusted database operator.';
+      $('proposal-disclaimer').textContent = 'Proposal intake only: no budgets, payments, inventory, marketplace listings, or business launch are part of this step. A club leader must review proposals separately.';
+      $('proposal-intro').textContent = 'Share the customer need, your offering, and first steps. A submission asks for later club-leader review; it does not create a business or spend or move orbs.';
+      $('proposal-list-intro').textContent = 'Only your own proposals are shown. Status starts at “Submitted”; review and status changes are not available in this student portal yet.';
     }
     function formatOrbs(value) {
       const cents = Number(value ?? 0);
@@ -326,7 +294,6 @@
     }
     function showSignedOut() {
       state.session = null; state.member = null; state.accounts = []; state.balances.clear(); state.loadId++;
-      state.demoMode = false; state.demoActivity = [];
       state.passwordSetupRequired = false; state.passwordSetupSubmitting = false;
       state.adminClaimRequired = false;
       setSignupStep(1);
@@ -355,7 +322,7 @@
       $('password-setup-form').reset();
       $('initial-admin-claim-form').reset();
       setViews(false);
-      setDemoLabels(false);
+      setPortalLabels();
       $('user-email').textContent = '';
       $('user-avatar').textContent = 'M';
       $('login-password').value = '';
@@ -388,13 +355,12 @@
     }
 
     async function loadPortal(session) {
-      if (state.demoMode) return;
       const thisLoad = ++state.loadId;
       state.session = session;
       portalAccessResolved = false;
       pendingPortalPage = pageFromUrl(window.location.href);
       resetAdminView('Loading roster…');
-      setDemoLabels(false);
+      setPortalLabels();
       state.proposals = [];
       state.savingsGoals = [];
       resetSavingsGoalForm();
@@ -839,9 +805,7 @@
       });
       select.replaceChildren(...options);
       if (options.some((option) => option.value === selected)) select.value = selected;
-      $('market-fee-note').textContent = state.demoMode
-        ? `Demo fee: ${state.tradeFeeBps} basis points per sample trade. No server or real account is involved.`
-        : `Club fee: ${state.tradeFeeBps} basis points per trade. Final price and fee are checked by the database.`;
+      $('market-fee-note').textContent = `Club fee: ${state.tradeFeeBps} basis points per trade. Final price and fee are checked by the database.`;
     }
 
     function renderPositions() {
@@ -886,168 +850,22 @@
       list.replaceChildren(fragment);
     }
 
-    function renderDemoActivity() {
-      const list = $('activity-list');
-      if (!state.demoActivity.length) {
-        list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No demo activity yet.' }));
-        return;
-      }
-      const fragment = document.createDocumentFragment();
-      for (const item of state.demoActivity) {
-        const amount = Number(item.amount_cents);
-        const row = document.createElement('div'); row.className = 'activity-row';
-        const icon = document.createElement('div'); icon.className = 'activity-icon';
-        setActivityIcon(icon, item.kind === 'move' ? 'move' : item.kind === 'trade' ? 'trade' : 'transfer');
-        const detail = document.createElement('div'); detail.className = 'activity-detail';
-        const title = document.createElement('div'); title.className = 'activity-title'; title.textContent = item.memo;
-        const meta = document.createElement('div'); meta.className = 'activity-meta';
-        const date = new Date(item.occurred_at);
-        const kind = item.kind === 'move' ? 'Demo account move' : item.kind === 'trade' ? 'Demo simulated trade' : 'Demo transfer';
-        meta.textContent = `${kind} · ${Number.isNaN(date.getTime()) ? '' : date.toLocaleString()}`;
-        const value = document.createElement('div'); value.className = `activity-amount ${amount >= 0 ? 'positive' : 'negative'}`;
-        value.textContent = `${amount > 0 ? '+' : amount < 0 ? '−' : ''}${formatOrbs(Math.abs(amount))}`;
-        detail.append(title, meta); row.append(icon, detail, value); fragment.append(row);
-      }
-      list.replaceChildren(fragment);
-    }
-
-    function refreshDemoPortal() {
-      if (!state.demoMode) return;
-      $('wallet-balance').textContent = formatOrbs(state.balances.get('demo-wallet'));
-      $('savings-balance').textContent = formatOrbs(state.balances.get('demo-savings'));
-      renderDemoActivity();
-      renderMarket();
-      renderPositions();
-      renderTrades();
-      renderProposals();
-      renderSavingsGoals();
-      updateTradeEstimate();
-      $('transfer-button').disabled = false;
-      $('move-button').disabled = false;
-      $('trade-button').disabled = !state.marketAssets.some((asset) => state.quoteBySymbol.has(asset.symbol));
-    }
-
-    function startDemo() {
-      state.loadId++;
-      state.demoMode = true;
-      state.session = null;
-      state.member = { id: 'DEMO-STUDENT-001', club_id: 'DEMO-CLUB', display_name: 'Jordan Sample', role: 'member' };
-      setPortalNavigation(true, false);
-      state.accounts = [{ id: 'demo-wallet', kind: 'wallet' }, { id: 'demo-savings', kind: 'savings' }];
-      state.balances = new Map([['demo-wallet', 12500], ['demo-savings', 8400]]);
-      state.marketAssets = [
-        { symbol: 'ORBT', name: 'Orbit Robotics', sector: 'Technology', description: 'Fictional demo company' },
-        { symbol: 'GROV', name: 'Grove Goods', sector: 'Consumer', description: 'Fictional demo company' },
-        { symbol: 'LUMA', name: 'Luma Learning', sector: 'Education', description: 'Fictional demo company' },
-        { symbol: 'NOVA', name: 'Nova Solar', sector: 'Energy', description: 'Fictional demo company' }
-      ];
-      state.quoteBySymbol = new Map([
-        ['ORBT', { symbol: 'ORBT', price_cents: 2300, scenario_label: 'Illustrative sample quote', fixture_revision: 1 }],
-        ['GROV', { symbol: 'GROV', price_cents: 1875, scenario_label: 'Illustrative sample quote', fixture_revision: 1 }],
-        ['LUMA', { symbol: 'LUMA', price_cents: 1240, scenario_label: 'Illustrative sample quote', fixture_revision: 1 }],
-        ['NOVA', { symbol: 'NOVA', price_cents: 3120, scenario_label: 'Illustrative sample quote', fixture_revision: 1 }]
-      ]);
-      state.tradeFeeBps = 50;
-      const now = Date.now();
-      const earlier = (hours) => new Date(now - hours * 3600000).toISOString();
-      state.positions = [{ symbol: 'ORBT', shares: 2, cost_basis_cents: 4600, updated_at: earlier(24) }];
-      state.recentTrades = [{ id: 'demo-trade-1', symbol: 'ORBT', side: 'buy', shares: 2, price_cents: 2300, gross_cents: 4600, fee_cents: 23, placed_at: earlier(24) }];
-      state.proposals = [{
-        id: 'demo-proposal-1', business_name: 'Hallway Tech Helpers', category: 'service',
-        problem_statement: 'Students sometimes need help with simple device setup or organizing digital class materials.',
-        offering: 'Offer short peer-led help sessions for basic device setup and digital organization.',
-        operating_plan: 'Ask classmates what support they need, draft a simple sign-up sheet, and review the idea with a club leader.',
-        status: 'submitted', created_at: earlier(48)
-      }];
-      state.savingsGoals = [{ id: 'demo-goal-1', goal_name: 'Club workshop fund', target_cents: 20000, created_at: earlier(72), updated_at: earlier(72) }];
-      state.editingGoalId = null;
-      state.demoActivity = [{ kind: 'transfer', memo: 'Sample club award received', amount_cents: 2500, occurred_at: earlier(2) }];
-
-      setDemoLabels(true);
-      setViews(true);
-      $('user-email').textContent = 'Guest demo · not signed in';
-      $('user-avatar').textContent = 'DS';
-      $('club-label').textContent = 'Fictional demo club';
-      $('member-name').textContent = 'Jordan Sample';
-      $('role-pill').textContent = 'Guest demo';
-      $('profile-name').textContent = 'Jordan Sample (sample)';
-      $('profile-role').textContent = 'Guest demo · no admin access';
-      $('profile-id').textContent = 'DEMO-STUDENT-001';
-      $('recipient-id').value = 'DEMO-MEMBER-002';
-      $('copy-id').textContent = 'Copy demo ID';
-      $('portal-status').className = 'status-box';
-      $('portal-status').textContent = 'Guest demo only. All values are fictional. Transfers, trades, goals, and proposals below change temporary sample data only; they do not update real club records.';
-      $('admin-tools-view').hidden = true;
-      $('investing-view').hidden = false;
-      $('proposals-view').hidden = false;
-      $('savings-goals-view').hidden = false;
-      $('login-password').value = '';
-      $('transfer-form').reset();
-      $('recipient-id').value = 'DEMO-MEMBER-002';
-      $('move-form').reset();
-      $('trade-form').reset();
-      $('trade-shares').value = '1';
-      $('proposal-form').reset();
-      resetSavingsGoalForm();
-      setMessage('transfer-message', '');
-      setMessage('move-message', '');
-      setMessage('trade-message', '');
-      setMessage('proposal-message', '');
-      refreshDemoPortal();
-    }
-
-    function applyDemoTrade(symbol, side, shares) {
-      const quote = state.quoteBySymbol.get(symbol);
-      if (!quote) throw new Error('Choose a demo asset with a sample quote.');
-      const price = Number(quote.price_cents);
-      const gross = price * shares;
-      const fee = Math.round((gross * state.tradeFeeBps) / 10000);
-      const wallet = state.balances.get('demo-wallet') || 0;
-      const position = state.positions.find((item) => item.symbol === symbol);
-      if (side === 'buy') {
-        if (wallet < gross + fee) throw new Error('The demo wallet does not have enough sample orbs for that trade.');
-        state.balances.set('demo-wallet', wallet - gross - fee);
-        if (position) {
-          position.cost_basis_cents = Number(position.cost_basis_cents) + gross + fee;
-          position.shares = Number(position.shares) + shares;
-          position.updated_at = new Date().toISOString();
-        } else {
-          state.positions.push({ symbol, shares, cost_basis_cents: gross + fee, updated_at: new Date().toISOString() });
-        }
-      } else {
-        if (!position || Number(position.shares) < shares) throw new Error('There are not enough sample shares in this demo position to sell.');
-        const oldShares = Number(position.shares);
-        const basisRemoved = Math.round((Number(position.cost_basis_cents) * shares) / oldShares);
-        position.shares = oldShares - shares;
-        position.cost_basis_cents = Number(position.cost_basis_cents) - basisRemoved;
-        position.updated_at = new Date().toISOString();
-        if (!position.shares) state.positions = state.positions.filter((item) => item.symbol !== symbol);
-        state.balances.set('demo-wallet', wallet + gross - fee);
-      }
-      const now = new Date().toISOString();
-      state.recentTrades.unshift({ id: `demo-trade-${Date.now()}`, symbol, side, shares, price_cents: price, gross_cents: gross, fee_cents: fee, placed_at: now });
-      state.demoActivity.unshift({ kind: 'trade', memo: `${side === 'buy' ? 'Bought' : 'Sold'} ${shares} ${symbol} · demo trade`, amount_cents: side === 'buy' ? -(gross + fee) : gross - fee, occurred_at: now });
-    }
-
     function updateTradeEstimate() {
       const quote = state.quoteBySymbol.get($('trade-symbol').value);
       const output = $('trade-estimate');
       if (!quote) { output.textContent = 'Choose an available synthetic quote fixture.'; return; }
       try {
         const shares = BigInt(parseShares($('trade-shares').value));
-        const gross = BigInt(quote.price_cents) * shares;
-        const fee = (gross * BigInt(state.tradeFeeBps) + 5000n) / 10000n;
-        const total = $('trade-side').value === 'buy' ? gross + fee : gross - fee;
-        output.textContent = state.demoMode
-          ? `Demo estimate · ${$('trade-side').value === 'buy' ? 'sample wallet cost' : 'sample wallet proceeds'}: ${formatOrbs(total.toString())} · sample fee ${formatOrbs(fee.toString())}.`
-          : `Estimated ${$('trade-side').value === 'buy' ? 'wallet cost' : 'wallet proceeds'}: ${formatOrbs(total.toString())} · fee ${formatOrbs(fee.toString())}. The server quote is authoritative.`;
+      const gross = BigInt(quote.price_cents) * shares;
+      const fee = (gross * BigInt(state.tradeFeeBps) + 5000n) / 10000n;
+      const total = $('trade-side').value === 'buy' ? gross + fee : gross - fee;
+      output.textContent = `Estimated ${$('trade-side').value === 'buy' ? 'wallet cost' : 'wallet proceeds'}: ${formatOrbs(total.toString())} · fee ${formatOrbs(fee.toString())}. The server quote is authoritative.`;
       } catch {
         output.textContent = 'Enter a whole-share quantity to preview the synthetic fixture value and fee.';
       }
     }
 
     async function refreshPortal() {
-      if (state.demoMode) { refreshDemoPortal(); return; }
       if (!state.session) return;
       try { await loadPortal(state.session); }
       catch (error) {
@@ -1058,7 +876,6 @@
 
     $('login-form').addEventListener('submit', async (event) => {
       event.preventDefault();
-      if (state.demoMode) return;
       const button = $('login-button');
       const email = $('login-email').value.trim();
       const password = $('login-password').value;
@@ -1186,7 +1003,6 @@
     });
 
     $('reset-button').addEventListener('click', async () => {
-      if (state.demoMode) return;
       const email = $('login-email').value.trim();
       if (!email) { setMessage('login-message', 'Enter your email address first; if it is registered, reset instructions can be sent.', 'error'); $('login-email').focus(); return; }
       const button = $('reset-button'); button.disabled = true; setMessage('login-message', 'Requesting password reset…');
@@ -1235,29 +1051,11 @@
       const button = $('transfer-button');
       const recipient = $('recipient-id').value.trim();
       const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-      if (state.demoMode && recipient.toUpperCase() !== 'DEMO-MEMBER-002') {
-        setMessage('transfer-message', 'Use the sample recipient ID DEMO-MEMBER-002.', 'error'); return;
-      }
-      if (!state.demoMode && !uuidPattern.test(recipient)) { setMessage('transfer-message', 'Enter a valid member ID (UUID).', 'error'); return; }
+      if (!uuidPattern.test(recipient)) { setMessage('transfer-message', 'Enter a valid member ID (UUID).', 'error'); return; }
       if (recipient === state.member?.id) { setMessage('transfer-message', 'You cannot send orbs to your own account.', 'error'); return; }
       let amount;
       try { amount = parseCents($('transfer-amount').value); }
       catch (error) { setMessage('transfer-message', error.message, 'error'); return; }
-      if (state.demoMode) {
-        const wallet = state.balances.get('demo-wallet') || 0;
-        if (amount > wallet) { setMessage('transfer-message', 'The demo wallet does not have enough sample orbs for that transfer.', 'error'); return; }
-        state.balances.set('demo-wallet', wallet - amount);
-        const note = $('transfer-note').value.trim();
-        state.demoActivity.unshift({
-          kind: 'transfer', memo: `Sent to Taylor Sample (demo)${note ? ` · ${note}` : ''}`,
-          amount_cents: -amount, occurred_at: new Date().toISOString()
-        });
-        $('transfer-form').reset();
-        $('recipient-id').value = 'DEMO-MEMBER-002';
-        setMessage('transfer-message', 'Demo transfer applied to temporary sample data only; no real member or ledger was changed.', 'success');
-        refreshDemoPortal();
-        return;
-      }
       setMessage('transfer-message', ''); setBusy(button, true, 'Sending…');
       const { error } = await supabase.rpc('rpc_transfer', {
         p_to: recipient,
@@ -1278,23 +1076,6 @@
       let amount;
       try { amount = parseCents($('move-amount').value); }
       catch (error) { setMessage('move-message', error.message, 'error'); return; }
-      if (state.demoMode) {
-        const direction = $('move-direction').value;
-        const from = direction === 'wallet_to_savings' ? 'demo-wallet' : 'demo-savings';
-        const to = direction === 'wallet_to_savings' ? 'demo-savings' : 'demo-wallet';
-        const fromBalance = state.balances.get(from) || 0;
-        if (amount > fromBalance) { setMessage('move-message', 'That demo account does not have enough sample orbs.', 'error'); return; }
-        state.balances.set(from, fromBalance - amount);
-        state.balances.set(to, (state.balances.get(to) || 0) + amount);
-        state.demoActivity.unshift({
-          kind: 'move', memo: `Moved sample orbs ${direction === 'wallet_to_savings' ? 'from wallet to savings' : 'from savings to wallet'}`,
-          amount_cents: direction === 'wallet_to_savings' ? -amount : amount, occurred_at: new Date().toISOString()
-        });
-        $('move-form').reset();
-        setMessage('move-message', 'Demo move applied in this browser only. Total sample orbs are unchanged.', 'success');
-        refreshDemoPortal();
-        return;
-      }
       setMessage('move-message', ''); setBusy(button, true, 'Moving…');
       const { error } = await supabase.rpc('rpc_move', {
         p_dir: $('move-direction').value,
@@ -1316,17 +1097,6 @@
       catch (error) { setMessage('trade-message', error.message, 'error'); return; }
       if (!state.quoteBySymbol.has($('trade-symbol').value)) {
         setMessage('trade-message', 'Choose an asset with a synthetic classroom quote fixture.', 'error'); return;
-      }
-      if (state.demoMode) {
-        try {
-          applyDemoTrade($('trade-symbol').value, $('trade-side').value, shares);
-          $('trade-shares').value = '1';
-          setMessage('trade-message', 'Demo trade applied to fictional sample data only; no server or real holdings were changed.', 'success');
-          refreshDemoPortal();
-        } catch (error) {
-          setMessage('trade-message', error.message, 'error');
-        }
-        return;
       }
       setMessage('trade-message', ''); setBusy(button, true, 'Recording…');
       const { error } = await supabase.rpc('rpc_trade', {
@@ -1360,19 +1130,6 @@
       catch (error) { setMessage('savings-goal-message', error.message, 'error'); return; }
       const values = { goal_name: goalName, target_cents: targetCents };
       const idleLabel = state.editingGoalId ? 'Save changes' : 'Create goal';
-      if (state.demoMode) {
-        const now = new Date().toISOString();
-        if (state.editingGoalId) {
-          const goal = state.savingsGoals.find((item) => item.id === state.editingGoalId);
-          if (goal) Object.assign(goal, values, { updated_at: now });
-        } else {
-          state.savingsGoals.unshift({ id: `demo-goal-${Date.now()}`, ...values, created_at: now, updated_at: now });
-        }
-        resetSavingsGoalForm();
-        setMessage('savings-goal-message', 'Demo goal saved in this browser only; balances and ledger were not changed.', 'success');
-        refreshDemoPortal();
-        return;
-      }
       setMessage('savings-goal-message', ''); setBusy(button, true, 'Saving…');
       let result;
       try {
@@ -1404,13 +1161,6 @@
       if (button.dataset.goalAction === 'edit') { editSavingsGoal(goal); return; }
       if (button.dataset.goalAction !== 'delete') return;
       if (!window.confirm(`Delete “${goal.goal_name}”? This removes only the goal; your savings balance will not change.`)) return;
-      if (state.demoMode) {
-        state.savingsGoals = state.savingsGoals.filter((item) => item.id !== goal.id);
-        if (state.editingGoalId === goal.id) resetSavingsGoalForm();
-        setMessage('savings-goal-message', 'Demo goal deleted in this browser only; balances and ledger were not changed.', 'success');
-        refreshDemoPortal();
-        return;
-      }
       button.disabled = true;
       const originalLabel = button.textContent;
       button.textContent = 'Deleting…';
@@ -1457,17 +1207,6 @@
       }
       if (fields.operatingPlan.length < 20 || fields.operatingPlan.length > 1500) {
         setMessage('proposal-message', 'Describe the first steps in 20 to 1,500 characters.', 'error'); return;
-      }
-      if (state.demoMode) {
-        state.proposals.unshift({
-          id: `demo-proposal-${Date.now()}`, business_name: fields.businessName, category: fields.category,
-          problem_statement: fields.problemStatement, offering: fields.offering, operating_plan: fields.operatingPlan,
-          status: 'submitted', created_at: new Date().toISOString()
-        });
-        $('proposal-form').reset();
-        setMessage('proposal-message', 'Demo proposal saved in this browser only; it was not sent for real club review.', 'success');
-        renderProposals();
-        return;
       }
       setMessage('proposal-message', ''); setBusy(button, true, 'Submitting…');
       let error;
@@ -1522,7 +1261,6 @@
       if (save) save.disabled = !state.member || save.dataset.memberId === state.member.id || select.value === select.dataset.currentRole;
     });
     $('admin-refresh-button').addEventListener('click', async (event) => {
-      if (state.demoMode) return;
       if (!state.member || state.member.role !== 'admin') return;
       const button = event.currentTarget;
       setBusy(button, true, 'Refreshing…');
@@ -1535,7 +1273,6 @@
       }
     });
     $('admin-member-list').addEventListener('click', async (event) => {
-      if (state.demoMode) return;
       const button = event.target.closest('button[data-member-id]');
       if (!button || !state.member || state.member.role !== 'admin') return;
       const row = button.closest('.admin-member-row');
@@ -1577,7 +1314,6 @@
     });
 
     $('signout-button').addEventListener('click', async () => {
-      if (state.demoMode) { showSignedOut(); return; }
       const { error } = await supabase.auth.signOut();
       if (error) { setMessage('login-message', 'Sign out could not be completed. Please try again.', 'error'); return; }
       showSignedOut();
@@ -1617,12 +1353,11 @@
       try {
         await navigator.clipboard.writeText(state.member.id);
         $('copy-id').textContent = 'Copied';
-      setTimeout(() => { $('copy-id').textContent = state.demoMode ? 'Copy demo ID' : 'Copy'; }, 1300);
+      setTimeout(() => { $('copy-id').textContent = 'Copy'; }, 1300);
       } catch { $('portal-status').textContent = 'Copy is unavailable here; select and copy your member ID manually.'; }
     });
 
     supabase.auth.onAuthStateChange((event, session) => {
-      if (state.demoMode) return;
       if (event === 'PASSWORD_RECOVERY') {
         if (!session) { showSignedOut(); return; }
         state.passwordSetupRequired = true;
@@ -1638,17 +1373,15 @@
     });
 
     const { data: initial } = await supabase.auth.getSession();
-    if (!state.demoMode) {
-      if (initial.session) {
-        try { await routeAuthenticatedUser(initial.session); }
-        catch (error) {
-          portalAccessResolved = true;
-          pendingPortalPage = 'overview';
-          activePortalPage = 'overview';
-          setViews(true);
-          $('portal-status').className = 'status-box error'; $('portal-status').textContent = friendlyError(error);
-        }
-      } else {
-        showSignedOut();
+    if (initial.session) {
+      try { await routeAuthenticatedUser(initial.session); }
+      catch (error) {
+        portalAccessResolved = true;
+        pendingPortalPage = 'overview';
+        activePortalPage = 'overview';
+        setViews(true);
+        $('portal-status').className = 'status-box error'; $('portal-status').textContent = friendlyError(error);
       }
+    } else {
+      showSignedOut();
     }

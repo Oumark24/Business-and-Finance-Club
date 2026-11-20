@@ -33,7 +33,6 @@
     <AuthPage />
     <section id="portal-view" hidden aria-label="MH Orbs member portal">
       <SideNavigation />
-      <div id="demo-banner" hidden aria-live="off"></div>
       <button class="nav-backdrop" id="nav-backdrop" type="button" aria-label="Close navigation" aria-hidden="true" tabindex="-1" hidden></button>
       <MobileBottomNavigation />
       <OverviewPage />

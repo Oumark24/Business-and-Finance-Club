@@ -81,12 +81,14 @@ let vite;
 let browserWindow;
 let originalGlobals;
 let cacheDir;
+let authStateListener;
 
 before(async () => {
   const supabase = {
     auth: {
       async getSession() { return { data: { session: sessionFixture }, error: null }; },
-      onAuthStateChange() {
+      onAuthStateChange(listener) {
+        authStateListener = listener;
         return { data: { subscription: { id: 'fixture-subscription', unsubscribe() {} } } };
       }
     },
@@ -202,4 +204,21 @@ test('mobile More opens an accessible drawer and Escape restores the bottom-navi
   assert.equal(bottomNav.hasAttribute('inert'), false);
   assert.equal(bottomNav.hasAttribute('aria-hidden'), false);
   assert.equal(document.activeElement, toggle, 'closing the drawer returns focus to More');
+});
+
+test('SIGNED_OUT on a direct Admin URL shows sign-in and hides all portal content', () => {
+  const requestedUrl = new URL(browserWindow.location.href);
+  requestedUrl.searchParams.set('page', 'admin');
+  browserWindow.history.replaceState({}, '', `${requestedUrl.pathname}${requestedUrl.search}${requestedUrl.hash}`);
+  assert.equal(new URL(browserWindow.location.href).searchParams.get('page'), 'admin');
+  assert.equal(typeof authStateListener, 'function', 'the Supabase auth listener must be captured');
+
+  authStateListener('SIGNED_OUT', null);
+
+  const document = browserWindow.document;
+  assert.equal(document.querySelector('#auth-view').hidden, false);
+  assert.equal(document.querySelector('#login-form').hidden, false);
+  assert.equal(document.querySelector('#portal-view').hidden, true);
+  assert.equal(document.querySelector('#admin-page').hidden, true);
+  assert.equal(document.querySelector('#admin-tools-view').hidden, true);
 });
