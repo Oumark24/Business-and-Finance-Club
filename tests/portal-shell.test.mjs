@@ -9,7 +9,7 @@ import { build, createServer } from 'vite';
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url));
 const controllerPath = fileURLToPath(new URL('../app.js', import.meta.url));
-const portalPages = ['overview', 'savings', 'investing', 'business', 'activity', 'profile', 'admin'];
+const portalPages = ['overview', 'savings', 'investing', 'business', 'activity', 'profile', 'admin', 'look-studio'];
 let vite;
 let html;
 let controller;
@@ -50,6 +50,38 @@ test('shell retains every existing portal page and navigation target', () => {
   }
 });
 
+test('Look Studio renders the exact 14 style controls and accessible editor regions', () => {
+  const expectedStyleIds = [
+    'minimalism',
+    'flat-design',
+    'material-design',
+    'fluent-design',
+    'glassmorphism',
+    'liquid-glass',
+    'neumorphism',
+    'claymorphism',
+    'neo-brutalism',
+    'cyberpunk',
+    'y2k-retro-futurism',
+    'bento-grid',
+    'aurora-ui',
+    'isometric-soft-3d'
+  ];
+  const actualStyleIds = [...html.matchAll(/<button\b(?=[^>]*\bdata-look-setting="style")([^>]*)>/g)]
+    .map(([, attributes]) => attributes.match(/\bdata-look-value="([^"]+)"/)?.[1]);
+  assert.deepEqual(actualStyleIds, expectedStyleIds);
+  assert.match(html, /data-look-scope/);
+  assert.match(html, /id="look-message"[^>]*role="status"[^>]*aria-live="polite"/);
+  const gallery = html.match(/<([a-z][a-z0-9-]*)\b[^>]*id="look-gallery-list"[^>]*>/);
+  assert.equal(gallery?.[1], 'ul', 'saved looks should be exposed as a semantic list');
+  assert.match(gallery?.[0] ?? '', /aria-label="Saved looks"/);
+});
+
+test('saved-look action buttons preserve the 44px touch-target floor', async () => {
+  const lookStudioSource = await readFile(new URL('../src/pages/LookStudioPage.svelte', import.meta.url), 'utf8');
+  assert.match(lookStudioSource, /\.look-gallery-card\s+:global\(\.look-gallery-actions \.btn\)\s*\{[^}]*\bmin-height:\s*44px;/s);
+});
+
 test('shell contains the existing authentication form markup', () => {
   assert.ok(html.includes('id="auth-view"'));
   assert.ok(html.includes('id="login-form"'));
@@ -84,7 +116,7 @@ test('admin tabpanels use valid element semantics and reciprocal tab labels', ()
 });
 
 test('Admin and icon components compile without known accessibility or deprecation warnings', async () => {
-  const componentPaths = ['src/pages/AdminPage.svelte', 'src/components/Icon.svelte'];
+  const componentPaths = ['src/pages/AdminPage.svelte', 'src/pages/LookStudioPage.svelte', 'src/components/Icon.svelte'];
   const warningCodes = [];
   for (const relativePath of componentPaths) {
     const filename = join(projectRoot, relativePath);

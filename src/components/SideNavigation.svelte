@@ -26,6 +26,12 @@
       <span class="nav-icon"><Icon name="List" size={19} /></span><span>Activity</span>
     </button>
   </div>
+  <div class="nav-group" data-member-nav-group hidden>
+    <span class="nav-group-label">Personalize</span>
+    <button class="nav-tab" type="button" data-member-only data-portal-target="look-studio" hidden>
+      <span class="nav-icon"><Icon name="Orbit" size={19} /></span><span>Look Studio</span>
+    </button>
+  </div>
   <div class="nav-group">
     <span class="nav-group-label">Account</span>
     <button class="nav-tab" type="button" data-portal-target="profile">

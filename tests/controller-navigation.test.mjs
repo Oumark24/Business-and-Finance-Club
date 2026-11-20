@@ -163,6 +163,17 @@ test('selecting a secondary portal route updates the URL and keeps its unrelated
   assert.equal(current.hash, initialHash);
 });
 
+test('a signed-in member can reach Look Studio from the secondary navigation', () => {
+  const target = browserWindow.document.querySelector('#portal-nav [data-portal-target="look-studio"]');
+  assert.ok(target && !target.hidden, 'an active member can navigate to Look Studio');
+  target.click();
+
+  assert.equal(browserWindow.document.querySelector('[data-portal-page="look-studio"]').hidden, false);
+  const current = new URL(browserWindow.location.href);
+  assert.equal(current.searchParams.get('page'), 'look-studio');
+  assert.equal(current.hash, initialHash);
+});
+
 test('mobile More opens an accessible drawer and Escape restores the bottom-navigation focus', () => {
   const document = browserWindow.document;
   const bottomNav = document.querySelector('#mobile-bottom-nav');

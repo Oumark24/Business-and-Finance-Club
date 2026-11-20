@@ -1,0 +1,494 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Window } from 'happy-dom';
+
+import { STYLE_CATALOG } from '../src/features/look-studio/catalog.js';
+import {
+  DEFAULT_PREFERENCES,
+  PREFERENCES_STORAGE_KEY,
+  applyPreset,
+  duplicatePreset,
+  loadPreferences,
+  removePreset,
+  resolvePagePreferences,
+  savePreset,
+  savePreferences
+} from '../src/features/look-studio/store.js';
+import { applyPreferences } from '../src/features/look-studio/apply.js';
+import { mountLookStudio } from '../src/features/look-studio/controller.js';
+
+const PREVIEW_STORAGE_KEY = 'mh-orbs-demo-look-studio:v1';
+
+function memoryStorage(seed = {}) {
+  const values = new Map(Object.entries(seed));
+  const reads = [];
+  const writes = [];
+  return {
+    values,
+    reads,
+    writes,
+    getItem(key) {
+      reads.push(key);
+      return values.has(key) ? values.get(key) : null;
+    },
+    setItem(key, value) {
+      writes.push(key);
+      values.set(key, String(value));
+    }
+  };
+}
+
+function luminance(hex) {
+  const channels = hex.slice(1).match(/.{2}/g).map((part) => Number.parseInt(part, 16) / 255);
+  const linear = (value) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  const [red, green, blue] = channels.map(linear);
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+function contrastRatio(first, second) {
+  const values = [luminance(first), luminance(second)].sort((a, b) => b - a);
+  return (values[0] + 0.05) / (values[1] + 0.05);
+}
+
+function mediaQuery(initialMatches) {
+  return {
+    matches: initialMatches,
+    listener: null,
+    addEventListener(type, listener) {
+      if (type === 'change') this.listener = listener;
+    },
+    removeEventListener(type, listener) {
+      if (type === 'change' && this.listener === listener) this.listener = null;
+    },
+    update(matches) {
+      this.matches = matches;
+      this.listener?.({ matches });
+    }
+  };
+}
+
+test('STYLE_CATALOG exposes the exact 14 named styles with unique ids', () => {
+  assert.deepEqual(STYLE_CATALOG.map(({ name }) => name), [
+    'Minimalism',
+    'Flat Design',
+    'Material Design',
+    'Fluent Design',
+    'Glassmorphism',
+    'Liquid Glass',
+    'Neumorphism',
+    'Claymorphism',
+    'Neo-Brutalism',
+    'Cyberpunk',
+    'Y2K / Retro-Futurism',
+    'Bento Grid',
+    'Aurora UI',
+    'Isometric / Soft 3D'
+  ]);
+  assert.equal(new Set(STYLE_CATALOG.map(({ id }) => id)).size, 14);
+});
+
+test('empty storage starts with Liquid Glass and keeps color mode independent', () => {
+  const preferences = loadPreferences(memoryStorage());
+  assert.deepEqual(preferences, DEFAULT_PREFERENCES);
+  assert.equal(preferences.global.style, 'liquid-glass');
+  assert.equal(preferences.global.mode, 'dark');
+  assert.equal(preferences.global.art, 'aurora');
+  assert.deepEqual(preferences.pageOverrides, {});
+  assert.deepEqual(preferences.presets, []);
+});
+
+test('corrupt JSON and unsupported schema versions fall back to safe defaults', () => {
+  const corrupt = memoryStorage({ [PREFERENCES_STORAGE_KEY]: '{not-json' });
+  const unsupported = memoryStorage({
+    [PREFERENCES_STORAGE_KEY]: JSON.stringify({ schemaVersion: 99, global: { style: 'cyberpunk' } })
+  });
+  assert.deepEqual(loadPreferences(corrupt), DEFAULT_PREFERENCES);
+  assert.deepEqual(loadPreferences(unsupported), DEFAULT_PREFERENCES);
+});
+
+test('storage read exceptions return defaults rather than escaping', () => {
+  const storage = { getItem() { throw new Error('storage blocked'); } };
+  assert.doesNotThrow(() => loadPreferences(storage));
+  assert.deepEqual(loadPreferences(storage), DEFAULT_PREFERENCES);
+});
+
+test('mount warns when browser storage is unavailable and keeps safe defaults active', () => {
+  const window = new Window();
+  window.document.body.innerHTML = '<p id="look-message" role="status" aria-live="polite">Appearance settings are stored in this browser.</p>';
+  const root = window.document.documentElement;
+  const cleanup = mountLookStudio({
+    root,
+    storage: { getItem() { throw new Error('storage blocked'); } },
+    matchMedia: () => mediaQuery(false)
+  });
+
+  assert.equal(root.dataset.lookStyle, 'liquid-glass');
+  assert.match(window.document.getElementById('look-message').textContent, /storage is unavailable/i);
+  assert.match(window.document.getElementById('look-message').className, /error/);
+
+  cleanup();
+  window.happyDOM.abort();
+});
+
+test('mount warns when stored preferences are malformed or unsupported and uses safe defaults', () => {
+  const cases = [
+    '{broken-json',
+    JSON.stringify({ schemaVersion: 99, global: { style: 'cyberpunk' } })
+  ];
+
+  for (const raw of cases) {
+    const window = new Window();
+    window.document.body.innerHTML = '<p id="look-message" role="status" aria-live="polite">Appearance settings are stored in this browser.</p>';
+    const root = window.document.documentElement;
+    const cleanup = mountLookStudio({
+      root,
+      storage: memoryStorage({ [PREFERENCES_STORAGE_KEY]: raw }),
+      matchMedia: () => mediaQuery(false)
+    });
+
+    assert.equal(root.dataset.lookStyle, 'liquid-glass');
+    assert.match(window.document.getElementById('look-message').textContent, /could not be read/i);
+
+    cleanup();
+    window.happyDOM.abort();
+  }
+});
+
+test('the product preference store never reads or overwrites the public preview key', () => {
+  const previewValue = JSON.stringify({ current: { palette: 'iris', light: 'day', art: 'orbit' }, gallery: [] });
+  const storage = memoryStorage({ [PREVIEW_STORAGE_KEY]: previewValue });
+  assert.notEqual(PREFERENCES_STORAGE_KEY, PREVIEW_STORAGE_KEY);
+
+  const preferences = loadPreferences(storage);
+  savePreferences(preferences, storage);
+
+  assert.deepEqual(storage.reads, [PREFERENCES_STORAGE_KEY]);
+  assert.deepEqual(storage.writes, [PREFERENCES_STORAGE_KEY]);
+  assert.equal(storage.values.get(PREVIEW_STORAGE_KEY), previewValue);
+});
+
+test('a page override deep-merges over global settings without mutating preferences', () => {
+  const defaults = loadPreferences(memoryStorage());
+  const preferences = {
+    ...defaults,
+    global: {
+      ...defaults.global,
+      style: 'cyberpunk',
+      mode: 'dark',
+      colors: { ...defaults.global.colors, primary: '#112233', accent: '#445566' }
+    },
+    pageOverrides: {
+      overview: { style: 'minimalism', colors: { accent: '#ffeedd' } }
+    }
+  };
+  const before = structuredClone(preferences);
+
+  const overview = resolvePagePreferences(preferences, 'overview');
+  assert.equal(overview.style, 'minimalism');
+  assert.equal(overview.mode, 'dark');
+  assert.equal(overview.colors.primary, '#112233');
+  assert.equal(overview.colors.accent, '#ffeedd');
+  assert.equal(resolvePagePreferences(preferences, 'activity').style, 'cyberpunk');
+  assert.deepEqual(preferences, before);
+});
+
+test('changing light/dark/system mode does not replace the chosen visual style', () => {
+  const defaults = loadPreferences(memoryStorage());
+  const darkCyberpunk = {
+    ...defaults,
+    global: { ...defaults.global, style: 'cyberpunk', mode: 'dark' }
+  };
+  const lightCyberpunk = {
+    ...darkCyberpunk,
+    global: { ...darkCyberpunk.global, mode: 'light' }
+  };
+  assert.equal(resolvePagePreferences(darkCyberpunk, 'overview').style, 'cyberpunk');
+  assert.equal(resolvePagePreferences(lightCyberpunk, 'overview').style, 'cyberpunk');
+  assert.equal(resolvePagePreferences(lightCyberpunk, 'overview').mode, 'light');
+});
+
+test('invalid custom color input is discarded before applying CSS tokens', () => {
+  const window = new Window();
+  const preferences = {
+    ...DEFAULT_PREFERENCES,
+    global: {
+      ...DEFAULT_PREFERENCES.global,
+      colors: { ...DEFAULT_PREFERENCES.global.colors, primary: 'url(javascript:alert(1))' }
+    }
+  };
+  applyPreferences(window.document.documentElement, preferences, 'overview');
+  assert.equal(
+    window.document.documentElement.style.getPropertyValue('--look-color-primary'),
+    DEFAULT_PREFERENCES.global.colors.primary
+  );
+  window.happyDOM.abort();
+});
+
+test('custom colors receive an automatically chosen text color with WCAG AA contrast', () => {
+  const window = new Window();
+  const root = window.document.documentElement;
+  const preferences = {
+    ...DEFAULT_PREFERENCES,
+    global: {
+      ...DEFAULT_PREFERENCES.global,
+      colors: { primary: '#7c3aed', secondary: '#eab308', accent: '#111827' }
+    }
+  };
+
+  applyPreferences(root, preferences, 'overview');
+
+  for (const token of ['primary', 'secondary', 'accent']) {
+    const background = root.style.getPropertyValue(`--look-color-${token}`);
+    const foreground = root.style.getPropertyValue(`--look-color-on-${token}`);
+    assert.ok(contrastRatio(background, foreground) >= 4.5, `${token} foreground must meet 4.5:1 contrast`);
+  }
+  assert.equal(root.dataset.lookStyle, 'liquid-glass');
+  assert.equal(root.dataset.lookMode, 'dark');
+  window.happyDOM.abort();
+});
+
+test('savePreferences reports storage failure without throwing away normalized settings', () => {
+  const storage = { setItem() { throw new Error('quota exceeded'); } };
+  const result = savePreferences(DEFAULT_PREFERENCES, storage);
+  assert.equal(result.ok, false);
+  assert.equal(result.error, 'storage-unavailable');
+  assert.equal(result.preferences.global.style, 'liquid-glass');
+});
+
+test('saving a preset trims its name and stores an immutable settings snapshot', () => {
+  const defaults = loadPreferences(memoryStorage());
+  const preferences = {
+    ...defaults,
+    global: { ...defaults.global, style: 'neo-brutalism' }
+  };
+  const saved = savePreset(preferences, '  Bold Orbit  ');
+
+  assert.notStrictEqual(saved, preferences);
+  assert.equal(saved.presets[0].name, 'Bold Orbit');
+  assert.equal(saved.presets[0].settings.global.style, 'neo-brutalism');
+  assert.deepEqual(preferences.presets, []);
+});
+
+test('duplicating a preset gives it a new id and a separate settings snapshot', () => {
+  const saved = savePreset(loadPreferences(memoryStorage()), 'Night look');
+  const original = saved.presets[0];
+  const duplicated = duplicatePreset(saved, original.id, 'Night look copy');
+  const copy = duplicated.presets.find((preset) => preset.name === 'Night look copy');
+
+  assert.equal(duplicated.presets.length, 2);
+  assert.ok(copy);
+  assert.notEqual(copy.id, original.id);
+  assert.deepEqual(copy.settings, original.settings);
+  assert.equal(saved.presets.length, 1);
+});
+
+test('removing a preset returns a new preference value and preserves the input', () => {
+  const saved = savePreset(loadPreferences(memoryStorage()), 'Night look');
+  const removed = removePreset(saved, saved.presets[0].id);
+  assert.notStrictEqual(removed, saved);
+  assert.deepEqual(removed.presets, []);
+  assert.equal(saved.presets.length, 1);
+});
+
+test('applying a preset restores its saved global and page settings', () => {
+  const defaults = loadPreferences(memoryStorage());
+  const source = {
+    ...defaults,
+    global: { ...defaults.global, style: 'aurora-ui', mode: 'dark' },
+    pageOverrides: { overview: { style: 'minimalism' } }
+  };
+  const saved = savePreset(source, 'Aurora setup');
+  const changed = {
+    ...saved,
+    global: { ...saved.global, style: 'flat-design', mode: 'light' },
+    pageOverrides: {}
+  };
+
+  const applied = applyPreset(changed, saved.presets[0].id);
+  assert.equal(applied.global.style, 'aurora-ui');
+  assert.equal(applied.global.mode, 'dark');
+  assert.equal(applied.pageOverrides.overview.style, 'minimalism');
+  assert.equal(changed.global.style, 'flat-design');
+});
+
+test('saved looks render as labelled list items and preset names remain text', () => {
+  const window = new Window();
+  const maliciousName = '<img src=x onerror=alert(1)>';
+  const stored = {
+    schemaVersion: 1,
+    global: { style: 'liquid-glass' },
+    pageOverrides: {},
+    presets: [{
+      id: 'preset-safe-render',
+      name: maliciousName,
+      settings: { global: { style: 'cyberpunk' }, pageOverrides: {} },
+      createdAt: '2026-11-01T00:00:00.000Z'
+    }]
+  };
+  window.document.body.innerHTML = `
+    <ul class="look-gallery-list" id="look-gallery-list" aria-label="Saved looks"></ul>
+    <p id="look-message" role="status" aria-live="polite"></p>
+  `;
+  const cleanup = mountLookStudio({
+    root: window.document.documentElement,
+    storage: memoryStorage({ [PREFERENCES_STORAGE_KEY]: JSON.stringify(stored) }),
+    matchMedia: () => mediaQuery(false)
+  });
+
+  const list = window.document.getElementById('look-gallery-list');
+  assert.equal(list.firstElementChild.tagName, 'LI');
+  assert.equal(list.querySelector('img'), null);
+  assert.equal(list.querySelector('li h3').textContent, maliciousName);
+  assert.equal(list.querySelectorAll('button[data-look-action]').length, 3);
+
+  cleanup();
+  window.happyDOM.abort();
+});
+
+test('mounted preset actions apply, duplicate, remove, reset, and reject stale ids', () => {
+  const window = new Window();
+  const stored = {
+    schemaVersion: 1,
+    global: { style: 'flat-design', mode: 'light' },
+    pageOverrides: {},
+    presets: [{
+      id: 'preset-night-galaxy',
+      name: 'Night Galaxy',
+      settings: {
+        global: { style: 'cyberpunk', mode: 'dark' },
+        pageOverrides: { overview: { style: 'minimalism' } }
+      },
+      createdAt: '2026-11-01T00:00:00.000Z'
+    }]
+  };
+  window.document.body.innerHTML = `
+    <select data-look-scope>
+      <option value="global">All pages</option>
+      <option value="overview">Overview</option>
+    </select>
+    <button type="button" data-look-reset-page>Reset this page</button>
+    <button type="button" data-look-reset-all>Reset appearance</button>
+    <ul id="look-gallery-list" aria-label="Saved looks"></ul>
+    <p id="look-message" role="status" aria-live="polite"></p>
+  `;
+  const storage = memoryStorage({ [PREFERENCES_STORAGE_KEY]: JSON.stringify(stored) });
+  const root = window.document.documentElement;
+  root.dataset.currentPage = 'overview';
+  const cleanup = mountLookStudio({ root, storage, matchMedia: () => mediaQuery(false) });
+  const list = window.document.getElementById('look-gallery-list');
+
+  list.querySelector('[data-look-action="apply"]').click();
+  let preferences = loadPreferences(storage);
+  assert.equal(preferences.global.style, 'cyberpunk');
+  assert.equal(preferences.global.mode, 'dark');
+  assert.equal(preferences.pageOverrides.overview.style, 'minimalism');
+
+  list.querySelector('[data-look-action="duplicate"]').click();
+  assert.equal(loadPreferences(storage).presets.length, 2);
+  list.querySelector('[data-look-action="delete"]').click();
+  assert.equal(loadPreferences(storage).presets.length, 1);
+
+  const scope = window.document.querySelector('[data-look-scope]');
+  scope.value = 'overview';
+  scope.dispatchEvent(new window.Event('change', { bubbles: true }));
+  window.document.querySelector('[data-look-reset-page]').click();
+  assert.equal(Object.hasOwn(loadPreferences(storage).pageOverrides, 'overview'), false);
+
+  window.document.querySelector('[data-look-reset-all]').click();
+  preferences = loadPreferences(storage);
+  assert.equal(preferences.global.style, 'liquid-glass');
+  assert.equal(preferences.global.mode, 'dark');
+  assert.deepEqual(preferences.pageOverrides, {});
+  assert.equal(preferences.presets.length, 1);
+
+  const writesBeforeStaleActions = storage.writes.length;
+  for (const action of ['apply', 'duplicate', 'delete']) {
+    const stale = window.document.createElement('button');
+    stale.type = 'button';
+    stale.dataset.lookAction = action;
+    stale.dataset.lookId = 'missing-preset';
+    root.append(stale);
+    stale.click();
+    assert.equal(storage.writes.length, writesBeforeStaleActions);
+    assert.match(window.document.getElementById('look-message').textContent, /no longer available/i);
+    stale.remove();
+  }
+
+  cleanup();
+  window.happyDOM.abort();
+});
+
+test('mounted controls update the selected page override and persist without backend access', () => {
+  const window = new Window();
+  window.document.body.innerHTML = `
+    <select data-look-scope aria-label="Apply appearance to">
+      <option value="global">All pages</option>
+      <option value="overview">Overview</option>
+    </select>
+    <button type="button" data-look-setting="style" data-look-value="cyberpunk" aria-pressed="false">Cyberpunk</button>
+    <div data-look-preview-canvas></div>
+    <p id="look-message" role="status" aria-live="polite"></p>
+  `;
+  const storage = memoryStorage();
+  const root = window.document.documentElement;
+  const media = mediaQuery(true);
+  const cleanup = mountLookStudio({ root, storage, matchMedia: () => media });
+
+  assert.equal(root.dataset.lookStyle, 'liquid-glass');
+  const scope = window.document.querySelector('[data-look-scope]');
+  scope.value = 'overview';
+  scope.dispatchEvent(new window.Event('change', { bubbles: true }));
+  window.document.querySelector('[data-look-setting="style"]').click();
+
+  const saved = loadPreferences(storage);
+  assert.equal(saved.global.style, 'liquid-glass');
+  assert.equal(saved.pageOverrides.overview.style, 'cyberpunk');
+  assert.equal(root.dataset.lookStyle, 'liquid-glass', 'the current Look Studio page keeps its own resolved appearance');
+  assert.equal(window.document.querySelector('[data-look-preview-canvas]').dataset.lookStyle, 'cyberpunk');
+  assert.equal(window.document.querySelector('[data-look-setting="style"]').getAttribute('aria-pressed'), 'true');
+
+  cleanup();
+  window.happyDOM.abort();
+});
+
+test('system mode follows preference changes and removes its listener on cleanup', () => {
+  const window = new Window();
+  const media = mediaQuery(true);
+  const cleanup = mountLookStudio({
+    root: window.document.documentElement,
+    storage: memoryStorage({
+      [PREFERENCES_STORAGE_KEY]: JSON.stringify({ schemaVersion: 1, global: { mode: 'system' } })
+    }),
+    matchMedia: () => media
+  });
+
+  assert.equal(window.document.documentElement.dataset.lookResolvedMode, 'dark');
+  media.update(false);
+  assert.equal(window.document.documentElement.dataset.lookResolvedMode, 'light');
+  cleanup();
+  assert.equal(media.listener, null);
+  window.happyDOM.abort();
+});
+
+test('storage-unavailable preference changes still apply for the session with a status message', () => {
+  const window = new Window();
+  window.document.body.innerHTML = `
+    <button type="button" data-look-setting="style" data-look-value="cyberpunk">Cyberpunk</button>
+    <p id="look-message" role="status" aria-live="polite"></p>
+  `;
+  const storage = {
+    getItem() { return null; },
+    setItem() { throw new Error('storage blocked'); }
+  };
+  const cleanup = mountLookStudio({
+    root: window.document.documentElement,
+    storage,
+    matchMedia: () => mediaQuery(false)
+  });
+
+  window.document.querySelector('[data-look-setting="style"]').click();
+  assert.equal(window.document.documentElement.dataset.lookStyle, 'cyberpunk');
+  assert.match(window.document.getElementById('look-message').textContent, /session|storage/i);
+  cleanup();
+  window.happyDOM.abort();
+});

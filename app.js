@@ -28,7 +28,7 @@
       { value: 'admin', label: 'Admin' }
     ];
     const roleLabel = Object.fromEntries(memberRoles.map((role) => [role.value, role.label]));
-    const portalPageNames = new Set(['overview', 'savings', 'investing', 'business', 'activity', 'profile', 'admin']);
+    const portalPageNames = new Set(['overview', 'savings', 'investing', 'business', 'activity', 'profile', 'admin', 'look-studio']);
     let activePortalPage = 'overview';
     let pendingPortalPage = pageFromUrl(window.location.href);
     let portalAccessResolved = false;
@@ -96,6 +96,8 @@
         if (button.dataset.portalTarget === target) button.setAttribute('aria-current', 'page');
         else button.removeAttribute('aria-current');
       });
+      document.documentElement.dataset.currentPage = target;
+      window.dispatchEvent(new window.CustomEvent('mh-orbs:page-change', { detail: { page: target } }));
       setMobileNav(false);
       if (menuWasOpen && !$('portal-view').hidden) {
         const destination = document.querySelector(`[data-portal-page="${target}"]`);

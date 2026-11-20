@@ -9,6 +9,7 @@
   import AuthPage from './pages/AuthPage.svelte';
   import BusinessPage from './pages/BusinessPage.svelte';
   import InvestingPage from './pages/InvestingPage.svelte';
+  import LookStudioPage from './pages/LookStudioPage.svelte';
   import OverviewPage from './pages/OverviewPage.svelte';
   import ProfilePage from './pages/ProfilePage.svelte';
   import SavingsPage from './pages/SavingsPage.svelte';
@@ -42,6 +43,7 @@
       <ActivityPage />
       <ProfilePage />
       <AdminPage />
+      <LookStudioPage />
       <div class="status-box" id="portal-status" role="status" aria-live="polite">Balances are simulated club units, not real money.</div>
     </section>
     <div class="status-box error startup-status" id="startup-status" role="status" aria-live="polite" hidden></div>

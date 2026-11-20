@@ -74,7 +74,7 @@
 
 **Files:**
 - Create: `src/features/look-studio/catalog.js`, `src/features/look-studio/store.js`, `src/features/look-studio/apply.js`, `src/features/look-studio/controller.js`, `src/pages/LookStudioPage.svelte`, `tests/look-studio.test.mjs`
-- Modify: `src/App.svelte`, page navigation route list
+- Modify: `app.js` (portal route allowlist only), `src/App.svelte`, `src/lib/page-routes.js`, `src/components/SideNavigation.svelte`, `tests/page-routes.test.mjs`, `tests/portal-shell.test.mjs`, and `tests/controller-navigation.test.mjs`
 - Preserve: `business-finance-public/look-studio.js` and its tests/behavior
 
 **Interfaces:**
@@ -86,12 +86,12 @@
 - `applyPreferences(root, preferences, pageId)` writes only approved CSS variables and `data-*` attributes.
 - `mountLookStudio({ root, storage, matchMedia })` wires controls and returns cleanup.
 
-- [ ] **Step 1: Write failing Look Studio tests.** Pin the exact 14 styles, default fallback, corrupt JSON, unknown schema version, storage access exceptions, global-vs-page override merging, mode independence, safe custom colors/contrast, preset create/duplicate/delete, and persistence isolation from preview storage.
-- [ ] **Step 2: Run `node --test tests/look-studio.test.mjs` and verify intended failures** caused by the missing feature module, not syntax errors in the test.
-- [ ] **Step 3: Implement the catalog and pure preference/preset functions.** Store only validated appearance data in a versioned product-specific key; use literals in expected test fixtures.
-- [ ] **Step 4: Implement style application and controller.** Respect system preference changes, avoid backend writes, and show a non-blocking state if storage is unavailable.
-- [ ] **Step 5: Add the Look Studio page and route; run its tests and full unit suite.** Verify all 14 style buttons, independent mode selection, page override reset, and preset controls.
-- [ ] **Step 6: Commit.** Commit the feature module, page, and tests.
+- [x] **Step 1: Write failing Look Studio tests.** Pin the exact 14 styles, default fallback, corrupt JSON, unknown schema version, storage access exceptions, global-vs-page override merging, mode independence, safe custom colors/contrast, preset create/duplicate/delete, and persistence isolation from preview storage.
+- [x] **Step 2: Run `node --test tests/look-studio.test.mjs` and verify intended failures** caused by the missing feature module, not syntax errors in the test.
+- [x] **Step 3: Implement the catalog and pure preference/preset functions.** Store only validated appearance data in a versioned product-specific key; use literals in expected test fixtures.
+- [x] **Step 4: Implement style application and controller.** Respect system preference changes, avoid backend writes, and show a non-blocking state if storage is unavailable.
+- [x] **Step 5: Add the Look Studio page and route; run its tests and full unit suite.** Verify all 14 style buttons, independent mode selection, page override reset, and preset controls.
+- [x] **Step 6: Commit.** Commit the feature module, page, and tests.
 
 ### Task 4: Design system, responsive polish, and accessibility
 

@@ -6,7 +6,8 @@ const ROUTE_PAGE_IDS = new Set([
   'business',
   'activity',
   'profile',
-  'admin'
+  'admin',
+  'look-studio'
 ]);
 const FALLBACK_BASE_URL = 'https://mh-orbs.invalid/';
 
