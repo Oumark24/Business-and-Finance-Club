@@ -61,6 +61,7 @@ export function mountPageRouter({ root, onPageChange }) {
       '',
       urlWithPage(browserWindow.location.href, page)
     );
+    onPageChange(page);
   };
 
   const handlePopState = () => onPageChange(pageFromUrl(browserWindow.location.href));

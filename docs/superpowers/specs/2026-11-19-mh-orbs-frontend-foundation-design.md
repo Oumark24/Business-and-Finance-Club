@@ -61,14 +61,15 @@ Turn the existing Supabase-backed MH Orbs portal into the canonical, maintainabl
 ### Visual and interaction direction
 
 - This is an **Operate** surface. Keep conventional navigation and controls; liquid glass contributes palette, surface treatment, density, and restrained background art, not a new navigation metaphor.
-- Preserve the existing dark/navy and warm gold identity and local DM Sans; avoid remote imagery and fonts. Background art will use CSS gradients/orbits so the user can recolor it and the build does not gain large unlicensed assets.
+- The former authenticated shell's linked `styles.css` is a light transit-wayfinding palette that overrides older inline dark styling; the separate Look Studio already contains the liquid-glass system. The owner explicitly prefers Liquid Glass, so use Look Studio as the visual source rather than treating the transit theme as the target.
+- Start from the existing Look Studio night/orbital/aurora default, retain local DM Sans and its day/dusk modes, editable palettes and abstract art, and drive those choices through shared CSS variables. Avoid remote imagery and fonts; backgrounds use recolorable CSS gradients/orbits rather than large unlicensed assets.
 - Use a desktop side navigation and a five-item mobile bottom navigation with an accessible “More” path for secondary routes; retain the existing mobile drawer/focus behavior as the fallback for member/admin links.
 - Use tabular numbers for financial values. Never optimistically mark a balance or transaction successful; server reconciliation remains authoritative.
 - Provide visible focus, clear field labels/errors, semantically correct status messages, safe-area padding, reduced-motion and reduced-transparency support, and no horizontal scrolling for ordinary page content.
 
 ### Deployment and safety
 
-- Configure Vite's `base` for `/Business-and-Finance-Club/`, output to `dist`, run tests and build in the existing GitHub Pages workflow, and upload only `dist`. Retain the workflow's `main`-only trigger; do not push or deploy this refactor during the task.
+- Configure Vite's `base` for `/Business-and-Finance-Club/`, following [Vite's static deployment guide](https://vite.dev/guide/static-deploy), output to `dist`, run tests and build in the existing GitHub Pages workflow, and upload only `dist`. Retain the workflow's `main`-only trigger; do not push or deploy this refactor during the task.
 - Keep `noindex` as a discovery discouragement only. The current public URL is not access-controlled; only fictional local preview data may be exposed there.
 - Do not expose the authenticated app publicly until server-side access restrictions explicitly enforce the owner's owner-only requirement and have been verified. Hiding sign-up in the UI, a private repo, an unlisted URL, or `noindex` is not authorization.
 - Do not add service-role keys to client code. The existing Supabase publishable key remains browser-public; do not treat Vite `VITE_` variables as secrets.

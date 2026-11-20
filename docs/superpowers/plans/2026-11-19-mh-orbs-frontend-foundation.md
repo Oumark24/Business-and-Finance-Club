@@ -3,11 +3,8 @@
 > **For agentic workers:** This work is being executed inline by the current agent. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build a componentized Svelte 5/Vite frontend for the real MH Orbs product while preserving the Supabase controller, integrating local-only Look Studio, and keeping the live no-login preview unchanged.
-
 **Architecture:** Svelte owns the shell and page markup; the existing Supabase controller remains the behavior source of truth and is loaded only after Svelte mounts its DOM. Query-based page state avoids collisions with Supabase auth fragments. Look Studio uses versioned localStorage and CSS custom properties; the existing fictional preview remains separate.
-
-**Tech Stack:** Svelte 5, Vite, JavaScript, CSS, `@supabase/supabase-js`, `@lucide/svelte`, Node's built-in test runner, Playwright MCP for browser QA.
-
+**Tech Stack:** Svelte 5, Vite, JavaScript, CSS, `@supabase/supabase-js`, `@lucide/svelte` for component icons, `lucide` for controller-rendered icons, Node's built-in test runner, Playwright MCP for browser QA.
 **Spec:** `docs/superpowers/specs/2026-11-19-mh-orbs-frontend-foundation-design.md`
 
 ## Global Constraints
@@ -57,20 +54,21 @@
 ### Task 2: Svelte shell and existing portal DOM contract
 
 **Files:**
-- Create: `src/App.svelte`, `src/components/Icon.svelte`, `src/components/TopBar.svelte`, `src/components/SideNavigation.svelte`, `src/components/MobileBottomNavigation.svelte`, `src/components/AppFooter.svelte`, `src/pages/AuthPage.svelte`, `src/pages/OverviewPage.svelte`, `src/pages/SavingsPage.svelte`, `src/pages/InvestingPage.svelte`, `src/pages/BusinessPage.svelte`, `src/pages/ActivityPage.svelte`, `src/pages/ProfilePage.svelte`, `src/pages/AdminPage.svelte`, `tests/portal-shell.test.mjs`
-- Modify: `app.js` only for a necessary bundler import-specifier adjustment and mobile navigation toggle synchronization; do not alter auth, feature, or Supabase call semantics.
+- Create: `src/App.svelte`, `src/components/Icon.svelte`, `src/components/TopBar.svelte`, `src/components/SideNavigation.svelte`, `src/components/MobileBottomNavigation.svelte`, `src/components/AppFooter.svelte`, `src/pages/AuthPage.svelte`, `src/pages/OverviewPage.svelte`, `src/pages/SavingsPage.svelte`, `src/pages/InvestingPage.svelte`, `src/pages/BusinessPage.svelte`, `src/pages/ActivityPage.svelte`, `src/pages/ProfilePage.svelte`, `src/pages/AdminPage.svelte`, `tests/portal-shell.test.mjs`, `tests/controller-navigation.test.mjs`
+- Modify: `package.json`, `package-lock.json`, and `app.js` for the Supabase/Lucide package imports, page-router integration, controller-rendered Lucide icons, and accessible mobile-nav state synchronization; add root appearance defaults in `index.html` and stylesheet imports in `src/main.js`. Add `happy-dom` as a dev-only dependency for exercising the real controller against a DOM with a fake, read-only Supabase boundary. Do not alter auth, feature, RPC, or Supabase call semantics.
 
 **Interfaces:**
 - `App.svelte` mounts the full shell and, in `onMount`, dynamically imports the existing `app.js` after all selector targets are in the DOM.
 - `Icon.svelte` accepts `{ name, size = 18, strokeWidth = 1.8, label = undefined }` and renders only mapped Lucide icons.
 - Every existing `data-portal-page` page ID and controller-consumed `id` is preserved exactly.
 
-- [ ] **Step 1: Write failing shell contract tests.** Enumerate literal `$('<id>')` selectors and expected `data-portal-*` contracts from the real controller; compile/build the Svelte shell and assert each required target exists in rendered HTML, that auth markup is present, and that no actual-product copy calls it a demo/sample.
-- [ ] **Step 2: Run the shell contract test and confirm it fails** because no Svelte shell exists yet.
-- [ ] **Step 3: Build the accessible shell and page components.** Port the reviewed portal markup without synthetic records; preserve status/empty states, tabular financial values, IDs, labels, and `aria-live` messages. Add a five-item mobile bottom nav with More linked to the existing drawer and keep secondary pages in the accessible drawer.
-- [ ] **Step 4: Load the existing controller after mount.** Keep all existing Supabase flows intact; use a bundler-compatible dependency import only if required. Synchronize all nav-toggle `aria-expanded` states, focus return, and direct page state without using the hash.
-- [ ] **Step 5: Run the shell contract test and full Node/preview tests.** Confirm every controller selector exists and all existing preview tests remain green.
-- [ ] **Step 6: Commit.** Commit the Svelte shell, pages, icon wrapper, controller adapter adjustment, and tests.
+- [x] **Step 1: Write failing shell contract tests.** Enumerate literal `$('<id>')` selectors and expected `data-portal-*` contracts from the real controller; render the Svelte shell and assert each required target exists, auth markup is present, the five-item mobile navigation has four primary routes plus More, and actual-product copy has no demo/sample label. Build the production bundle and assert the existing admin RPC marker is bundled with no remote Supabase module URL.
+- [x] **Step 2: Run the shell contract test and confirm it fails** on missing shell targets/mobile navigation and the still-unbundled controller, not on compilation or import setup.
+- [x] **Step 2a: Write and run a controller behavior test RED.** In `tests/controller-navigation.test.mjs`, mount the real Svelte shell in `happy-dom`, intercept only the external Supabase client with a read-only member fixture and empty data reads, then execute `app.js`. Assert `?page=activity` selects Activity after membership resolves without deleting the auth callback hash, selecting Savings updates the query route, and opening/closing More's mobile drawer synchronizes `aria-expanded`, `inert`/`aria-hidden`, Escape dismissal, and focus return. Run `node --test tests/controller-navigation.test.mjs`; the baseline fails on all three assertions for route selection, URL synchronization, and bottom-navigation inert state, not on test setup or Supabase access.
+- [x] **Step 3: Build the accessible shell and page components.** Port the reviewed portal markup without synthetic records; preserve status/empty states, tabular financial values, IDs, labels, and `aria-live` messages. Add a five-item mobile bottom nav with More linked to the existing drawer and keep secondary pages in the accessible drawer. Import the root stylesheet only as a layout migration bridge, then load Look Studio CSS after it so the selected night/orbital/aurora tokens override the light transit palette; Task 4 replaces both legacy stylesheets with shared product tokens. Admin tabpanels use accessible generic containers, and focused compiler checks cover the Svelte warning regressions.
+- [x] **Step 4: Load the existing controller after mount.** Keep all existing Supabase, feature, and RPC behavior intact; replace the CDN Supabase import with the installed package, integrate `mountPageRouter` without using the hash, and render controller-created activity icons from the Lucide core package. Synchronize drawer aria-expanded state, focus return, and direct page selection.
+- [x] **Step 5: Run the shell and controller contract tests plus the full Node/preview tests.** Confirm every controller selector exists, query routing preserves auth fragments, mobile navigation releases focus/inert state on close, and all existing preview tests remain green.
+- [x] **Step 6: Commit.** Commit the Svelte shell, pages, icon wrapper, controller adapter adjustment, and tests.
 
 ### Task 3: Look Studio preferences and persistence
 

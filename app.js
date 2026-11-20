@@ -1,4 +1,6 @@
-    import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+    import { createClient } from '@supabase/supabase-js';
+    import { ArrowLeftRight, ArrowRightLeft, ChartNoAxesCombined, createIcons } from 'lucide';
+    import { mountPageRouter, pageFromUrl, urlWithPage } from './src/lib/page-routes.js';
 
     const SUPABASE_URL = 'https://ufmrdfymocbpvqmkhooi.supabase.co';
     // Publishable key: safe for a browser when RLS is configured.
@@ -28,11 +30,14 @@
     const roleLabel = Object.fromEntries(memberRoles.map((role) => [role.value, role.label]));
     const portalPageNames = new Set(['overview', 'savings', 'investing', 'business', 'activity', 'profile', 'admin']);
     let activePortalPage = 'overview';
+    let pendingPortalPage = pageFromUrl(window.location.href);
+    let portalAccessResolved = false;
     let signupStep = 1;
 
     function setMobileNav(open, { restoreFocus = false } = {}) {
       const nav = $('portal-nav');
       const toggle = $('nav-toggle');
+      const bottomNav = $('mobile-bottom-nav');
       const wasOpen = nav.dataset.open === 'true';
       const isMobile = window.matchMedia('(max-width: 760px)').matches;
       const isOpen = Boolean(open && isMobile && !$('portal-view').hidden);
@@ -41,6 +46,13 @@
       toggle.setAttribute('aria-label', isOpen ? 'Close navigation' : 'Open navigation');
       $('nav-backdrop').hidden = !isOpen;
       document.body.classList.toggle('menu-open', isOpen);
+      if (isOpen) {
+        bottomNav.setAttribute('inert', '');
+        bottomNav.setAttribute('aria-hidden', 'true');
+      } else {
+        bottomNav.removeAttribute('inert');
+        bottomNav.removeAttribute('aria-hidden');
+      }
       document.querySelectorAll('#portal-view > .portal-page, #portal-status').forEach((region) => {
         if (isOpen) {
           region.setAttribute('inert', '');
@@ -63,12 +75,20 @@
         toggle.focus({ preventScroll: true });
       }
     }
-    function showPortalPage(page = 'overview') {
+    function showPortalPage(page = 'overview', { preservePending = false } = {}) {
       const menuWasOpen = $('portal-nav').dataset.open === 'true';
       const requested = portalPageNames.has(page) ? page : 'overview';
-      const navItem = document.querySelector(`[data-portal-target="${requested}"]`);
-      const target = navItem?.hidden ? 'overview' : requested;
+      if (!preservePending) pendingPortalPage = requested;
+      const navItems = [...document.querySelectorAll(`[data-portal-target="${requested}"]`)];
+      const hasVisibleTarget = navItems.some((button) => !button.hidden);
+      const target = !portalAccessResolved ? 'overview' : hasVisibleTarget ? requested : 'overview';
       activePortalPage = target;
+      if (portalAccessResolved) {
+        pendingPortalPage = target;
+        if (pageFromUrl(window.location.href) !== target) {
+          window.history.replaceState({ page: target }, '', urlWithPage(window.location.href, target));
+        }
+      }
       document.querySelectorAll('[data-portal-page]').forEach((view) => {
         view.hidden = view.dataset.portalPage !== target;
       });
@@ -89,7 +109,7 @@
       document.querySelectorAll('[data-member-nav-group]').forEach((group) => { group.hidden = !memberActive; });
       $('admin-nav-group').hidden = !memberActive || !isAdmin;
       $('admin-nav-tab').hidden = !memberActive || !isAdmin;
-      if ((!memberActive && !['overview', 'profile'].includes(activePortalPage)) || (!isAdmin && activePortalPage === 'admin')) {
+      if (portalAccessResolved && ((!memberActive && !['overview', 'profile'].includes(activePortalPage)) || (!isAdmin && activePortalPage === 'admin'))) {
         showPortalPage('overview');
       }
     }
@@ -131,9 +151,9 @@
       $('nav-toggle').hidden = !authenticated;
       if (!authenticated) {
         setPortalNavigation(false, false);
-        showPortalPage('overview');
+        showPortalPage('overview', { preservePending: true });
       } else {
-        showPortalPage(activePortalPage);
+        showPortalPage(activePortalPage, { preservePending: true });
       }
     }
     function showPasswordSetup(session) {
@@ -289,15 +309,18 @@
       if (raw.includes('invalid_member_role')) return 'Choose a valid club role and try again.';
       return 'That action could not be completed. Please refresh and try again, or contact a club officer.';
     }
-    const activityIconPaths = Object.freeze({
-      move: '<path d="M4 8h15l-4-4m4 4-4 4M20 16H5l4 4m-4-4 4-4"/>',
-      trade: '<path d="m4 18.5 5.5-5.5 3.5 3.5L20 8M15.5 8H20v4.5"/>',
-      transfer: '<path d="M7 7h13m0 0-4-4m4 4-4 4M17 17H4m0 0 4 4m-4-4 4-4"/>'
+    const activityIconNames = Object.freeze({
+      move: 'arrow-left-right',
+      trade: 'chart-no-axes-combined',
+      transfer: 'arrow-right-left'
     });
+    const activityLucideIcons = { ArrowLeftRight, ArrowRightLeft, ChartNoAxesCombined };
     function setActivityIcon(node, kind) {
-      const path = activityIconPaths[kind] || activityIconPaths.transfer;
       node.setAttribute('aria-hidden', 'true');
-      node.innerHTML = `<svg viewBox="0 0 24 24" focusable="false" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${path}</svg>`;
+      const icon = document.createElement('i');
+      icon.setAttribute('data-lucide', activityIconNames[kind] || activityIconNames.transfer);
+      node.replaceChildren(icon);
+      createIcons({ icons: activityLucideIcons, attrs: { 'stroke-width': '1.8' } });
     }
     function showSignedOut() {
       state.session = null; state.member = null; state.accounts = []; state.balances.clear(); state.loadId++;
@@ -313,6 +336,8 @@
       state.savingsGoals = []; state.editingGoalId = null;
       state.adminMembers = []; state.adminActivePanel = 'overview';
       resetAdminView('Sign in to view the admin roster.');
+      portalAccessResolved = true;
+      pendingPortalPage = 'overview';
       activePortalPage = 'overview';
       $('savings-goals-view').hidden = true;
       $('admin-tools-view').hidden = true;
@@ -364,6 +389,8 @@
       if (state.demoMode) return;
       const thisLoad = ++state.loadId;
       state.session = session;
+      portalAccessResolved = false;
+      pendingPortalPage = pageFromUrl(window.location.href);
       resetAdminView('Loading roster…');
       setDemoLabels(false);
       state.proposals = [];
@@ -393,7 +420,10 @@
       if (memberError) throw memberError;
       if (!member) {
         state.member = null; state.accounts = [];
+        portalAccessResolved = true;
+        pendingPortalPage = 'overview';
         setPortalNavigation(false, false);
+        showPortalPage('overview');
         $('proposals-view').hidden = true;
         $('member-name').textContent = 'member';
         $('activity-list').replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No activity is available until your membership is activated.' }));
@@ -410,7 +440,9 @@
       }
 
       state.member = member;
+      portalAccessResolved = true;
       setPortalNavigation(true, member.role === 'admin');
+      showPortalPage(pendingPortalPage);
       if (member.role === 'admin') showAdminPanel(state.adminActivePanel);
       else resetAdminView('Admin roster is available to club admins only.');
       $('investing-view').hidden = false;
@@ -1548,11 +1580,7 @@
       if (error) { setMessage('login-message', 'Sign out could not be completed. Please try again.', 'error'); return; }
       showSignedOut();
     });
-    $('portal-nav').addEventListener('click', (event) => {
-      const button = event.target.closest('button[data-portal-target]');
-      if (!button || button.hidden) return;
-      showPortalPage(button.dataset.portalTarget);
-    });
+    mountPageRouter({ root: $('portal-view'), onPageChange: (page) => showPortalPage(page) });
     $('nav-toggle').addEventListener('click', () => {
       const isOpen = $('portal-nav').dataset.open === 'true';
       setMobileNav(!isOpen, { restoreFocus: isOpen });
@@ -1611,7 +1639,13 @@
     if (!state.demoMode) {
       if (initial.session) {
         try { await routeAuthenticatedUser(initial.session); }
-        catch (error) { setViews(true); $('portal-status').className = 'status-box error'; $('portal-status').textContent = friendlyError(error); }
+        catch (error) {
+          portalAccessResolved = true;
+          pendingPortalPage = 'overview';
+          activePortalPage = 'overview';
+          setViews(true);
+          $('portal-status').className = 'status-box error'; $('portal-status').textContent = friendlyError(error);
+        }
       } else {
         showSignedOut();
       }

@@ -38,6 +38,7 @@ The full portal shell exists in the separate Look Studio branch, while `main` cu
 - The GitHub Pages workflow currently exposes the entire repository as static content instead of a curated build artifact; database test/scaffold files are not needed on the served site.
 - Netlify-style `_headers` are not enforced by GitHub Pages, so their CSP/security directives do not protect the current Pages URL.
 - The preview mobile drawer lacks some of the authenticated controller's inert/focus restoration behavior; porting it as-is could regress keyboard access.
+- The former authenticated shell's linked `styles.css` applies a light transit-wayfinding theme over older inline dark styles, while Look Studio has a separate liquid-glass system. This split leaves no canonical visual direction; the user-selected Liquid Glass system should guide the product, with its existing local palette and art controls.
 - The narrow-screen dashboard header can crowd a long club/member name; market tables rely on horizontal scrolling; long Activity titles are ellipsized; goals are capped without an obvious pagination path; and proposal load failures are coupled to other view state.
 - The current UI tests are mostly source/logic checks. There is no root Vite build or browser smoke test.
 
