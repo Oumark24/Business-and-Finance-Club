@@ -1,15 +1,24 @@
 <!doctype html>
-<html lang="en" data-look-light="night" data-look-palette="orbital" data-look-art="aurora">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#090d18">
-  <meta name="description" content="MH Orbs member finance portal for the Business &amp; Finance Club.">
+  <meta name="description" content="Interactive fictional Student/Admin demo for the Business &amp; Finance Club.">
   <meta name="robots" content="noindex,nofollow">
-  <title>MH Orbs — Business &amp; Finance Club</title>
+  <title>MH Orbs — Business &amp; Finance Club demo</title>
+  <script>
+    (() => {
+      const basePath = window.location.pathname.replace(/\/?$/, '/');
+      const demoUrl = new URL('business-finance-public/', `${window.location.origin}${basePath}`);
+      window.location.replace(demoUrl.href);
+    })();
+  </script>
 </head>
 <body>
-  <div id="app"></div>
-  <script type="module" src="/src/main.js"></script>
+  <main>
+    <h1>Opening the interactive MH Orbs preview</h1>
+    <p>If you are not redirected, <a href="/Business-and-Finance-Club/business-finance-public/">open the Student/Admin demo</a>.</p>
+  </main>
 </body>
 </html>

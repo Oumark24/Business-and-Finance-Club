@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
-import { test } from 'node:test';
+import test from 'node:test';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +9,7 @@ import { build } from 'vite';
 const projectRoot = fileURLToPath(new URL('..', import.meta.url));
 const viteConfigPath = fileURLToPath(new URL('../vite.config.js', import.meta.url));
 
-async function buildAndReadJavaScript(define) {
+async function buildAndReadEntry(define) {
   const outDir = await mkdtemp(join(tmpdir(), 'mh-orbs-public-mode-build-'));
   try {
     await build({
@@ -19,36 +19,40 @@ async function buildAndReadJavaScript(define) {
       ...(define ? { define } : {}),
       build: { outDir, emptyOutDir: true }
     });
-    const assetDir = join(outDir, 'assets');
-    const scripts = (await readdir(assetDir)).filter((file) => file.endsWith('.js'));
-    return (await Promise.all(scripts.map((file) => readFile(join(assetDir, file), 'utf8')))).join('\n');
+    return {
+      entry: await readFile(join(outDir, 'index.html'), 'utf8'),
+      outputEntries: await readdir(outDir)
+    };
   } finally {
     await rm(outDir, { recursive: true, force: true });
   }
 }
 
-test('production builds include the authenticated controller only for the literal true flag', async () => {
-  const defaultBundle = await buildAndReadJavaScript();
-  assert.equal(defaultBundle.includes('rpc_admin_change_member_role'), false, 'default public output must not include the authenticated controller');
-  assert.equal(defaultBundle.includes('createClient('), false, 'default public output must not include the Supabase client');
-  assert.equal(defaultBundle.includes('id="login-form"'), false, 'default output must not include auth forms');
+test('Pages builds always direct visitors to the isolated demo, even with the auth flag enabled', async () => {
+  const variants = [
+    ['default build', undefined],
+    ['auth-enabled controlled build flag', {
+      'import.meta.env.VITE_MH_ORBS_AUTH_ENABLED': JSON.stringify('true')
+    }]
+  ];
 
-  const falseBundle = await buildAndReadJavaScript({
-    'import.meta.env.VITE_MH_ORBS_AUTH_ENABLED': JSON.stringify('false')
-  });
-  assert.equal(falseBundle.includes('rpc_admin_change_member_role'), false, 'a false flag must stay in public mode');
-
-  for (const invalidFlag of ['', 'TRUE', '1', 'true ', 'enabled']) {
-    const invalidBundle = await buildAndReadJavaScript({
-      'import.meta.env.VITE_MH_ORBS_AUTH_ENABLED': JSON.stringify(invalidFlag)
-    });
-    assert.equal(invalidBundle.includes('rpc_admin_change_member_role'), false, `flag ${JSON.stringify(invalidFlag)} must not include the authenticated controller`);
-    assert.equal(invalidBundle.includes('createClient('), false, `flag ${JSON.stringify(invalidFlag)} must not include the Supabase client`);
-    assert.equal(invalidBundle.includes('id="login-form"'), false, `flag ${JSON.stringify(invalidFlag)} must not include auth forms`);
+  for (const [name, define] of variants) {
+    const { entry, outputEntries } = await buildAndReadEntry(define);
+    assert.match(entry, /window\.location\.pathname\.replace\(/, `${name} must preserve path-aware routing`);
+    assert.match(entry, /business-finance-public\//, `${name} must direct to the mock preview`);
+    assert.doesNotMatch(entry, /src\/main\.js|createClient\(|login-form/i, `${name} must not mount auth or Supabase`);
+    assert.deepEqual(outputEntries, ['index.html'], `${name} must not emit app bundles at the Pages root`);
   }
+});
 
-  const authBundle = await buildAndReadJavaScript({
-    'import.meta.env.VITE_MH_ORBS_AUTH_ENABLED': JSON.stringify('true')
-  });
-  assert.equal(authBundle.includes('rpc_admin_change_member_role'), true, 'controlled auth-enabled output must retain the controller');
+test('authenticated application and Supabase migrations remain in source for later work', async () => {
+  const authenticatedShell = await readFile(new URL('../src/AuthenticatedApp.svelte', import.meta.url), 'utf8');
+  const mainSource = await readFile(new URL('../src/main.js', import.meta.url), 'utf8');
+  const appSource = await readFile(new URL('../src/App.svelte', import.meta.url), 'utf8');
+  const migrations = await readdir(new URL('../supabase/migrations/', import.meta.url));
+
+  assert.ok(authenticatedShell.length > 0, 'authenticated app source remains present');
+  assert.ok(mainSource.includes("App from './App.svelte'"), 'the original app entry remains present');
+  assert.ok(appSource.includes("import('./AuthenticatedApp.svelte')"), 'the authenticated app remains available as source');
+  assert.ok(migrations.some((name) => name.endsWith('_core_wallet_foundation.sql')), 'Supabase migrations remain present');
 });

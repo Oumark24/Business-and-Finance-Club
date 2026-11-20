@@ -15,12 +15,14 @@ function openingTagFor(id) {
   return match[0];
 }
 
-test('the root entry bootstraps the MH Orbs app instead of redirecting to the separate preview', () => {
-  assert.match(rootEntry, /<div\b[^>]*\bid=["']app["']/i, 'the actual product shell mounts at the root');
-  assert.match(rootEntry, /<script\s+type=["']module["']\s+src=["']\/src\/main\.js["']/i, 'the Vite entrypoint loads the product app');
-  assert.doesNotMatch(rootEntry, /http-equiv=["']refresh["']/i, 'do not redirect the root to the fictional preview');
-  assert.match(rootEntry, /name=["']robots["'][^>]*content=["']noindex/i, 'noindex is only a discovery discouragement');
-  assert.doesNotMatch(rootEntry, /\b(?:demo|sample)\b/i, 'the actual product entry must not be labeled demo or sample');
+test('the project root redirects into the isolated preview and provides a project-base fallback', () => {
+  assert.match(rootEntry, /const basePath = window\.location\.pathname/, 'derive the redirect base from the current Pages path');
+  assert.match(rootEntry, /new URL\(["']business-finance-public\/["'],\s*`/, 'resolve the preview under the project path');
+  assert.match(rootEntry, /window\.location\.replace\(demoUrl\.href\)/, 'open the preview automatically');
+  assert.match(rootEntry, /<a href=["']\/Business-and-Finance-Club\/business-finance-public\/["']/i, 'keep the no-script fallback under the project base even on a slashless URL');
+  assert.doesNotMatch(rootEntry, /<div\b[^>]*\bid=["']app["']/i, 'the authenticated app shell must not mount at the Pages root');
+  assert.doesNotMatch(rootEntry, /<script\s+type=["']module["']\s+src=["'][^"']*\/src\/main\.js["']/i, 'the Pages root must not load the Svelte application bundle');
+  assert.match(rootEntry, /name=["']robots["'][^>]*content=["']noindex/i, 'keep the project root out of search indexing');
 });
 
 test('the preview loads its own assets without escaping the GitHub Pages project path', () => {

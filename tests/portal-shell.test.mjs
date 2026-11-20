@@ -141,7 +141,11 @@ test('explicit auth-enabled build bundles the existing controller without a remo
       root: projectRoot,
       logLevel: 'silent',
       define: { 'import.meta.env.VITE_MH_ORBS_AUTH_ENABLED': JSON.stringify('true') },
-      build: { outDir, emptyOutDir: true }
+      build: {
+        outDir,
+        emptyOutDir: true,
+        rollupOptions: { input: join(projectRoot, 'src/main.js') }
+      }
     });
     const assetDir = join(outDir, 'assets');
     const scripts = (await readdir(assetDir)).filter((file) => file.endsWith('.js'));

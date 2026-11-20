@@ -26,7 +26,11 @@ test('mounted default client routes and saves Look Studio locally without auth o
       root: projectRoot,
       envDir: outputDirectory,
       logLevel: 'silent',
-      build: { outDir: outputDirectory, emptyOutDir: true }
+      build: {
+        outDir: outputDirectory,
+        emptyOutDir: true,
+        rollupOptions: { input: join(projectRoot, 'src/main.js') }
+      }
     });
   } finally {
     if (previousFlag === undefined) delete process.env.VITE_MH_ORBS_AUTH_ENABLED;

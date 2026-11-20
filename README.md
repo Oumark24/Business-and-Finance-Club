@@ -39,18 +39,19 @@ The admin interface is limited to listing club members and changing another memb
 ## Preview and hosting
 
 - Current public URL: <https://oumark24.github.io/Business-and-Finance-Club/>.
-- `main` currently serves the temporary no-login preview from `business-finance-public/`. Its content is fictional and stored in the browser; it does not connect to Supabase or write club records.
-- The Svelte frontend foundation remains on a feature branch and has not been deployed; the current GitHub Pages no-login preview and its host remain unchanged.
+- The Pages root redirects directly to the isolated `business-finance-public/` preview using a repository-path-aware URL. It opens in Student mode, with a visible Student/Admin selector.
+- The preview uses fictional fixtures and browser-local sample state only. It has no visible login wall, no active auth gate, no live prices, real permissions, or account mutations; its fixed preview-only runtime sends no backend requests.
+- The Svelte/Vite frontend, Supabase configuration, authentication source, migrations, and tests remain in the repository for later work. The Pages demo does not load the Svelte app or Supabase client configuration.
 - GitHub Pages URLs are public. `noindex` and repository privacy do not make a published site private.
 - The existing Supabase Auth Site URL and allowed redirect are documented as the former Netlify origin (`https://mh-orbs-business-and-finance-club.netlify.app/`). Verify the live Auth configuration and add the chosen production origin before any future host change; no Supabase settings are changed in this task.
 
 ## Frontend development and status
 
-The frontend foundation uses Svelte 5 + Vite, JavaScript, CSS, and Lucide icons. Its entry point is `index.html`, with the application in `src/` and page-level views under `src/pages/`. By default, `src/App.svelte` renders the public no-login shell without loading `AuthenticatedApp.svelte` or root `app.js`, checking an auth session, or calling Supabase. Private product routes show honest access-needed states; no member or financial records are fabricated or exposed. Look Studio is interactive and stores appearance choices only in this browser.
+The frontend foundation uses Svelte 5 + Vite, JavaScript, CSS, and Lucide icons. Its source is in `src/` with page-level views under `src/pages/`; the GitHub Pages entry intentionally redirects to the standalone mock preview instead of mounting this app. The existing Svelte public shell remains available in source for later development, but it is not the Pages demo.
 
-The existing authenticated shell is preserved in `src/AuthenticatedApp.svelte` and loads the DOM controller in root `app.js` only when `VITE_MH_ORBS_AUTH_ENABLED === 'true'` at build time. An unset, false, or other value selects public mode. This flag selects a client build; it is not authorization and is visible in the built application. Do not enable authenticated mode for a public release until separate server-side owner-only access has been established and verified.
+The authenticated shell is preserved in `src/AuthenticatedApp.svelte`, and its DOM controller remains in root `app.js`. The static preview does not initialize a Supabase client or include its configuration, credentials, or migrations; `business-finance-public/demo-role.js` pins `PREVIEW_ONLY = true`, so visible actions use fictional browser-local state. Build flags are not authorization and must not be treated as an access-control boundary.
 
-The separate `business-finance-public/` directory remains a temporary no-login preview with fictional browser-local content. It is not the authenticated product, does not connect to Supabase, and is copied into `dist/business-finance-public/` only as these six approved runtime files: `index.html`, `app.js`, `demo-role.js`, `look-studio.js`, `look-studio.css`, and `icons.svg`. Repository documentation, tests, `functions`, and SQL migrations are excluded from the build artifact.
+`business-finance-public/` is the isolated Pages demo and is copied into `dist/business-finance-public/` only as these six approved runtime files: `index.html`, `app.js`, `demo-role.js`, `look-studio.js`, `look-studio.css`, and `icons.svg`. Its assets are relative so the repository subpath works on GitHub Pages. Repository documentation, tests, `functions`, and SQL migrations are excluded from the build artifact.
 
 Use the following exact commands from the repository root:
 
@@ -63,7 +64,7 @@ npm run dev
 npm run preview
 ```
 
-`npm test` runs the root and isolated-preview suites; the latest local run passed 92 root tests and 15 preview tests. `npm --prefix functions test` runs the six-test legacy Functions suite; all six passed in the latest local run. `npm run verify:build` runs `npm run build` and then the strict artifact validator: it requires the GitHub Pages base `/Business-and-Finance-Club/`, follows emitted JavaScript module imports and CSS asset references, requires exactly the six approved preview files, and rejects repository-only or unreferenced content. The latest build and artifact check passed.
+`npm test` runs the root and isolated-preview suites. `npm --prefix functions test` runs the separate legacy Functions suite. `npm run verify:build` runs `npm run build` and then the artifact validator: it checks the path-aware root redirect, requires the no-script fallback under `/Business-and-Finance-Club/`, rejects app bundles or stylesheets at the root, requires exactly the six approved preview files, checks their local relative assets, and rejects extra repository content from the Pages artifact.
 
 The final local responsive browser pass for the public shell is complete and recorded in `QA_CHECKLIST.md`. It used the local Vite preview, not the deployed GitHub Pages site; these checks and build results are not deployment approval.
 
