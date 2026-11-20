@@ -15,13 +15,10 @@ function openingTagFor(id) {
   return match[0];
 }
 
-test('the project root redirects into the isolated preview and provides a project-base fallback', () => {
-  assert.match(rootEntry, /const basePath = window\.location\.pathname/, 'derive the redirect base from the current Pages path');
-  assert.match(rootEntry, /new URL\(["']business-finance-public\/["'],\s*`/, 'resolve the preview under the project path');
-  assert.match(rootEntry, /window\.location\.replace\(demoUrl\.href\)/, 'open the preview automatically');
-  assert.match(rootEntry, /<a href=["']\/Business-and-Finance-Club\/business-finance-public\/["']/i, 'keep the no-script fallback under the project base even on a slashless URL');
-  assert.doesNotMatch(rootEntry, /<div\b[^>]*\bid=["']app["']/i, 'the authenticated app shell must not mount at the Pages root');
-  assert.doesNotMatch(rootEntry, /<script\s+type=["']module["']\s+src=["'][^"']*\/src\/main\.js["']/i, 'the Pages root must not load the Svelte application bundle');
+test('the project root mounts the canonical Svelte app and leaves the fictional preview out of the root', () => {
+  assert.match(rootEntry, /<div\s+id=["']app["']>/i, 'provide the Svelte mount target');
+  assert.match(rootEntry, /<script\s+type=["']module["']\s+src=["']\/src\/main\.js["']/i, 'load the real product entry');
+  assert.doesNotMatch(rootEntry, /business-finance-public|window\.location\.replace/i, 'do not route Pages visitors into the fictional preview');
   assert.match(rootEntry, /name=["']robots["'][^>]*content=["']noindex/i, 'keep the project root out of search indexing');
 });
 
