@@ -57,4 +57,5 @@ jobs:
 
       - name: Deploy to GitHub Pages
         id: deployment
+        if: false # Keep the current Pages site live while the canonical build is verified.
         uses: actions/deploy-pages@v5
