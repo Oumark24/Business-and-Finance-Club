@@ -1,6 +1,7 @@
     import { createClient } from '@supabase/supabase-js';
     import { ArrowLeftRight, ArrowRightLeft, ChartNoAxesCombined, createIcons } from 'lucide';
     import { mountPageRouter, pageFromUrl, urlWithPage } from './src/lib/page-routes.js';
+    import { createFinancialRequestIds } from './src/lib/financial-request-ids.js';
 
     const SUPABASE_URL = 'https://ufmrdfymocbpvqmkhooi.supabase.co';
     // Publishable key: safe for a browser when RLS is configured.
@@ -20,6 +21,12 @@
       passwordSetupRequired: ['invite', 'recovery'].includes(initialAuthFlow), passwordSetupSubmitting: false,
       adminClaimRequired: false
     };
+    let requestStorage = null;
+    let browserCrypto = null;
+    try { requestStorage = window.sessionStorage; } catch { /* Storage can be blocked by the browser. */ }
+    try { browserCrypto = window.crypto; } catch { /* Web Crypto may be unavailable in restricted contexts. */ }
+    const financialRequestIds = createFinancialRequestIds({ storage: requestStorage, crypto: browserCrypto });
+    const inFlightFinancialOperations = new Set();
     const accountName = { wallet: 'Wallet', savings: 'Savings' };
     const memberRoles = [
       { value: 'member', label: 'Member' },
@@ -377,7 +384,7 @@
       setViews(true);
       $('user-email').textContent = session.user.email || '';
       $('user-avatar').textContent = initials(session.user.email || 'Member');
-      $('member-name').textContent = 'member';
+      $('member-name').textContent = state.member?.display_name || 'member';
       $('activity-list').replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'Loading your recent activity…' }));
       $('portal-status').className = 'status-box';
       $('portal-status').textContent = 'Loading your verified club profile…';
@@ -866,11 +873,71 @@
     }
 
     async function refreshPortal() {
-      if (!state.session) return;
-      try { await loadPortal(state.session); }
-      catch (error) {
+      if (!state.session) return false;
+      try {
+        await loadPortal(state.session);
+        return true;
+      } catch (error) {
         $('portal-status').className = 'status-box error';
         $('portal-status').textContent = friendlyError(error);
+        return false;
+      }
+    }
+
+    async function submitFinancialAction({
+      event, operation, button, buttonLabel, busyLabel, messageId, payload, rpcName, rpcArgs,
+      actionLabel, successMessage, refreshFailureMessage, onConfirmed
+    }) {
+      event.preventDefault();
+      if (inFlightFinancialOperations.has(operation) || button.disabled) return;
+      if (!state.member?.id) {
+        setMessage(messageId, 'Your verified membership could not be loaded. Refresh before submitting this action.', 'error');
+        return;
+      }
+
+      inFlightFinancialOperations.add(operation);
+      setMessage(messageId, '');
+      setBusy(button, true, busyLabel);
+      let buttonBusy = true;
+      const restoreButton = () => {
+        if (!buttonBusy) return;
+        setBusy(button, false, buttonLabel);
+        buttonBusy = false;
+      };
+
+      try {
+        const request = await financialRequestIds.get(operation, state.member.id, payload);
+        if (!request.persisted) {
+          setMessage(messageId, 'This browser could not safely prepare a retry ID, so the action was not sent. Check browser privacy settings or try another browser.', 'error');
+          return;
+        }
+
+        const { error } = await supabase.rpc(rpcName, rpcArgs(request.requestId));
+        restoreButton();
+        if (error) {
+          if (!String(error?.message || error).includes('duplicate_request')) {
+            setMessage(messageId, friendlyError(error), 'error');
+            return;
+          }
+
+          financialRequestIds.clear(operation);
+          const refreshed = await refreshPortal();
+          setMessage(messageId, refreshed
+            ? `${actionLabel} was already processed. Current account data was refreshed from the server.`
+            : `${actionLabel} was already processed, but current account data could not be refreshed. Refresh to check your latest balances.`, refreshed ? 'success' : 'error');
+          return;
+        }
+
+        financialRequestIds.clear(operation);
+        onConfirmed?.();
+        setMessage(messageId, `${actionLabel} recorded. Refreshing current account data…`, 'success');
+        const refreshed = await refreshPortal();
+        setMessage(messageId, refreshed ? successMessage : refreshFailureMessage, 'success');
+      } catch {
+        setMessage(messageId, 'We could not confirm whether this request was processed. Keep the same details and retry so the server can reconcile the result.', 'error');
+      } finally {
+        inFlightFinancialOperations.delete(operation);
+        restoreButton();
       }
     }
 
@@ -1048,6 +1115,7 @@
 
     $('transfer-form').addEventListener('submit', async (event) => {
       event.preventDefault();
+      if (inFlightFinancialOperations.has('transfer')) return;
       const button = $('transfer-button');
       const recipient = $('recipient-id').value.trim();
       const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -1056,66 +1124,58 @@
       let amount;
       try { amount = parseCents($('transfer-amount').value); }
       catch (error) { setMessage('transfer-message', error.message, 'error'); return; }
-      setMessage('transfer-message', ''); setBusy(button, true, 'Sending…');
-      const { error } = await supabase.rpc('rpc_transfer', {
-        p_to: recipient,
-        p_amount_cents: amount,
-        p_note: $('transfer-note').value.trim() || 'Member transfer',
-        p_request_id: crypto.randomUUID()
+      const note = $('transfer-note').value.trim() || 'Member transfer';
+      await submitFinancialAction({
+        event, operation: 'transfer', button, buttonLabel: 'Review and send', busyLabel: 'Sending…',
+        messageId: 'transfer-message', payload: { recipient, amountCents: amount, note }, rpcName: 'rpc_transfer',
+        rpcArgs: (requestId) => ({ p_to: recipient, p_amount_cents: amount, p_note: note, p_request_id: requestId }),
+        actionLabel: 'Transfer',
+        successMessage: 'Transfer recorded. Your latest balances are updated from the server.',
+        refreshFailureMessage: 'Transfer was processed, but the latest account data could not be refreshed. Refresh to check your current balance.',
+        onConfirmed: () => $('transfer-form').reset()
       });
-      setBusy(button, false, 'Review and send');
-      if (error) { setMessage('transfer-message', friendlyError(error), 'error'); return; }
-      $('transfer-form').reset();
-      setMessage('transfer-message', 'Transfer recorded in the club ledger.', 'success');
-      await refreshPortal();
     });
 
     $('move-form').addEventListener('submit', async (event) => {
       event.preventDefault();
+      if (inFlightFinancialOperations.has('move')) return;
       const button = $('move-button');
       let amount;
       try { amount = parseCents($('move-amount').value); }
       catch (error) { setMessage('move-message', error.message, 'error'); return; }
-      setMessage('move-message', ''); setBusy(button, true, 'Moving…');
-      const { error } = await supabase.rpc('rpc_move', {
-        p_dir: $('move-direction').value,
-        p_amount_cents: amount,
-        p_request_id: crypto.randomUUID()
+      const direction = $('move-direction').value;
+      await submitFinancialAction({
+        event, operation: 'move', button, buttonLabel: 'Move orbs', busyLabel: 'Moving…',
+        messageId: 'move-message', payload: { direction, amountCents: amount }, rpcName: 'rpc_move',
+        rpcArgs: (requestId) => ({ p_dir: direction, p_amount_cents: amount, p_request_id: requestId }),
+        actionLabel: 'Move',
+        successMessage: 'Move recorded. Your updated balances were loaded from the server.',
+        refreshFailureMessage: 'Move was processed, but the latest account data could not be refreshed. Refresh to check your current balances.',
+        onConfirmed: () => $('move-form').reset()
       });
-      setBusy(button, false, 'Move orbs');
-      if (error) { setMessage('move-message', friendlyError(error), 'error'); return; }
-      $('move-form').reset();
-      setMessage('move-message', 'Move recorded. Your total orbs are unchanged.', 'success');
-      await refreshPortal();
     });
 
     $('trade-form').addEventListener('submit', async (event) => {
       event.preventDefault();
+      if (inFlightFinancialOperations.has('trade')) return;
       const button = $('trade-button');
       let shares;
       try { shares = parseShares($('trade-shares').value); }
       catch (error) { setMessage('trade-message', error.message, 'error'); return; }
-      if (!state.quoteBySymbol.has($('trade-symbol').value)) {
+      const symbol = $('trade-symbol').value;
+      const side = $('trade-side').value;
+      if (!state.quoteBySymbol.has(symbol)) {
         setMessage('trade-message', 'Choose an asset with a synthetic classroom quote fixture.', 'error'); return;
       }
-      setMessage('trade-message', ''); setBusy(button, true, 'Recording…');
-      const { error } = await supabase.rpc('rpc_trade', {
-        p_symbol: $('trade-symbol').value,
-        p_side: $('trade-side').value,
-        p_qty: shares,
-        p_request_id: crypto.randomUUID()
+      await submitFinancialAction({
+        event, operation: 'trade', button, buttonLabel: 'Review and record trade', busyLabel: 'Recording…',
+        messageId: 'trade-message', payload: { symbol, side, shares }, rpcName: 'rpc_trade',
+        rpcArgs: (requestId) => ({ p_symbol: symbol, p_side: side, p_qty: shares, p_request_id: requestId }),
+        actionLabel: 'Simulated trade',
+        successMessage: 'Simulated trade recorded. Wallet, position, and ledger are updated from the server.',
+        refreshFailureMessage: 'Trade was processed, but the latest account data could not be refreshed. Refresh to check your current positions.',
+        onConfirmed: () => { $('trade-shares').value = '1'; }
       });
-      setBusy(button, false, 'Review and record trade');
-      if (error) {
-        const message = friendlyError(error);
-        const duplicate = String(error.message || '').includes('duplicate_request');
-        setMessage('trade-message', message, duplicate ? 'success' : 'error');
-        if (duplicate) await refreshPortal();
-        return;
-      }
-      $('trade-shares').value = '1';
-      setMessage('trade-message', 'Simulated trade recorded. Your wallet, position, and ledger have been refreshed.', 'success');
-      await refreshPortal();
     });
 
     $('savings-goal-form').addEventListener('submit', async (event) => {
