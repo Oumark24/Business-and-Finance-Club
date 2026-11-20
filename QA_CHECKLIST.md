@@ -1,33 +1,27 @@
-# MH Orbs Public No-Login QA Checklist
+# MH Orbs QA Checklist
 
-**Scope:** Local feature branch `feat/mh-orbs-frontend-foundation`. All final browser checks used the local Vite preview. No push, deployment, live Supabase calls, or backend changes were made. `business-finance-public/` remains separate and unchanged.
+**Scope:** Canonical Svelte/Vite application at the GitHub Pages root in GitHub `main`. Verification used a fresh read-only clone of the GitHub revision; project files were edited only through one-file GitHub commits. The default public build stays unauthenticated. The Pages deploy action is held, so the existing published site remains unchanged. No Supabase settings, migrations, or production data were changed.
 
 ## Automated checks completed
 
-- [x] `npm test` — 92/92 root tests and 15/15 isolated public-preview tests passed.
-- [x] `npm --prefix functions test` — 6/6 preserved Functions logic tests passed.
-- [x] `npm run verify:build` — production build and strict artifact validation passed; the GitHub Pages base path was correct, the six approved preview files were present, and repository-only content was excluded.
-- [x] Public-mode tests cover the default no-login shell, truthful route states, absence of visible account/financial/admin controls, and route/history behavior. `tests/public-client-runtime.test.mjs` also mounts the built client, exercises every route and local Look Studio persistence, and asserts no network transports or auth/session storage are used.
-- [x] Production-mode tests confirm the authenticated controller is bundled only when `VITE_MH_ORBS_AUTH_ENABLED` is literally `true`; unset, false, and representative invalid values (`''`, `TRUE`, `1`, `true `, and `enabled`) fail closed to public mode.
+- [x] `npm test` — 95/95 root/product tests and 15/15 isolated preview regression tests passed.
+- [x] `npm --prefix functions test` — 6/6 preserved legacy Functions logic tests passed.
+- [x] `npm run verify:build` — Vite production build and artifact validation passed. Output contains only `index.html` and `assets/`; the generated JavaScript, CSS, and two font assets use `/Business-and-Finance-Club/`. The retired preview and repository-only files are excluded.
+- [x] Product tests verify the default public shell mounts the real app, has no auth form or backend requests, preserves all eight routes, and keeps the authenticated controller behind the explicit build flag.
+- [x] Auth callback regression test confirms signup confirmation and password recovery use Vite's base URL, which resolves on Pages to `https://oumark24.github.io/Business-and-Finance-Club/`.
+- [x] Navigation/history, financial idempotency/failure behavior, DOM/controller contracts, 14 Look Studio styles, independent color mode, page overrides, local persistence, presets, and strict artifact paths are covered by automated tests.
 
-The Vite/Svelte plugin noted that no custom Svelte config exists and used its defaults; the build and artifact gate still completed successfully.
+## Responsive and accessibility evidence
 
-## Final browser pass — completed
+- [x] Previously recorded local browser QA for the same public shell at 390px, 768px, and 1366px: no ordinary horizontal overflow; mobile bottom navigation/footer clearance; four primary mobile routes and accessible More drawer; keyboard skip link and visible focus; WCAG AA contrast checks; reduced-motion checks; all eight routes and Look Studio.
+- [ ] Re-run a visual browser pass against the newly mounted root bundle before treating the new Pages deployment as release-verified. The component shell is unchanged, but this exact root build has not been checked on the live Pages URL.
+- [ ] Verify real device safe-area behavior on a phone; the prior browser preview did not emulate a device-specific physical safe-area inset.
 
-**Environment:** Local Vite development preview at `/Business-and-Finance-Club/`; this was not the deployed GitHub Pages site.
+## Deployment and Auth gates — outstanding
 
-- [x] At 390px, 768px, and 1366px, Overview and Look Studio were checked for overflow. All reported document widths matched the viewport widths. Look Studio passed the repository responsive helper at all three sizes; at 768px and 1366px, a direct check measured 43 visible controls with a minimum 44px height and no undersized targets. Overview also had no horizontal overflow or controls below 44px.
-- [x] At 390px, the fixed mobile navigation was 63px tall and did not cover footer copy; Look Studio and Overview passed the footer-clearance check. The public shell reserves `68px + safe-area inset` below its mobile content. The browser preview did not emulate a device-specific physical safe-area inset.
-- [x] All eight routes were opened through the real desktop navigation and showed their matching heading and selected navigation item. Overview, Savings, Investing, Activity, Business, Profile, and Admin each showed a truthful access-needed message and no visible forms. Look Studio showed its local settings and saved-look form, with no visible access-needed section.
-- [x] A direct Admin deep link and full refresh retained unrelated query values and the hash; the page showed an access-needed state with no sign-in form or administrative controls. Navigating to Business preserved the URL context, and browser Back/Forward restored Admin/Business and the selected route.
-- [x] The public pages exposed no visible sign-in/account, financial, member, or admin controls/data. The visible app copy contained no demo/sample or simulated-data framing. The public root had zero visible forms and no forbidden account/financial/admin selectors.
-- [x] The network monitor showed no non-static requests during the public routes or Look Studio interactions; the 38 static asset requests were omitted by the monitor. No auth, Supabase, REST, RPC, or Functions request was observed. Browser console checks returned zero errors.
-- [x] Look Studio started on Liquid Glass with 14 visually distinct styles. Selecting Minimalism persisted through a full reload; Liquid Glass was restored, a look was saved locally and appeared after reload, and the temporary QA entry was removed. Only the exact Look Studio preference key created by QA was cleared; final browser storage was empty.
-- [x] Keyboard Tab revealed the Skip to content link at 390px with a visible 3px focus outline; the browser focus helper passed. Text contrast passed with no issues (33 checks on Look Studio at each required width). Reduced-motion emulation passed for 45 checked controls at both 390px and 1366px.
-
-## Release and backend gates — outstanding
-
-- [ ] Establish and verify a separate server-side owner-only access policy before any public authenticated release. The frontend build flag is not an authorization mechanism.
-- [ ] Verify the live Supabase Auth Site URL and exact confirmation/recovery redirects for the chosen production origin. No Auth settings were changed or tested against the live project.
-- [ ] Run SQL/database tests only against a disposable local Supabase database with a trusted database owner; they were not run for this task.
-- [ ] Complete a separate release/deployment review. Do not push or deploy this refactor as part of the current local-only work.
+- [ ] Keep the GitHub Pages deploy action held until the owner approves changing the existing live page and the release gates below are resolved. The existing published site remains the prior fictional preview; the Svelte app has not been deployed.
+- [ ] Add the exact Pages callback URI `https://oumark24.github.io/Business-and-Finance-Club/` to Supabase Auth's allowed redirect URLs before enabling signup verification and password recovery on Pages. The current allowlist does not include it. No Supabase setting was changed.
+- [ ] Establish and verify a separate server-side owner-only access policy before any authenticated public release. `noindex`, an unlisted URL, or the Vite build flag is not access control.
+- [ ] Verify the production Supabase Auth Site URL and confirmation/recovery redirects after the owner authorizes any backend settings change.
+- [ ] Run SQL/database tests only against a disposable local Supabase database with a trusted database owner; they were not run here.
+- [ ] After authorization, test the actual deployed Pages site for root loading, routing, Auth callback behavior, responsive layout, browser console/network errors, and the deployed artifact.
