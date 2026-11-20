@@ -216,13 +216,27 @@ export function collectResponsiveChecks(documentRef = globalThis.document, windo
         height: Math.round(rect.height)
       }))
     : [];
+  const mobileNav = viewportWidth <= 760 ? documentRef.querySelector('#public-mobile-primary-nav') : null;
+  const mobileNavRect = mobileNav?.getBoundingClientRect();
+  const obscuredFooterContent = mobileNavRect && isVisible(mobileNav, windowRef)
+    ? [...documentRef.querySelectorAll('.public-access-shell .footer .footer-inner > *')]
+      .filter((element) => {
+        if (!element.textContent?.trim() || !isVisible(element, windowRef)) return false;
+        const rect = element.getBoundingClientRect();
+        return rect.left < mobileNavRect.right && rect.right > mobileNavRect.left
+          && rect.top < mobileNavRect.bottom && rect.bottom > mobileNavRect.top;
+      })
+      .map((element) => element.textContent.trim().replace(/\s+/g, ' ').slice(0, 120))
+    : [];
   return {
     viewportWidth,
     documentWidth,
     horizontalOverflow: overflow,
     unnamedControls,
     undersizedTargets,
-    passed: overflow === 0 && unnamedControls.length === 0 && undersizedTargets.length === 0
+    obscuredFooterContent,
+    passed: overflow === 0 && unnamedControls.length === 0
+      && undersizedTargets.length === 0 && obscuredFooterContent.length === 0
   };
 }
 

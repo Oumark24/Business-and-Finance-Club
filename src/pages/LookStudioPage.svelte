@@ -4,6 +4,8 @@
   import { STYLE_CATALOG } from '../features/look-studio/catalog.js';
   import { mountLookStudio } from '../features/look-studio/controller.js';
 
+  let { hidden = true, currentPage } = $props();
+
   const scopes = [
     ['global', 'All pages without overrides'],
     ['overview', 'Overview'],
@@ -16,12 +18,15 @@
     ['look-studio', 'Look Studio']
   ];
 
-  onMount(() => mountLookStudio({ root: document.documentElement }));
+  onMount(() => {
+    if (currentPage) document.documentElement.dataset.currentPage = currentPage;
+    return mountLookStudio({ root: document.documentElement });
+  });
 </script>
 
-<section class="portal-page look-studio-page" data-portal-page="look-studio" hidden aria-labelledby="look-studio-title">
+<section class="portal-page look-studio-page" data-portal-page="look-studio" hidden={hidden} aria-labelledby="look-studio-title">
   <header class="look-studio-head">
-    <h1 id="look-studio-title">Look Studio</h1>
+    <h1 id="look-studio-title" tabindex="-1">Look Studio</h1>
     <p>Shape the look of MH Orbs. Your appearance settings are saved in this browser and do not change account or financial data.</p>
   </header>
 

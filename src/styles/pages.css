@@ -272,3 +272,109 @@
   max-width: 68ch;
   margin-inline: auto;
 }
+
+
+.public-skip-link {
+  position: fixed;
+  z-index: 100;
+  top: 8px;
+  left: 8px;
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  padding: 9px 13px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 10px;
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
+  transform: translateY(calc(-100% - 16px));
+  transition: transform var(--duration-quick) var(--ease-standard);
+}
+
+.public-skip-link:focus-visible {
+  transform: translateY(0);
+}
+
+.public-main {
+  flex: 1 0 auto;
+}
+
+.public-layout {
+  display: grid;
+  grid-template-columns: 214px minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+}
+
+.public-desktop-nav {
+  position: sticky;
+  z-index: 10;
+  top: 92px;
+  max-height: calc(100vh - 112px);
+}
+
+.public-desktop-nav .nav-tab,
+.public-secondary-nav .nav-tab {
+  min-height: 48px;
+}
+
+.public-content {
+  min-width: 0;
+}
+
+.public-page-heading {
+  margin-bottom: 24px;
+}
+
+.public-access-state {
+  max-width: 72ch;
+  padding: 16px 18px;
+  line-height: 1.6;
+}
+
+.public-access-state p {
+  margin: 0;
+}
+
+.public-secondary-nav {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .public-access-shell {
+    padding-bottom: calc(68px + var(--safe-area-bottom));
+  }
+
+  .public-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .public-desktop-nav {
+    display: none;
+  }
+
+  .public-page-heading {
+    margin-bottom: 18px;
+  }
+
+  .public-secondary-nav:not([hidden]) {
+    position: fixed;
+    z-index: 44;
+    inset: auto 12px calc(76px + var(--safe-area-bottom)) auto;
+    display: grid;
+    width: min(280px, calc(100vw - 24px));
+    max-height: calc(100vh - 156px);
+    align-content: start;
+    gap: 4px;
+    overflow: auto;
+    padding: 10px;
+    border: 1px solid var(--color-border);
+    border-radius: 14px;
+    color: var(--color-rail-text);
+    background: var(--color-rail);
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.24);
+    backdrop-filter: blur(16px) saturate(130%);
+    -webkit-backdrop-filter: blur(16px) saturate(130%);
+  }
+}

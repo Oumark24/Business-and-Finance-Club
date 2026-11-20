@@ -219,8 +219,8 @@ before(async () => {
   });
 
   const { render } = await vite.ssrLoadModule('svelte/server');
-  const { default: App } = await vite.ssrLoadModule('/src/App.svelte');
-  browserWindow.document.body.innerHTML = render(App).body;
+  const { default: AuthenticatedApp } = await vite.ssrLoadModule('/src/AuthenticatedApp.svelte');
+  browserWindow.document.body.innerHTML = render(AuthenticatedApp).body;
   await vite.ssrLoadModule(controllerModule);
 });
 

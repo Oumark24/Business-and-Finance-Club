@@ -28,8 +28,8 @@ before(async () => {
     logLevel: 'silent'
   });
   ({ render } = await vite.ssrLoadModule('svelte/server'));
-  const { default: App } = await vite.ssrLoadModule('/src/App.svelte');
-  html = render(App).body;
+  const { default: AuthenticatedApp } = await vite.ssrLoadModule('/src/AuthenticatedApp.svelte');
+  html = render(AuthenticatedApp).body;
 });
 
 after(async () => {
@@ -133,13 +133,14 @@ test('Admin and icon components compile without known accessibility or deprecati
   assert.deepEqual(warningCodes, [], `Svelte emitted preventable diagnostics: ${warningCodes.join(', ')}`);
 });
 
-test('production build bundles the existing controller without a remote Supabase import', async () => {
+test('explicit auth-enabled build bundles the existing controller without a remote Supabase import', async () => {
   const outDir = await mkdtemp(join(tmpdir(), 'mh-orbs-shell-build-'));
   try {
     await build({
       configFile: fileURLToPath(new URL('../vite.config.js', import.meta.url)),
       root: projectRoot,
       logLevel: 'silent',
+      define: { 'import.meta.env.VITE_MH_ORBS_AUTH_ENABLED': JSON.stringify('true') },
       build: { outDir, emptyOutDir: true }
     });
     const assetDir = join(outDir, 'assets');

@@ -2,9 +2,11 @@
 
 ## Status
 
-The current work is on feature branch `feat/mh-orbs-frontend-foundation`. The repository now contains a Svelte 5/Vite/JavaScript application at the root, with a CSS design system and componentized portal shell in `src/`. The root Vite base is `/Business-and-Finance-Club/`; production output is `dist/`.
+The current work is on feature branch `feat/mh-orbs-frontend-foundation`. The repository contains a Svelte 5/Vite/JavaScript application at the root, with a CSS design system and componentized portal shell in `src/`. The root Vite base is `/Business-and-Finance-Club/`; production output is `dist/`.
 
-The existing DOM-bound Supabase controller in root `app.js` is preserved. `src/App.svelte` imports it from `onMount`, after Svelte has rendered the portal shell and its required IDs and `data-*` contracts. This preserves the existing Auth, Supabase calls, server-authoritative financial behavior, and controller integration without changing the backend. The frontend currently runs in temporary no-login mode; the preserved Auth logic is not an active access gate.
+`src/App.svelte` is a fail-closed build-mode selector. Unless `VITE_MH_ORBS_AUTH_ENABLED` is exactly `true`, the default build renders `PublicAccessShell.svelte` and does not load the authenticated shell/controller, perform an auth-session lookup, or make backend requests. Public routes other than Look Studio display truthful access-needed states; no member or financial data is faked or exposed. The flag chooses which client code is built, not who may access it, so it is not a security boundary.
+
+The authenticated shell in `src/AuthenticatedApp.svelte` and DOM-bound Supabase controller in root `app.js` remain preserved for controlled opt-in builds. Only the literal `VITE_MH_ORBS_AUTH_ENABLED=true` selects that shell; it imports `app.js` after Svelte has rendered the existing portal IDs and `data-*` contracts. This retains the existing Auth, Supabase calls, server-authoritative financial behavior, and controller integration without changing the backend.
 
 Look Studio now exists in the Svelte product under `src/features/look-studio/` and `src/pages/LookStudioPage.svelte`. It uses versioned browser-local persistence (`mh-orbs-product-look-studio:v1`), page overrides, presets, and CSS custom properties. The catalog has 14 unique styles, with Liquid Glass as the default. Appearance settings remain local to the browser and do not write to Supabase.
 
@@ -20,9 +22,9 @@ Look Studio now exists in the Svelte product under `src/features/look-studio/` a
 
 ## Verification
 
-Final verification passed 79 tests: 58 root tests, 15 `business-finance-public/` preview tests, and 6 legacy Functions tests.
+The latest local verification passed 113 tests across three suites: 92 root tests, 15 `business-finance-public/` preview tests, and 6 legacy Functions tests. The root suite includes a mounted-client check for public navigation, local Look Studio persistence, and zero network/auth-storage activity, plus build checks that only the literal `VITE_MH_ORBS_AUTH_ENABLED=true` enables authenticated output. `npm run verify:build` also passed; the production artifact validator accepted the project-base asset tree and six approved preview runtime files while excluding repository-only content.
 
-The Playwright helper passed at 390, 768, and 1366 pixel widths, including no horizontal overflow, no unnamed controls, mobile touch-target checks, contrast, reduced-motion behavior, and all 14 unique Look Studio styles. Real Tab keyboard focus-ring QA passed, and the 44px brand target passed. At 768px, two auth inputs were initially misreported by a condensed checker; the DOM confirms native `<label>` associations and the actual helper passes. This is not a product defect.
+The final local browser pass checked the public shell at 390, 768, and 1366 pixels. It found no horizontal overflow or undersized targets; the mobile footer clears the fixed navigation; contrast, keyboard focus, reduced-motion checks, Liquid Glass default, and the 14-style catalog passed. See `QA_CHECKLIST.md` for detailed route, persistence, network, and viewport evidence. The preview did not emulate a device-specific physical safe-area inset.
 
 ## Preserved warnings and release gates
 
@@ -32,4 +34,4 @@ The Playwright helper passed at 390, 768, and 1366 pixel widths, including no ho
 4. **Supabase Auth redirect correctness remains a release blocker.** Verify the exact production origin and confirmation/recovery redirects in the live Supabase Auth configuration before a future host change or public release.
 5. **The public GitHub Pages preview remains publicly readable.** Treat everything shipped in the curated artifact as public, and do not place secrets, private source, migrations, tests, or sensitive data in it.
 
-The current frontend foundation is verified for its stated build, artifact, unit-test, and browser-QA scope. Remaining release gates are the owner-only server-side access policy and its verification, correct Supabase Auth redirects for the chosen production origin, and any future authorized deployment/release decision. No speculative product defect is recorded for the 768px auth-label check.
+The public-default shell is verified for the latest local build, artifact, automated-test, and final browser runs; QA status is recorded in `QA_CHECKLIST.md`. Remaining release gates are the owner-only server-side access policy and its verification, correct Supabase Auth redirects for the chosen production origin, live Auth/database verification, and any future authorized deployment decision. No live backend or production settings were changed.
