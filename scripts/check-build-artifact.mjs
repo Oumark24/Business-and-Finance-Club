@@ -112,6 +112,13 @@ export function validateBuildArtifact({ distDir = resolve(projectRoot, 'dist'), 
   if (!assetFiles.some((filename) => filename.endsWith('.js'))) fail('Application bundle is missing');
   if (!assetFiles.some((filename) => filename.endsWith('.css'))) fail('Application stylesheet is missing');
 
+  const backendReference = /supabase|firebase|firestore|rpc_(?:transfer|move|trade|admin|submit)/i;
+  const sourceAssets = assetFiles.filter((filename) => /\.(?:js|css)$/i.test(filename));
+  for (const filename of sourceAssets) {
+    const content = readFileSync(join(outputDir, filename), 'utf8');
+    if (backendReference.test(content)) fail(`Backend connector reference remains in the Pages bundle: ${filename}`);
+  }
+
   return { basePath, assetFiles, entry };
 }
 
@@ -121,7 +128,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const result = validateBuildArtifact({ distDir: requestedDist });
     console.log(
       `Validated ${basename(requestedDist)}: canonical Svelte entry, ${result.assetFiles.length} application assets, ` +
-      `Pages base ${result.basePath}, and no retired preview at the public root.`
+      `Pages base ${result.basePath}, and no backend connectors in the public bundle.`
     );
   } catch (error) {
     console.error(`Build artifact check failed: ${error.message}`);
