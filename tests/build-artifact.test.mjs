@@ -101,3 +101,9 @@ testWhenCheckerExists('rejects symlinks in the application asset tree', async (t
   await symlink('app.js', path.join(assetsDir, 'alias.js'));
   assert.throws(() => validateBuildArtifact({ distDir }), /Symbolic links are not allowed/);
 });
+
+testWhenCheckerExists('rejects backend endpoints from the public bundle', async (t) => {
+  const { distDir, assetsDir } = await createValidArtifact(t);
+  await writeFile(path.join(assetsDir, 'chunk.js'), 'fetch("https://example.supabase.co");\n');
+  assert.throws(() => validateBuildArtifact({ distDir }), /Backend connector reference remains/);
+});
