@@ -38,11 +38,8 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Test application and isolated public preview
+      - name: Test application
         run: npm test
-
-      - name: Test legacy Functions logic
-        run: npm --prefix functions test
 
       - name: Set up GitHub Pages
         uses: actions/configure-pages@v5
@@ -50,7 +47,7 @@ jobs:
       - name: Build and verify the curated artifact
         run: npm run verify:build
 
-      - name: Upload only the built application and preview
+      - name: Upload only the built application
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist/
