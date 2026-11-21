@@ -8,7 +8,7 @@ GitHub Pages uses the project base path `/Business-and-Finance-Club/` and primar
 
 ## Automated verification
 
-- [x] `npm test` — 57 tests passed, 0 failed.
+- [x] `npm test` — 58 tests passed, 0 failed.
 - [x] `npm run verify:build` — Vite production build and artifact validation passed. The artifact uses the GitHub Pages base path and contains no backend connectors.
 - [x] Local controller tests cover navigation, browser-local transfers and account moves, savings goals, fictional practice trades, business ideas, sample admin-role edits, reset behavior, previous profile-ID migration, desktop sidebar interactivity, and the closed-mobile-drawer inert state.
 - [x] Build-artifact tests reject backend endpoints, invalid paths, symlinks, and repository-only files from the published artifact.
@@ -20,6 +20,7 @@ The local build and deployed Pages site loaded successfully. The deployed docume
 
 - [x] Navigated through all eight screens: Overview, Savings, Investing, Business, Activity, Profile, Admin center, and Look Studio. The live desktop sidebar reached all routes; Admin center was verified using the sample local admin persona.
 - [x] Reproduced and fixed the desktop sidebar inert-state issue. On the live 1366×900 page, the sidebar was visible and interactive rather than inert.
+- [x] Confirmed the static “Opening MH Orbs…” placeholder disappears after a successful Svelte mount in the rebuilt production preview.
 - [x] Verified mobile More drawer opening, navigation to Savings, and bottom quick navigation to Activity and Overview at 390×844.
 - [x] Created a fictional savings target and confirmed it remained visible after reloading the page.
 - [x] Recorded one fictional fixed-price practice trade and one local business idea; both displayed explicit browser-only success wording.
