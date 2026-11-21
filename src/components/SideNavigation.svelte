@@ -2,33 +2,33 @@
   import Icon from './Icon.svelte';
 </script>
 
-<nav class="portal-nav" id="portal-nav" aria-label="Member portal navigation" data-open="false">
+<nav class="portal-nav" id="portal-nav" aria-label="App navigation" data-open="false">
   <div class="nav-group">
     <button class="nav-tab" type="button" data-portal-target="overview" aria-current="page">
       <span class="nav-icon"><Icon name="House" size={19} /></span><span>Overview</span>
     </button>
   </div>
-  <div class="nav-group" data-member-nav-group hidden>
+  <div class="nav-group" data-member-nav-group>
     <span class="nav-group-label">My economy</span>
-    <button class="nav-tab" type="button" data-member-only data-portal-target="savings" hidden>
+    <button class="nav-tab" type="button" data-member-only data-portal-target="savings">
       <span class="nav-icon"><Icon name="PiggyBank" size={19} /></span><span>Savings</span>
     </button>
-    <button class="nav-tab" type="button" data-member-only data-portal-target="investing" hidden>
+    <button class="nav-tab" type="button" data-member-only data-portal-target="investing">
       <span class="nav-icon"><Icon name="ChartNoAxesCombined" size={19} /></span><span>Investing</span>
     </button>
   </div>
-  <div class="nav-group" data-member-nav-group hidden>
+  <div class="nav-group" data-member-nav-group>
     <span class="nav-group-label">Club activity</span>
-    <button class="nav-tab" type="button" data-member-only data-portal-target="business" hidden>
+    <button class="nav-tab" type="button" data-member-only data-portal-target="business">
       <span class="nav-icon"><Icon name="BriefcaseBusiness" size={19} /></span><span>Business</span>
     </button>
-    <button class="nav-tab" type="button" data-member-only data-portal-target="activity" hidden>
+    <button class="nav-tab" type="button" data-member-only data-portal-target="activity">
       <span class="nav-icon"><Icon name="List" size={19} /></span><span>Activity</span>
     </button>
   </div>
-  <div class="nav-group" data-member-nav-group hidden>
+  <div class="nav-group" data-member-nav-group>
     <span class="nav-group-label">Personalize</span>
-    <button class="nav-tab" type="button" data-member-only data-portal-target="look-studio" hidden>
+    <button class="nav-tab" type="button" data-member-only data-portal-target="look-studio">
       <span class="nav-icon"><Icon name="Orbit" size={19} /></span><span>Look Studio</span>
     </button>
   </div>
@@ -39,7 +39,7 @@
     </button>
   </div>
   <div class="nav-group admin-nav-group" id="admin-nav-group" hidden>
-    <span class="nav-group-label">Admin workspace</span>
+    <span class="nav-group-label">Local admin tools</span>
     <button class="nav-tab" id="admin-nav-tab" type="button" data-portal-target="admin" hidden>
       <span class="nav-icon"><Icon name="ShieldCheck" size={19} /></span><span>Admin center</span>
     </button>
