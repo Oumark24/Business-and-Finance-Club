@@ -117,6 +117,22 @@
   white-space: nowrap;
 }
 
+.demo-persona-label {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 650;
+}
+
+.demo-persona-select {
+  width: 178px;
+  min-height: 38px;
+  padding: 6px 9px;
+  font-size: var(--font-size-xs);
+}
+
 .avatar {
   display: grid;
   width: 36px;
