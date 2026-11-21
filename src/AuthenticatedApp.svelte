@@ -6,7 +6,6 @@
   import TopBar from './components/TopBar.svelte';
   import ActivityPage from './pages/ActivityPage.svelte';
   import AdminPage from './pages/AdminPage.svelte';
-  import AuthPage from './pages/AuthPage.svelte';
   import BusinessPage from './pages/BusinessPage.svelte';
   import InvestingPage from './pages/InvestingPage.svelte';
   import LookStudioPage from './pages/LookStudioPage.svelte';
@@ -30,8 +29,11 @@
 <div class="app-shell">
   <TopBar />
   <main class="wrap">
-    <AuthPage />
-    <section id="portal-view" hidden aria-label="MH Orbs member portal">
+    <div class="status-box demo-banner" role="note">
+      <strong>Solo testing mode · local data.</strong> This working app stores fictional sample members, balances, prices, trades, and ideas only in this browser. Nothing is shared or synced, and browser storage is not secure account storage. Do not enter personal or financial information.
+    </div>
+    <p class="small demo-storage-status" id="demo-storage-status" role="status" aria-live="polite">Changes are stored only in this browser.</p>
+    <section id="portal-view" aria-label="MH Orbs local testing app">
       <SideNavigation />
       <button class="nav-backdrop" id="nav-backdrop" type="button" aria-label="Close navigation" aria-hidden="true" tabindex="-1" hidden></button>
       <MobileBottomNavigation />
@@ -43,7 +45,7 @@
       <ProfilePage />
       <AdminPage />
       <LookStudioPage />
-      <div class="status-box" id="portal-status" role="status" aria-live="polite">Balances are simulated club units, not real money.</div>
+      <div class="status-box" id="portal-status" role="status" aria-live="polite">Local testing actions affect only this browser.</div>
     </section>
     <div class="status-box error startup-status" id="startup-status" role="status" aria-live="polite" hidden></div>
   </main>
