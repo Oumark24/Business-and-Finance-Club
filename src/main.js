@@ -15,4 +15,5 @@ const target = document.getElementById('app');
 if (!target) throw new Error('MH Orbs mount target is missing.');
 
 mount(App, { target });
+target.querySelector(':scope > main[role="status"]')?.remove();
 initMotionEnhancements();
