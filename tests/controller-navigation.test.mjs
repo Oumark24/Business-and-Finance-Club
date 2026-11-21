@@ -17,6 +17,7 @@ let browserWindow;
 let originalGlobals;
 let cacheDir;
 let networkCalls = 0;
+let mobileViewport = true;
 
 function submit(formId) {
   const form = browserWindow.document.getElementById(formId);
@@ -32,7 +33,7 @@ before(async () => {
   browserWindow = new Window({ url: baseUrl });
   browserWindow.matchMedia = (media) => ({
     media,
-    matches: media === '(max-width: 760px)',
+    matches: media === '(max-width: 760px)' && mobileViewport,
     onchange: null,
     addListener() {},
     removeListener() {},
@@ -174,6 +175,24 @@ test('account moves, savings goals, fictional trades, and ideas update local sta
   assert.equal(student.positions.find((position) => position.symbol === 'ORB').shares, 2);
   assert.equal(student.proposals.length, 1);
   assert.equal(networkCalls, 0);
+});
+
+test('desktop sidebar remains interactive while a closed mobile sidebar stays inert', () => {
+  mobileViewport = false;
+  browserWindow.dispatchEvent(new browserWindow.Event('resize'));
+  const nav = browserWindow.document.getElementById('portal-nav');
+  assert.equal(nav.dataset.open, 'false');
+  assert.equal(nav.hasAttribute('inert'), false);
+
+  nav.querySelector('[data-portal-target="savings"]').click();
+  assert.equal(browserWindow.document.querySelector('[data-portal-page="savings"]').hidden, false);
+
+  nav.querySelector('[data-portal-target="overview"]').click();
+  mobileViewport = true;
+  browserWindow.document.getElementById('nav-toggle').click();
+  assert.equal(nav.hasAttribute('inert'), false);
+  browserWindow.document.getElementById('nav-toggle').click();
+  assert.equal(nav.hasAttribute('inert'), true);
 });
 
 test('admin roster edits are local-only, and demo reset restores samples without deleting Look Studio settings', () => {
