@@ -281,6 +281,21 @@ input[type="color"].control {
   font-size: var(--font-size-sm);
 }
 
+.demo-banner {
+  margin: 0 0 18px;
+  border-left: 4px solid var(--color-accent);
+  line-height: 1.55;
+}
+
+.demo-banner strong,
+.demo-admin-warning strong {
+  color: var(--color-text-accent);
+}
+
+.demo-admin-warning {
+  line-height: 1.55;
+}
+
 .status-box.error {
   border-color: color-mix(in srgb, var(--color-negative) 35%, transparent);
   color: var(--color-negative);
