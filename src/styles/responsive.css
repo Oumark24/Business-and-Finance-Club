@@ -106,6 +106,26 @@
     gap: 7px;
   }
 
+  .avatar,
+  .demo-persona-label > span {
+    display: none;
+  }
+
+  .demo-persona-select {
+    width: 108px;
+    min-height: 44px;
+  }
+
+  #reset-demo-button {
+    width: 44px;
+    min-height: 44px;
+    padding: 7px;
+  }
+
+  #reset-demo-button span {
+    display: none;
+  }
+
   .avatar {
     width: 34px;
     height: 34px;
@@ -382,6 +402,10 @@
     flex-direction: column;
     gap: 5px;
   }
+
+  .footer {
+    padding-bottom: calc(68px + var(--safe-area-bottom));
+  }
 }
 
 @media (max-width: 420px) {
@@ -399,6 +423,16 @@
 
   .user-area {
     gap: 5px;
+  }
+
+  .demo-persona-select {
+    width: 96px;
+    padding-inline: 6px;
+  }
+
+  #reset-demo-button {
+    width: 42px;
+    padding-inline: 6px;
   }
 
   #signout-button {
