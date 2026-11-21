@@ -250,8 +250,8 @@ function setMobileNav(open, { restoreFocus = false } = {}) {
     if (isOpen) { region.setAttribute('inert', ''); region.setAttribute('aria-hidden', 'true'); }
     else { region.removeAttribute('inert'); region.removeAttribute('aria-hidden'); }
   });
-  if (isOpen) nav.removeAttribute('inert');
-  else nav.setAttribute('inert', '');
+  if (isMobile && !isOpen) nav.setAttribute('inert', '');
+  else nav.removeAttribute('inert');
   if (isOpen && !wasOpen) {
     window.requestAnimationFrame?.(() => nav.querySelector('button[data-portal-target]:not([hidden])')?.focus({ preventScroll: true }));
   } else if (!isOpen && wasOpen && restoreFocus) toggle.focus({ preventScroll: true });
