@@ -1,27 +1,30 @@
 # MH Orbs QA Checklist
 
-**Scope:** Canonical Svelte/Vite application at the GitHub Pages root in GitHub `main`. Verification used a fresh read-only clone of the GitHub revision; project files were edited only through one-file GitHub commits. The default public build stays unauthenticated. The Pages deploy action is held, so the existing published site remains unchanged. No Supabase settings, migrations, or production data were changed.
+## What this build is
 
-## Automated checks completed
+The repository-root Svelte app is a working local-first solo-testing foundation. It uses fictional sample members, balances, assets, trades, and ideas stored in the current browser. It has no sign-in, shared database, server synchronization, real club workflow, live prices, or real-money activity. Browser storage is not secure account storage or a backup; do not enter personal or financial information.
 
-- [x] `npm test` — 95/95 root/product tests and 15/15 isolated preview regression tests passed.
-- [x] `npm --prefix functions test` — 6/6 preserved legacy Functions logic tests passed.
-- [x] `npm run verify:build` — Vite production build and artifact validation passed. Output contains only `index.html` and `assets/`; the generated JavaScript, CSS, and two font assets use `/Business-and-Finance-Club/`. The retired preview and repository-only files are excluded.
-- [x] Product tests verify the default public shell mounts the real app, has no auth form or backend requests, preserves all eight routes, and keeps the authenticated controller behind the explicit build flag.
-- [x] Auth callback regression test confirms signup confirmation and password recovery use Vite's base URL, which resolves on Pages to `https://oumark24.github.io/Business-and-Finance-Club/`.
-- [x] Navigation/history, financial idempotency/failure behavior, DOM/controller contracts, 14 Look Studio styles, independent color mode, page overrides, local persistence, presets, and strict artifact paths are covered by automated tests.
+GitHub Pages uses the project base path `/Business-and-Finance-Club/` and primary URL `https://oumark24.github.io/Business-and-Finance-Club/`.
 
-## Responsive and accessibility evidence
+## Automated verification
 
-- [x] Previously recorded local browser QA for the same public shell at 390px, 768px, and 1366px: no ordinary horizontal overflow; mobile bottom navigation/footer clearance; four primary mobile routes and accessible More drawer; keyboard skip link and visible focus; WCAG AA contrast checks; reduced-motion checks; all eight routes and Look Studio.
-- [ ] Re-run a visual browser pass against the newly mounted root bundle before treating the new Pages deployment as release-verified. The component shell is unchanged, but this exact root build has not been checked on the live Pages URL.
-- [ ] Verify real device safe-area behavior on a phone; the prior browser preview did not emulate a device-specific physical safe-area inset.
+- [x] `npm test` — 56 tests passed, 0 failed.
+- [x] `npm run verify:build` — Vite production build and artifact validation passed. The artifact uses the GitHub Pages base path and contains no backend connectors.
+- [x] Local controller tests cover navigation, browser-local transfers and account moves, savings goals, fictional practice trades, business ideas, sample admin-role edits, reset behavior, and migration from the previous local profile IDs without losing saved balances.
+- [x] Build-artifact tests reject backend endpoints, invalid paths, symlinks, and repository-only files from the published artifact.
 
-## Deployment and Auth gates — outstanding
+## Browser preview checks
 
-- [ ] Keep the GitHub Pages deploy action held until the owner approves changing the existing live page and the release gates below are resolved. The existing published site remains the prior fictional preview; the Svelte app has not been deployed.
-- [ ] Add the exact Pages callback URI `https://oumark24.github.io/Business-and-Finance-Club/` to Supabase Auth's allowed redirect URLs before enabling signup verification and password recovery on Pages. The current allowlist does not include it. No Supabase setting was changed.
-- [ ] Establish and verify a separate server-side owner-only access policy before any authenticated public release. `noindex`, an unlisted URL, or the Vite build flag is not access control.
-- [ ] Verify the production Supabase Auth Site URL and confirmation/recovery redirects after the owner authorizes any backend settings change.
-- [ ] Run SQL/database tests only against a disposable local Supabase database with a trusted database owner; they were not run here.
-- [ ] After authorization, test the actual deployed Pages site for root loading, routing, Auth callback behavior, responsive layout, browser console/network errors, and the deployed artifact.
+The freshly built artifact was served at `/Business-and-Finance-Club/` and loaded successfully. Network inspection showed only the local app document and its JavaScript, CSS, and font assets; no backend or external API requests occurred. The browser reported no console errors or warnings.
+
+- [x] Navigated through all eight screens: Overview, Savings, Investing, Business, Activity, Profile, Admin center, and Look Studio.
+- [x] Created a fictional savings target and confirmed it remained visible after reloading the page.
+- [x] Recorded one fictional fixed-price practice trade and one local business idea; both displayed explicit browser-only success wording.
+- [x] Switched between the sample student and admin profiles; Admin center disclosed that local role labels are not authentication or real authorization.
+- [x] Saved a named Look Studio preset; the screen stated it was stored in this browser only.
+- [x] Checked 390×844, 768×1024, and 1366×900 viewports. No horizontal overflow was found. The mobile More drawer fit within the phone viewport.
+- [x] Corrected mobile footer clearance: the fixed bottom navigation no longer covers footer text at the end of the 390px-wide page.
+
+## Limits
+
+These checks used a local browser preview, not the deployed Pages site or a physical phone. Device-specific safe-area behavior and other browsers have not been independently verified. The separate hosted Supabase project, its settings, accounts, and data were not changed.
