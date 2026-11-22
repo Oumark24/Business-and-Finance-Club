@@ -4,6 +4,9 @@ export const DEFAULT_JOB_ID = 'cafe-assistant';
 export const DEFAULT_APARTMENT_ID = 'shared-room';
 export const TAX_WITHHOLDING_BPS = 1000;
 
+export const SAVINGS_APR_BPS = 200;
+const SAVINGS_INTEREST_DENOMINATOR = 10000n * 12n;
+
 export const JOB_OPTIONS = Object.freeze([
   Object.freeze({ id: 'cafe-assistant', name: 'Café assistant', hoursPerMonth: 80, hourlyRateCents: 2000 }),
   Object.freeze({ id: 'grocery-clerk', name: 'Grocery clerk', hoursPerMonth: 80, hourlyRateCents: 2200 }),
@@ -64,6 +67,18 @@ export function formatGameMonth(monthId) {
   return `${monthName} ${String(year).padStart(4, '0')}`;
 }
 
+export function calculateMonthlySavingsInterestCents(savingsCents) {
+  if (!Number.isSafeInteger(savingsCents) || savingsCents < 0) {
+    throw new RangeError('Savings balance must be a non-negative integer number of cents.');
+  }
+  const numerator = BigInt(savingsCents) * BigInt(SAVINGS_APR_BPS);
+  // APR is divided evenly across 12 game months; positive fractional cents round half up.
+  const roundedCents = (numerator + SAVINGS_INTEREST_DENOMINATOR / 2n) / SAVINGS_INTEREST_DENOMINATOR;
+  const interestCents = Number(roundedCents);
+  if (!Number.isSafeInteger(interestCents)) throw new RangeError('The savings interest estimate is outside the supported range.');
+  return interestCents;
+}
+
 export function calculateMonthlyPolicy(
   boroughId = DEFAULT_BOROUGH_ID,
   jobId = DEFAULT_JOB_ID,
@@ -112,18 +127,26 @@ export function simulateNextMonth({
   boroughId = DEFAULT_BOROUGH_ID,
   jobId = DEFAULT_JOB_ID,
   apartmentId = DEFAULT_APARTMENT_ID,
-  walletCents
+  walletCents,
+  savingsCents = 0
 }) {
   if (!Number.isSafeInteger(walletCents)) throw new RangeError('The wallet balance must be stored as integer cents.');
+  if (!Number.isSafeInteger(savingsCents) || savingsCents < 0) throw new RangeError('The savings balance must be a non-negative integer number of cents.');
   const monthId = nextGameMonthId(currentMonthId);
   const policy = calculateMonthlyPolicy(boroughId, jobId, apartmentId);
   const closingWalletCents = walletCents + policy.netCashFlowCents;
+  const interestCreditCents = calculateMonthlySavingsInterestCents(savingsCents);
+  const closingSavingsCents = savingsCents + interestCreditCents;
   if (!Number.isSafeInteger(closingWalletCents)) throw new RangeError('The simulated wallet balance is outside the supported range.');
+  if (!Number.isSafeInteger(closingSavingsCents)) throw new RangeError('The simulated savings balance is outside the supported range.');
 
   return {
     monthId,
     openingWalletCents: walletCents,
     closingWalletCents,
+    openingSavingsCents: savingsCents,
+    interestCreditCents,
+    closingSavingsCents,
     ...policy
   };
 }
