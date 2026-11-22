@@ -378,3 +378,238 @@
     -webkit-backdrop-filter: blur(16px) saturate(130%);
   }
 }
+
+
+.economy-card {
+  margin-top: 24px;
+  padding: clamp(18px, 2.8vw, 24px);
+}
+
+.economy-heading,
+.economy-forecast-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.economy-heading h2 {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--font-size-xl);
+  font-weight: 760;
+  letter-spacing: var(--tracking-tight);
+  line-height: 1.2;
+}
+
+.economy-kicker {
+  margin: 0 0 6px;
+  color: var(--color-text-accent);
+  font-size: var(--font-size-xs);
+  font-weight: 760;
+  letter-spacing: 0.07em;
+}
+
+.economy-policy-label {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.economy-setup {
+  display: grid;
+  grid-template-columns: minmax(200px, 0.9fr) minmax(0, 1.1fr);
+  align-items: end;
+  gap: 14px;
+  margin-top: 18px;
+}
+
+.economy-setup .field {
+  margin-top: 0;
+}
+
+.economy-job {
+  display: grid;
+  min-width: 0;
+  min-height: 72px;
+  align-content: center;
+  gap: 4px;
+  padding: 10px 13px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-muted);
+}
+
+.economy-label {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 720;
+}
+
+.economy-job strong,
+.economy-clock-stat strong {
+  display: block;
+  color: var(--color-text);
+  font-size: var(--font-size-base);
+  font-weight: 740;
+  font-variant-numeric: tabular-nums;
+}
+
+.economy-job-detail {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.45;
+}
+
+.economy-clock {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 14px;
+  margin-top: 14px;
+  padding: 13px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-muted);
+}
+
+.economy-clock-stat {
+  min-width: 0;
+}
+
+.economy-advance-button {
+  min-width: 150px;
+}
+
+.economy-forecast-heading {
+  align-items: baseline;
+  margin: 20px 0 10px;
+}
+
+.economy-forecast-heading h3 {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--font-size-base);
+  font-weight: 740;
+}
+
+.economy-forecast-heading .small {
+  text-align: right;
+}
+
+.economy-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+  margin: 0;
+}
+
+.economy-metric {
+  min-width: 0;
+  margin: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-muted);
+}
+
+.economy-metric dt {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 680;
+  line-height: 1.35;
+}
+
+.economy-metric dd {
+  margin: 6px 0 0;
+  color: var(--color-text);
+  font-size: clamp(0.9rem, 1.4vw, 1.08rem);
+  font-weight: 760;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.economy-metric[data-sign="positive"] dd {
+  color: var(--color-positive);
+}
+
+.economy-metric[data-sign="negative"] dd {
+  color: var(--color-negative);
+}
+
+.economy-net-metric {
+  border-color: var(--color-accent-line);
+  background: var(--color-accent-soft);
+}
+
+.economy-net-metric[data-sign="positive"] dd,
+.economy-net-metric[data-sign="negative"] dd {
+  color: var(--color-text-accent);
+}
+
+.economy-last-posted {
+  margin: 14px 0 0;
+  padding: 11px 13px;
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+
+.economy-policy-note {
+  margin: 9px 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+}
+
+@media (max-width: 900px) {
+  .economy-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .economy-heading {
+    align-items: flex-start;
+  }
+
+  .economy-setup {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .economy-clock {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .economy-advance-button {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+}
+
+@media (max-width: 420px) {
+  .economy-clock {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .economy-advance-button {
+    grid-column: auto;
+  }
+
+  .economy-forecast-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .economy-forecast-heading .small {
+    text-align: left;
+  }
+
+  .economy-metrics {
+    gap: 7px;
+  }
+
+  .economy-metric {
+    padding: 9px 10px;
+  }
+}
