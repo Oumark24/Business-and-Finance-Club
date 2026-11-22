@@ -24,27 +24,60 @@
       <div>
         <p class="economy-kicker">CITY ECONOMY · PRACTICE RULES</p>
         <h2 id="economy-title">Monthly cash flow</h2>
-        <p class="card-intro">Choose a borough, then advance the game clock to post a fictional paycheck and monthly bills.</p>
+        <p class="card-intro">Set up a fictional borough, job, and home type, then advance the game clock to post a paycheck and monthly bills.</p>
       </div>
       <span class="pill economy-policy-label">In-app policy</span>
     </div>
 
-    <div class="economy-setup">
-      <div class="field economy-borough-field">
-        <label for="economy-borough">Home borough · room-share rent</label>
-        <select class="control" id="economy-borough" name="borough">
-          <option value="bronx">Bronx</option>
-          <option value="brooklyn">Brooklyn</option>
-          <option value="manhattan">Manhattan</option>
-          <option value="queens">Queens</option>
-          <option value="staten-island">Staten Island</option>
-        </select>
+    <section class="economy-setup-panel" id="economy-setup-panel" aria-labelledby="economy-setup-title">
+      <div class="economy-setup-copy">
+        <h3 id="economy-setup-title">Set up your starting life</h3>
+        <p>Choose a borough, fictional job, and home type. Until you save, the forecast and advance action use your current saved choices. Saving updates the forecast only; it never changes balances, game month, or posted history.</p>
       </div>
-      <div class="economy-job">
-        <span class="economy-label">Starter job</span>
-        <strong id="economy-job-name">Café assistant</strong>
-        <span class="economy-job-detail" id="economy-job-detail">80 hours/month × ◈20.00 per hour</span>
+      <form class="economy-choice-form" id="economy-setup-form">
+        <div class="economy-choice-grid">
+          <div class="field">
+            <label for="economy-setup-borough">Borough</label>
+            <select class="control" id="economy-setup-borough" name="borough">
+              <option value="bronx">Bronx</option>
+              <option value="brooklyn">Brooklyn</option>
+              <option value="manhattan">Manhattan</option>
+              <option value="queens">Queens</option>
+              <option value="staten-island">Staten Island</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="economy-setup-job">In-app job</label>
+            <select class="control" id="economy-setup-job" name="job">
+              <option value="cafe-assistant">Café assistant</option>
+              <option value="grocery-clerk">Grocery clerk</option>
+              <option value="library-aide">Library aide</option>
+              <option value="bike-courier">Bike courier</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="economy-setup-apartment">Home type</label>
+            <select class="control" id="economy-setup-apartment" name="apartment">
+              <option value="shared-room">Shared room</option>
+              <option value="private-room">Private room</option>
+              <option value="studio-apartment">Studio apartment</option>
+            </select>
+          </div>
+        </div>
+        <p class="economy-setup-disclaimer">Wages and housing costs are fictional game rules—not actual NYC market prices, taxes, or financial advice.</p>
+        <div class="economy-setup-actions">
+          <button class="btn btn-primary" type="submit" id="economy-setup-save">Save choices</button>
+          <button class="btn btn-secondary" type="button" id="economy-setup-dismiss">Skip for now</button>
+        </div>
+      </form>
+    </section>
+
+    <div class="economy-setup-summary" id="economy-setup-summary" hidden>
+      <div>
+        <span class="economy-label">Current fictional home setup</span>
+        <strong id="economy-profile-summary">Bronx · Café assistant · Shared room</strong>
       </div>
+      <button class="btn btn-secondary" id="economy-setup-edit" type="button">Edit choices</button>
     </div>
 
     <div class="economy-clock">
@@ -61,7 +94,7 @@
 
     <div class="economy-forecast-heading">
       <h3 id="economy-forecast-title">Next-month estimate</h3>
-      <span class="muted small" id="economy-forecast-borough">Bronx room-share policy</span>
+      <span class="muted small" id="economy-forecast-borough">Bronx · Shared room · fictional policy</span>
     </div>
     <dl class="economy-metrics" aria-labelledby="economy-forecast-title">
       <div class="economy-metric" data-sign="positive">
@@ -74,7 +107,7 @@
         <dt>Take-home pay</dt><dd id="economy-take-home">+◈1,440.00</dd>
       </div>
       <div class="economy-metric" data-sign="negative">
-        <dt>Room-share rent</dt><dd id="economy-rent">−◈600.00</dd>
+        <dt>Monthly housing rent</dt><dd id="economy-rent">−◈600.00</dd>
       </div>
       <div class="economy-metric" data-sign="negative">
         <dt>Transit</dt><dd id="economy-transit">−◈100.00</dd>
