@@ -418,7 +418,119 @@ test('mounted preset actions apply, duplicate, remove, reset, and reject stale i
   window.happyDOM.abort();
 });
 
-test('mounted controls update the selected page override and persist without backend access', () => {
+test('every delegated appearance setting persists changes and supports an individual reset', () => {
+  const window = new Window();
+  const changes = [
+    { path: 'colors.primary', type: 'color', value: '#123456' },
+    { path: 'colors.secondary', type: 'color', value: '#654321' },
+    { path: 'colors.accent', type: 'color', value: '#abcdef' },
+    { path: 'mode', type: 'select', value: 'light' },
+    { path: 'lighting', type: 'select', value: 'day' },
+    { path: 'art', type: 'select', value: 'none' },
+    { path: 'radius', type: 'range', value: 22, min: 8, max: 28, step: 1, output: ' px' },
+    { path: 'border', type: 'select', value: 'bold' },
+    { path: 'shadow', type: 'select', value: 'lifted' },
+    { path: 'icons.size', type: 'range', value: 24, min: 14, max: 28, step: 1, output: ' px' },
+    { path: 'icons.strokeWidth', type: 'range', value: 2.3, min: 1, max: 2.5, step: 0.1, output: ' px' },
+    { path: 'typography', type: 'select', value: 'system' },
+    { path: 'density', type: 'select', value: 'compact' },
+    { path: 'motion', type: 'select', value: 'reduced' }
+  ];
+  const styleButtons = STYLE_CATALOG.map(({ id, name }) =>
+    `<button type="button" data-look-setting="style" data-look-value="${id}" aria-pressed="false">${name}</button>`
+  ).join('');
+  const controls = changes.map((setting) => {
+    const initial = setting.type === 'color'
+      ? DEFAULT_PREFERENCES.global.colors[setting.path.split('.')[1]]
+      : setting.path.split('.').reduce((value, key) => value[key], DEFAULT_PREFERENCES.global);
+    const control = setting.type === 'color'
+      ? `<input type="color" data-look-setting="${setting.path}" value="${initial}">`
+      : setting.type === 'range'
+        ? `<input type="range" data-look-setting="${setting.path}" min="${setting.min}" max="${setting.max}" step="${setting.step}" value="${initial}">`
+        : `<select data-look-setting="${setting.path}"><option value="${initial}">Default</option><option value="${setting.value}">Changed</option></select>`;
+    const output = setting.output
+      ? `<output data-look-output-for="${setting.path}" data-look-output-suffix="${setting.output}"></output>`
+      : '';
+    return `${control}${output}<button type="button" data-look-reset-setting="${setting.path}" hidden>Reset</button>`;
+  }).join('');
+  window.document.body.innerHTML = `
+    <div>${styleButtons}</div>
+    <button type="button" data-look-reset-setting="style" hidden>Reset style</button>
+    ${controls}
+    <p id="look-message" role="status" aria-live="polite"></p>
+  `;
+  const storage = memoryStorage();
+  const root = window.document.documentElement;
+  const cleanup = mountLookStudio({ root, storage, matchMedia: () => mediaQuery(false) });
+  const readPath = (source, path) => path.split('.').reduce((value, key) => value[key], source);
+  const styleChoices = [...root.querySelectorAll('[data-look-setting="style"]')];
+
+  assert.equal(styleChoices.length, 14);
+  for (const style of STYLE_CATALOG) {
+    const choice = styleChoices.find((button) => button.dataset.lookValue === style.id);
+    choice.click();
+    assert.equal(loadPreferences(storage).global.style, style.id, `${style.name} saves through the delegated click handler`);
+    assert.equal(root.dataset.lookStyle, style.id);
+    assert.equal(styleChoices.filter((button) => button.getAttribute('aria-pressed') === 'true').length, 1);
+  }
+  const resetStyle = root.querySelector('[data-look-reset-setting="style"]');
+  assert.equal(resetStyle.hidden, false);
+  resetStyle.click();
+  assert.equal(loadPreferences(storage).global.style, DEFAULT_PREFERENCES.global.style);
+  assert.equal(resetStyle.hidden, true);
+
+  for (const setting of changes) {
+    const control = root.querySelector(`[data-look-setting="${setting.path}"]`);
+    control.value = String(setting.value);
+    control.dispatchEvent(new window.Event(setting.type === 'select' ? 'change' : 'input', { bubbles: true }));
+    let preferences = loadPreferences(storage);
+    assert.equal(readPath(preferences.global, setting.path), setting.value, `${setting.path} persists through its delegated event`);
+    const reset = root.querySelector(`[data-look-reset-setting="${setting.path}"]`);
+    assert.equal(reset.hidden, false, `${setting.path} exposes its reset only after changing`);
+    if (setting.output) {
+      assert.equal(root.querySelector(`[data-look-output-for="${setting.path}"]`).textContent, `${setting.value}${setting.output}`);
+    }
+    reset.click();
+    preferences = loadPreferences(storage);
+    assert.equal(readPath(preferences.global, setting.path), readPath(DEFAULT_PREFERENCES.global, setting.path), `${setting.path} resets to its default`);
+    assert.equal(reset.hidden, true, `${setting.path} hides its reset after returning to default`);
+  }
+
+  cleanup();
+  window.happyDOM.abort();
+});
+
+test('quick and named looks persist across a Look Studio controller remount', () => {
+  const window = new Window();
+  window.document.body.innerHTML = `
+    <button type="button" data-look-quick-look="minimal" aria-pressed="false">Minimal</button>
+    <form id="look-save-form"><input id="look-name"></form>
+    <ul id="look-gallery-list" aria-label="Saved looks"></ul>
+    <p id="look-message" role="status" aria-live="polite"></p>
+  `;
+  const storage = memoryStorage();
+  const root = window.document.documentElement;
+  let cleanup = mountLookStudio({ root, storage, matchMedia: () => mediaQuery(false) });
+
+  root.querySelector('[data-look-quick-look="minimal"]').click();
+  assert.equal(loadPreferences(storage).global.style, 'minimalism');
+  const name = window.document.getElementById('look-name');
+  name.value = 'Phone comfort';
+  window.document.getElementById('look-save-form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+  assert.equal(loadPreferences(storage).presets[0].name, 'Phone comfort');
+  cleanup();
+
+  cleanup = mountLookStudio({ root, storage, matchMedia: () => mediaQuery(false) });
+  assert.equal(root.querySelector('[data-look-quick-look="minimal"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(loadPreferences(storage).global.style, 'minimalism');
+  assert.equal(root.querySelector('#look-gallery-list li h3').textContent, 'Phone comfort');
+  assert.equal(root.querySelectorAll('#look-gallery-list [data-look-action]').length, 3);
+
+  cleanup();
+  window.happyDOM.abort();
+});
+
+test('quick looks persist globally, preserve page overrides, update markers, and support per-setting reset', () => {
   const window = new Window();
   window.document.body.innerHTML = `
     <select data-look-scope aria-label="Apply appearance to">
