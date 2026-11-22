@@ -9,6 +9,8 @@ import {
   DEFAULT_JOB_ID,
   JOB_OPTIONS,
   STARTER_JOB,
+  SAVINGS_APR_BPS,
+  calculateMonthlySavingsInterestCents,
   calculateMonthlyPolicy,
   formatGameMonth,
   isValidGameMonthId,
@@ -107,6 +109,30 @@ test('monthly settlement is deterministic and changes the wallet only by net pay
   assert.equal(first.closingWalletCents, 191500);
 });
 
+test('fictional savings interest uses 2% APR, monthly integer cents, and half-up rounding', () => {
+  assert.equal(SAVINGS_APR_BPS, 200);
+  assert.equal(calculateMonthlySavingsInterestCents(0), 0);
+  assert.equal(calculateMonthlySavingsInterestCents(299), 0);
+  assert.equal(calculateMonthlySavingsInterestCents(300), 1, 'a half-cent rounds up');
+  assert.equal(calculateMonthlySavingsInterestCents(150000), 250);
+
+  const settlement = simulateNextMonth({
+    currentMonthId: '2026-11',
+    boroughId: 'bronx',
+    walletCents: 150000,
+    savingsCents: 150000
+  });
+  assert.equal(settlement.openingSavingsCents, 150000);
+  assert.equal(settlement.interestCreditCents, 250);
+  assert.equal(settlement.closingSavingsCents, 150250);
+  assert.deepEqual(settlement, simulateNextMonth({
+    currentMonthId: '2026-11',
+    boroughId: 'bronx',
+    walletCents: 150000,
+    savingsCents: 150000
+  }));
+});
+
 test('month and policy functions reject malformed inputs instead of silently guessing', () => {
   assert.throws(() => nextGameMonthId('2026-00'), RangeError);
   assert.throws(() => nextGameMonthId('9999-12'), RangeError);
@@ -114,4 +140,7 @@ test('month and policy functions reject malformed inputs instead of silently gue
   assert.throws(() => calculateMonthlyPolicy('bronx', 'not-a-job'), RangeError);
   assert.throws(() => calculateMonthlyPolicy('bronx', 'cafe-assistant', 'not-an-apartment'), RangeError);
   assert.throws(() => simulateNextMonth({ currentMonthId: '2026-11', boroughId: 'bronx', walletCents: 1.5 }), RangeError);
+  assert.throws(() => calculateMonthlySavingsInterestCents(-1), RangeError);
+  assert.throws(() => calculateMonthlySavingsInterestCents(1.5), RangeError);
+  assert.throws(() => simulateNextMonth({ currentMonthId: '2026-11', boroughId: 'bronx', walletCents: 100, savingsCents: -1 }), RangeError);
 });
