@@ -30,6 +30,26 @@ function storedDemo() {
   return JSON.parse(browserWindow.localStorage.getItem(DEMO_KEY));
 }
 
+function updateStoredDemo(mutator) {
+  const demo = storedDemo();
+  mutator(demo);
+  const raw = JSON.stringify(demo);
+  browserWindow.localStorage.setItem(DEMO_KEY, raw);
+  const event = new browserWindow.Event('storage');
+  Object.defineProperties(event, { key: { value: DEMO_KEY }, newValue: { value: raw } });
+  browserWindow.dispatchEvent(event);
+  return demo;
+}
+
+function goalContributionForm(goalName) {
+  const row = [...browserWindow.document.querySelectorAll('.goal-row')]
+    .find((item) => item.querySelector('.goal-name')?.textContent === goalName);
+  assert.ok(row, `goal ${goalName} exists`);
+  const form = row.querySelector('form[data-goal-contribution]');
+  assert.ok(form, `goal ${goalName} has a contribution form`);
+  return form;
+}
+
 async function reloadAppWithCurrentStorage() {
   const previousWindow = browserWindow;
   const nextWindow = new Window({ url: baseUrl });
@@ -305,6 +325,7 @@ test('previous local profiles remain unchanged in storage and load after a reloa
   assert.equal(browserWindow.document.getElementById('savings-balance').textContent, '◈327.50');
   assert.equal(browserWindow.document.getElementById('economy-current-month').textContent, 'November 2026');
   assert.match(browserWindow.document.getElementById('savings-goal-list').textContent, /College fund/);
+  assert.match(browserWindow.document.getElementById('savings-goal-list').textContent, /◈327\.50 of ◈750\.00/);
   assert.match(browserWindow.document.getElementById('positions-list').textContent, /2 shares/);
   assert.equal(browserWindow.localStorage.getItem(DEMO_KEY), raw, 'the original legacy record remains reloadable and unchanged');
   const storedLegacyStudent = storedDemo().members.find((member) => member.id === 'demo-student');
@@ -447,6 +468,142 @@ test('account moves, savings goals, fictional trades, and ideas update local sta
   assert.equal(student.goals.length, 1);
   assert.equal(student.positions.find((position) => position.symbol === 'ORB').shares, 2);
   assert.equal(student.proposals.length, 1);
+  assert.equal(networkCalls, 0);
+});
+
+test('goal contributions move equal wallet and savings amounts, enforce limits, and persist assigned balances', async () => {
+  browserWindow.document.getElementById('savings-goal-name').value = 'Club trip';
+  browserWindow.document.getElementById('savings-goal-target').value = '25.00';
+  submit('savings-goal-form');
+
+  let form = goalContributionForm('Club trip');
+  assert.equal(form.elements.amount.max, '25.00');
+  form.elements.amount.value = '0.00';
+  form.dispatchEvent(new browserWindow.Event('submit', { bubbles: true, cancelable: true }));
+  assert.match(form.querySelector('[data-goal-message]').textContent, /greater than zero/i);
+  assert.equal(storedDemo().members.find((member) => member.id === 'test-student').wallet_cents, 150000);
+
+  form = goalContributionForm('Club trip');
+  form.elements.amount.value = '25.01';
+  form.dispatchEvent(new browserWindow.Event('submit', { bubbles: true, cancelable: true }));
+  assert.match(form.querySelector('[data-goal-message]').textContent, /cannot exceed the target/i);
+
+  form = goalContributionForm('Club trip');
+  form.elements.amount.value = '10.00';
+  form.dispatchEvent(new browserWindow.Event('submit', { bubbles: true, cancelable: true }));
+  let student = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(student.wallet_cents, 149000);
+  assert.equal(student.savings_cents, 1000);
+  assert.equal(student.goals[0].saved_cents, 1000);
+  assert.equal(student.wallet_cents + student.savings_cents, 150000);
+  assert.ok(student.activity.some((entry) => entry.kind === 'goal-contribution' && entry.amount_cents === 1000));
+  assert.match(browserWindow.document.getElementById('savings-goal-list').textContent, /◈10\.00 of ◈25\.00 · 40%/);
+
+  browserWindow.document.getElementById('move-direction').value = 'savings_to_wallet';
+  browserWindow.document.getElementById('move-amount').value = '0.01';
+  submit('move-form');
+  assert.match(browserWindow.document.getElementById('move-message').textContent, /goal contributions stay reserved/i);
+  student = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(student.wallet_cents, 149000);
+  assert.equal(student.savings_cents, 1000);
+
+  browserWindow.document.querySelector('.goal-row button[data-goal-action="edit"]').click();
+  browserWindow.document.getElementById('savings-goal-target').value = '9.00';
+  submit('savings-goal-form');
+  assert.match(browserWindow.document.getElementById('savings-goal-message').textContent, /cannot be lower/i);
+  assert.equal(storedDemo().members.find((member) => member.id === 'test-student').goals[0].target_cents, 2500);
+
+  await reloadAppWithCurrentStorage();
+  student = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(student.wallet_cents, 149000);
+  assert.equal(student.savings_cents, 1000);
+  assert.equal(student.goals[0].saved_cents, 1000);
+  assert.match(browserWindow.document.getElementById('savings-goal-list').textContent, /◈10\.00 of ◈25\.00/);
+
+  browserWindow.document.querySelector('.goal-row button[data-goal-action="delete"]').click();
+  assert.equal(storedDemo().members.find((member) => member.id === 'test-student').savings_cents, 1000, 'deleting a goal releases the earmark but does not delete savings');
+  browserWindow.document.getElementById('move-direction').value = 'savings_to_wallet';
+  browserWindow.document.getElementById('move-amount').value = '10.00';
+  submit('move-form');
+  student = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(student.wallet_cents, 150000);
+  assert.equal(student.savings_cents, 0);
+  assert.equal(networkCalls, 0);
+});
+
+test('legacy goals keep shared progress until first contribution, then carry existing unassigned savings forward', async () => {
+  updateStoredDemo((demo) => {
+    const student = demo.members.find((member) => member.id === 'test-student');
+    student.savings_cents = 2000;
+    student.goals = [{ id: 'legacy-trip', goal_name: 'Legacy trip', target_cents: 10000, created_at: '2026-11-01T00:00:00.000Z' }];
+  });
+  assert.match(browserWindow.document.getElementById('savings-goal-list').textContent, /◈20\.00 of ◈100\.00/);
+  let form = goalContributionForm('Legacy trip');
+  form.elements.amount.value = '10.00';
+  form.dispatchEvent(new browserWindow.Event('submit', { bubbles: true, cancelable: true }));
+  let student = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(student.wallet_cents, 149000);
+  assert.equal(student.savings_cents, 3000);
+  assert.equal(student.goals[0].saved_cents, 3000);
+  assert.match(goalContributionForm('Legacy trip').querySelector('[data-goal-message]').textContent, /Existing unassigned savings of ◈20\.00 was carried into this goal/);
+  await reloadAppWithCurrentStorage();
+  student = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(student.goals[0].saved_cents, 3000);
+  assert.match(browserWindow.document.getElementById('savings-goal-list').textContent, /◈30\.00 of ◈100\.00/);
+  assert.equal(networkCalls, 0);
+});
+
+test('goal contributions reject an insufficient wallet without partially changing either balance', () => {
+  browserWindow.document.getElementById('savings-goal-name').value = 'Small goal';
+  browserWindow.document.getElementById('savings-goal-target').value = '100.00';
+  submit('savings-goal-form');
+  updateStoredDemo((demo) => { demo.members.find((member) => member.id === 'test-student').wallet_cents = 500; });
+  const form = goalContributionForm('Small goal');
+  form.elements.amount.value = '10.00';
+  form.dispatchEvent(new browserWindow.Event('submit', { bubbles: true, cancelable: true }));
+  assert.match(form.querySelector('[data-goal-message]').textContent, /wallet does not have enough/i);
+  const student = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(student.wallet_cents, 500);
+  assert.equal(student.savings_cents, 0);
+  assert.equal(student.goals[0].saved_cents, 0);
+  assert.equal(networkCalls, 0);
+});
+
+test('monthly savings interest is previewed, credited once, persisted on reload, and protected from a duplicate month replay', async () => {
+  updateStoredDemo((demo) => { demo.members.find((member) => member.id === 'test-student').savings_cents = 100000; });
+  assert.equal(browserWindow.document.getElementById('economy-savings-interest-estimate').textContent, '+◈1.67');
+  browserWindow.document.getElementById('economy-advance-button').click();
+  let student = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(student.savings_cents, 100167);
+  assert.equal(student.economy.currentMonthId, '2026-12');
+  assert.equal(student.economy.lastSettledMonthId, '2026-12');
+  assert.equal(student.economy.history.length, 1);
+  assert.deepEqual(
+    [student.economy.history[0].openingSavingsCents, student.economy.history[0].interestCreditCents, student.economy.history[0].closingSavingsCents],
+    [100000, 167, 100167]
+  );
+  assert.equal(student.activity.filter((entry) => entry.kind === 'savings-interest').length, 1);
+  assert.match(browserWindow.document.getElementById('economy-last-posted').textContent, /savings interest \+◈1\.67/);
+
+  await reloadAppWithCurrentStorage();
+  student = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(student.savings_cents, 100167);
+  assert.equal(browserWindow.document.getElementById('savings-balance').textContent, '◈1,001.67');
+  assert.equal(browserWindow.document.getElementById('economy-current-month').textContent, 'December 2026');
+
+  updateStoredDemo((demo) => { demo.members.find((member) => member.id === 'test-student').economy.currentMonthId = '2026-11'; });
+  browserWindow.document.getElementById('economy-advance-button').click();
+  student = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(student.savings_cents, 100167);
+  assert.equal(student.economy.history.length, 1);
+  assert.equal(student.activity.filter((entry) => entry.kind === 'savings-interest').length, 1);
+  assert.match(browserWindow.document.getElementById('economy-message').textContent, /already posted locally/i);
+
+  updateStoredDemo((demo) => { demo.members.find((member) => member.id === 'test-student').economy.currentMonthId = '2026-12'; });
+  await reloadAppWithCurrentStorage();
+  student = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(student.savings_cents, 100167);
+  assert.equal(student.economy.history.length, 1);
   assert.equal(networkCalls, 0);
 });
 
