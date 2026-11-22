@@ -4,6 +4,10 @@ import {
   BOROUGH_POLICIES,
   DEFAULT_BOROUGH_ID,
   DEFAULT_GAME_MONTH_ID,
+  DEFAULT_JOB_ID,
+  DEFAULT_APARTMENT_ID,
+  JOB_OPTIONS,
+  APARTMENT_OPTIONS,
   calculateMonthlyPolicy,
   formatGameMonth,
   isValidGameMonthId,
@@ -20,6 +24,8 @@ const roles = [
 ];
 const roleLabel = Object.fromEntries(roles.map(({ value, label }) => [value, label]));
 const boroughIds = new Set(BOROUGH_POLICIES.map(({ id }) => id));
+const jobIds = new Set(JOB_OPTIONS.map(({ id }) => id));
+const apartmentIds = new Set(APARTMENT_OPTIONS.map(({ id }) => id));
 const economyHistoryFields = [
   'grossPayCents', 'taxWithheldCents', 'netPayCents', 'rentCents', 'transitCents',
   'foodCents', 'utilitiesCents', 'totalBillsCents', 'netCashFlowCents',
@@ -62,6 +68,7 @@ const state = {
   storageAvailable: true
 };
 let activePortalPage = 'overview';
+let economySetupOpen = false;
 
 function createId(prefix = 'demo') {
   try {
@@ -71,12 +78,22 @@ function createId(prefix = 'demo') {
 }
 
 function freshEconomyProfile() {
-  return { currentMonthId: DEFAULT_GAME_MONTH_ID, boroughId: DEFAULT_BOROUGH_ID, history: [] };
+  return {
+    currentMonthId: DEFAULT_GAME_MONTH_ID,
+    boroughId: DEFAULT_BOROUGH_ID,
+    jobId: DEFAULT_JOB_ID,
+    apartmentId: DEFAULT_APARTMENT_ID,
+    setupStatus: 'new',
+    history: []
+  };
 }
 
 function normalizeEconomyProfile(value) {
   const currentMonthId = isValidGameMonthId(value?.currentMonthId) ? value.currentMonthId : DEFAULT_GAME_MONTH_ID;
   const boroughId = boroughIds.has(value?.boroughId) ? value.boroughId : DEFAULT_BOROUGH_ID;
+  const jobId = jobIds.has(value?.jobId) ? value.jobId : DEFAULT_JOB_ID;
+  const apartmentId = apartmentIds.has(value?.apartmentId) ? value.apartmentId : DEFAULT_APARTMENT_ID;
+  const setupStatus = ['complete', 'skipped'].includes(value?.setupStatus) ? value.setupStatus : 'new';
   const history = Array.isArray(value?.history)
     ? value.history.filter((entry) => entry
       && isValidGameMonthId(entry.monthId)
@@ -86,12 +103,14 @@ function normalizeEconomyProfile(value) {
       .map((entry) => ({
         monthId: entry.monthId,
         boroughId: entry.boroughId,
+        ...(jobIds.has(entry.jobId) ? { jobId: entry.jobId } : {}),
+        ...(apartmentIds.has(entry.apartmentId) ? { apartmentId: entry.apartmentId } : {}),
         ...Object.fromEntries(economyHistoryFields.map((field) => [field, entry[field]])),
         processedAt: typeof entry.processedAt === 'string' && Number.isFinite(Date.parse(entry.processedAt))
           ? entry.processedAt : ''
       }))
     : [];
-  return { currentMonthId, boroughId, history };
+  return { currentMonthId, boroughId, jobId, apartmentId, setupStatus, history };
 }
 
 function freshDemoState() {
@@ -192,6 +211,7 @@ function activeMember() {
 
 function syncStateFromDemo() {
   state.member = activeMember();
+  economySetupOpen = false;
   state.accounts = [
     { id: `${state.member.id}-wallet`, member_id: state.member.id, kind: 'wallet' },
     { id: `${state.member.id}-savings`, member_id: state.member.id, kind: 'savings' }
@@ -348,16 +368,21 @@ function renderBalances() {
 function renderEconomy() {
   const economy = normalizeEconomyProfile(state.member.economy);
   state.member.economy = economy;
-  const policy = calculateMonthlyPolicy(economy.boroughId);
+  const policy = calculateMonthlyPolicy(economy.boroughId, economy.jobId, economy.apartmentId);
   const nextMonthId = economy.currentMonthId === '9999-12' ? null : nextGameMonthId(economy.currentMonthId);
   const borough = BOROUGH_POLICIES.find((item) => item.id === economy.boroughId);
-  $('economy-borough').value = economy.boroughId;
-  $('economy-job-name').textContent = policy.jobName;
-  $('economy-job-detail').textContent = `${policy.hoursPerMonth} hours/month × ${formatOrbs(policy.hourlyRateCents)} per hour`;
+  const showSetup = economySetupOpen || economy.setupStatus === 'new';
+  $('economy-setup-panel').hidden = !showSetup;
+  $('economy-setup-summary').hidden = showSetup;
+  $('economy-setup-dismiss').textContent = economy.setupStatus === 'new' ? 'Skip for now' : 'Cancel';
+  $('economy-setup-borough').value = economy.boroughId;
+  $('economy-setup-job').value = economy.jobId;
+  $('economy-setup-apartment').value = economy.apartmentId;
+  $('economy-profile-summary').textContent = `${borough.name} · ${policy.jobName} · ${policy.apartmentName}`;
   $('economy-current-month').textContent = formatGameMonth(economy.currentMonthId);
   $('economy-next-month').textContent = nextMonthId ? formatGameMonth(nextMonthId) : 'Game month limit reached';
   $('economy-forecast-title').textContent = nextMonthId ? `${formatGameMonth(nextMonthId)} estimate` : 'Next-month estimate unavailable';
-  $('economy-forecast-borough').textContent = `${borough.name} room-share policy`;
+  $('economy-forecast-borough').textContent = `${borough.name} · ${policy.apartmentName} · fictional policy`;
   $('economy-gross-pay').textContent = formatSignedOrbs(policy.grossPayCents);
   $('economy-tax-withheld').textContent = formatSignedOrbs(-policy.taxWithheldCents);
   $('economy-take-home').textContent = formatSignedOrbs(policy.netPayCents);
@@ -692,16 +717,47 @@ function renderLocalState(message = localSavedMessage()) {
   $('portal-status').textContent = message;
 }
 
-function onEconomyBoroughChange(event) {
-  const boroughId = event.currentTarget.value;
-  if (!boroughIds.has(boroughId)) {
-    event.currentTarget.value = state.member.economy.boroughId;
-    setMessage('economy-message', 'Choose one of the five boroughs in the in-app policy.', 'error');
+function onEconomySetupSubmit(event) {
+  event.preventDefault();
+  const boroughId = $('economy-setup-borough').value;
+  const jobId = $('economy-setup-job').value;
+  const apartmentId = $('economy-setup-apartment').value;
+  if (!boroughIds.has(boroughId) || !jobIds.has(jobId) || !apartmentIds.has(apartmentId)) {
+    setMessage('economy-message', 'Choose a listed borough, in-app job, and apartment type.', 'error');
     return;
   }
-  state.member.economy = { ...normalizeEconomyProfile(state.member.economy), boroughId };
-  renderLocalState('Updated the home borough in this browser only. No balances changed.');
-  setMessage('economy-message', 'Borough saved locally. The estimate changed; the game clock and balances did not.', 'success');
+
+  state.member.economy = {
+    ...normalizeEconomyProfile(state.member.economy),
+    boroughId,
+    jobId,
+    apartmentId,
+    setupStatus: 'complete'
+  };
+  economySetupOpen = false;
+  renderLocalState('Saved your fictional home setup. The forecast changed; balances, history, and game month did not.');
+  setMessage('economy-message', 'Choices saved locally. Your forecast updated; no balance or posted history changed.', 'success');
+  $('economy-setup-edit').focus();
+}
+
+function onEconomySetupDismiss() {
+  const economy = normalizeEconomyProfile(state.member.economy);
+  economySetupOpen = false;
+  if (economy.setupStatus === 'new') {
+    state.member.economy = { ...economy, setupStatus: 'skipped' };
+    renderLocalState('Setup skipped. The current fictional defaults remain active, and you can edit them any time.');
+    setMessage('economy-message', 'Setup skipped. Your current choices remain in place; use Edit choices whenever you want.', 'success');
+  } else {
+    renderEconomy();
+    setMessage('economy-message', 'Editing closed without saving. Your previous choices and forecast remain unchanged.');
+  }
+  $('economy-setup-edit').focus();
+}
+
+function onEconomySetupEdit() {
+  economySetupOpen = true;
+  renderEconomy();
+  $('economy-setup-borough').focus();
 }
 
 function onEconomyAdvance() {
@@ -711,6 +767,8 @@ function onEconomyAdvance() {
     settlement = simulateNextMonth({
       currentMonthId: economy.currentMonthId,
       boroughId: economy.boroughId,
+      jobId: economy.jobId,
+      apartmentId: economy.apartmentId,
       walletCents: state.member.wallet_cents
     });
   } catch (error) {
@@ -722,6 +780,8 @@ function onEconomyAdvance() {
   const summary = {
     monthId: settlement.monthId,
     boroughId: settlement.boroughId,
+    jobId: settlement.jobId,
+    apartmentId: settlement.apartmentId,
     ...Object.fromEntries(economyHistoryFields.map((field) => [field, settlement[field]])),
     processedAt: postedAt
   };
@@ -734,7 +794,7 @@ function onEconomyAdvance() {
   const month = formatGameMonth(settlement.monthId);
   addActivity(state.member, 'paycheck', `${settlement.jobName} gross wages for ${month} · ${settlement.hoursPerMonth} hours at ${formatOrbs(settlement.hourlyRateCents)}/hour`, settlement.grossPayCents);
   addActivity(state.member, 'tax', `${month} in-app withholding · ${settlement.taxRateBps / 100}% of gross pay`, -settlement.taxWithheldCents);
-  addActivity(state.member, 'rent', `${month} ${settlement.boroughName} room-share rent`, -settlement.rentCents);
+  addActivity(state.member, 'rent', `${month} ${settlement.boroughName} ${settlement.apartmentName} rent`, -settlement.rentCents);
   addActivity(state.member, 'transit', `${month} transit bill`, -settlement.transitCents);
   addActivity(state.member, 'food', `${month} food bill`, -settlement.foodCents);
   addActivity(state.member, 'utilities', `${month} utilities bill`, -settlement.utilitiesCents);
@@ -915,7 +975,9 @@ function initialize() {
   $('reset-demo-button').addEventListener('click', resetLocalDemo);
   $('transfer-form').addEventListener('submit', onTransfer);
   $('move-form').addEventListener('submit', onMove);
-  $('economy-borough').addEventListener('change', onEconomyBoroughChange);
+  $('economy-setup-form').addEventListener('submit', onEconomySetupSubmit);
+  $('economy-setup-dismiss').addEventListener('click', onEconomySetupDismiss);
+  $('economy-setup-edit').addEventListener('click', onEconomySetupEdit);
   $('economy-advance-button').addEventListener('click', onEconomyAdvance);
   $('trade-form').addEventListener('submit', onTrade);
   $('savings-goal-form').addEventListener('submit', onGoalSubmit);
