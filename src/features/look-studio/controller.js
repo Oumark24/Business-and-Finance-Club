@@ -17,6 +17,42 @@ const SETTING_PATHS = new Set([
   'typography', 'icons.size', 'icons.strokeWidth', 'radius', 'border', 'shadow',
   'density', 'art', 'motion'
 ]);
+const QUICK_LOOKS = Object.freeze({
+  default: DEFAULT_PREFERENCES.global,
+  light: {
+    ...DEFAULT_PREFERENCES.global,
+    style: 'minimalism',
+    mode: 'light',
+    lighting: 'day',
+    colors: { primary: '#80580a', secondary: '#315b9b', accent: '#0f766e' },
+    radius: 12,
+    border: 'defined',
+    art: 'none'
+  },
+  'high-contrast': {
+    ...DEFAULT_PREFERENCES.global,
+    style: 'flat-design',
+    mode: 'dark',
+    colors: { primary: '#ffd666', secondary: '#8fc7ff', accent: '#6ee7c8' },
+    typography: 'system',
+    border: 'bold',
+    shadow: 'none',
+    art: 'none',
+    radius: 10,
+    icons: { size: 20, strokeWidth: 2 }
+  },
+  minimal: {
+    ...DEFAULT_PREFERENCES.global,
+    style: 'minimalism',
+    colors: { primary: '#d8c28f', secondary: '#8fb0c4', accent: '#8fc4be' },
+    typography: 'system',
+    radius: 12,
+    shadow: 'none',
+    density: 'compact',
+    art: 'none',
+    motion: 'reduced'
+  }
+});
 
 function readPath(source, path) {
   return path.split('.').reduce((value, key) => value?.[key], source);
@@ -29,6 +65,21 @@ function writePath(source, path, value) {
     ...source,
     [first]: { ...(source[first] ?? {}), [second]: value }
   };
+}
+
+function deletePath(source, path) {
+  const [first, second] = path.split('.');
+  const updated = { ...source };
+  if (!second) {
+    delete updated[first];
+    return updated;
+  }
+  if (!updated[first]) return updated;
+  const nested = { ...updated[first] };
+  delete nested[second];
+  if (Object.keys(nested).length) updated[first] = nested;
+  else delete updated[first];
+  return updated;
 }
 
 function validScope(value) {
@@ -113,11 +164,37 @@ export function mountLookStudio({ root, storage, matchMedia } = {}) {
         control.value = String(value);
       }
     }
+    for (const option of scopeControl?.querySelectorAll('[data-look-page-scope-option]') ?? []) {
+      const page = option.dataset.lookPageScopeOption;
+      const label = option.dataset.lookScopeLabel ?? option.textContent.trim().replace(/\s+•\s+customized$/i, '');
+      const hasOverride = Boolean(preferences.pageOverrides[page]);
+      option.dataset.lookScopeLabel = label;
+      option.dataset.hasOverride = String(hasOverride);
+      option.textContent = hasOverride ? `${label} • customized` : label;
+    }
     if (scopeControl && documentRef?.activeElement !== scopeControl) scopeControl.value = scope;
     const resetPage = root.querySelector('[data-look-reset-page]');
     if (resetPage) resetPage.disabled = scope === 'global';
+    for (const button of root.querySelectorAll('[data-look-reset-setting]')) {
+      const path = button.dataset.lookResetSetting;
+      const changed = scope === 'global'
+        ? String(readPath(preferences.global, path)) !== String(readPath(DEFAULT_PREFERENCES.global, path))
+        : readPath(preferences.pageOverrides[scope] ?? {}, path) !== undefined;
+      button.hidden = !changed;
+      button.disabled = !changed;
+    }
+    for (const button of root.querySelectorAll('[data-look-quick-look]')) {
+      const quickLook = QUICK_LOOKS[button.dataset.lookQuickLook];
+      button.setAttribute('aria-pressed', String(Boolean(quickLook) && JSON.stringify(preferences.global) === JSON.stringify(quickLook)));
+    }
+    for (const output of root.querySelectorAll('[data-look-output-for]')) {
+      const control = root.querySelector(`[data-look-setting="${output.dataset.lookOutputFor}"]`);
+      if (control) output.textContent = `${control.value}${output.dataset.lookOutputSuffix ?? ''}`;
+    }
     const previewName = root.querySelector('[data-look-preview-style]');
     if (previewName) previewName.textContent = styleName(settings.style);
+    const styleDescription = root.querySelector('[data-look-style-description]');
+    if (styleDescription) styleDescription.textContent = STYLE_CATALOG.find((style) => style.id === settings.style)?.description ?? '';
     const previewMode = root.querySelector('[data-look-preview-mode]');
     if (previewMode) previewMode.textContent = settings.mode === 'system' ? 'System mode' : `${settings.mode} mode`;
   }
@@ -191,11 +268,38 @@ export function mountLookStudio({ root, storage, matchMedia } = {}) {
     if (!SETTING_PATHS.has(path)) return;
     const value = inputValue(control);
     const target = scope === 'global' ? preferences.global : (preferences.pageOverrides[scope] ?? {});
+    if (String(readPath(target, path)) === String(value)) return;
     const updated = writePath(target, path, value);
     const next = scope === 'global'
       ? { ...preferences, global: updated }
       : { ...preferences, pageOverrides: { ...preferences.pageOverrides, [scope]: updated } };
     persist(next, scope === 'global' ? 'Appearance updated.' : `${pageLabel(scope)} appearance updated.`);
+  }
+
+  function handleQuickLook(lookId) {
+    const quickLook = QUICK_LOOKS[lookId];
+    if (!quickLook) return;
+    scope = 'global';
+    if (scopeControl) scopeControl.value = 'global';
+    persist({
+      ...preferences,
+      global: { ...quickLook, colors: { ...quickLook.colors }, icons: { ...quickLook.icons } }
+    }, 'Quick look applied and saved in this browser.');
+  }
+
+  function resetSetting(path) {
+    if (!SETTING_PATHS.has(path)) return;
+    if (scope === 'global') {
+      const global = writePath(preferences.global, path, readPath(DEFAULT_PREFERENCES.global, path));
+      persist({ ...preferences, global }, 'Setting reset to its default.');
+      return;
+    }
+
+    const pageOverrides = { ...preferences.pageOverrides };
+    const updated = deletePath(pageOverrides[scope] ?? {}, path);
+    if (Object.keys(updated).length) pageOverrides[scope] = updated;
+    else delete pageOverrides[scope];
+    persist({ ...preferences, pageOverrides }, `${pageLabel(scope)} now inherits this setting from Everywhere.`);
   }
 
   function resetPage() {
@@ -235,10 +339,18 @@ export function mountLookStudio({ root, storage, matchMedia } = {}) {
   }
 
   function handleClick(event) {
-    const button = event.target?.closest?.('button[data-look-setting], button[data-look-action], button[data-look-reset-page], button[data-look-reset-all]');
+    const button = event.target?.closest?.('button[data-look-setting], button[data-look-action], button[data-look-quick-look], button[data-look-reset-setting], button[data-look-reset-page], button[data-look-reset-all]');
     if (!button || !root.contains(button)) return;
+    if (button.dataset.lookQuickLook) {
+      handleQuickLook(button.dataset.lookQuickLook);
+      return;
+    }
     if (button.dataset.lookSetting) {
       updateSetting(button);
+      return;
+    }
+    if (button.dataset.lookResetSetting) {
+      resetSetting(button.dataset.lookResetSetting);
       return;
     }
     if (button.dataset.lookAction) {
@@ -259,6 +371,12 @@ export function mountLookStudio({ root, storage, matchMedia } = {}) {
       return;
     }
     if (control.matches?.('[data-look-setting]')) updateSetting(control);
+  }
+
+  function handleInput(event) {
+    const control = event.target;
+    if (!control || !root.contains(control) || !control.matches?.('[data-look-setting]')) return;
+    if (control.type === 'range' || control.type === 'color') updateSetting(control);
   }
 
   function handleSave(event) {
@@ -291,6 +409,7 @@ export function mountLookStudio({ root, storage, matchMedia } = {}) {
 
   root.addEventListener('click', handleClick);
   root.addEventListener('change', handleChange);
+  root.addEventListener('input', handleInput);
   root.querySelector('#look-save-form')?.addEventListener('submit', handleSave);
   windowRef?.addEventListener('mh-orbs:page-change', handlePageChange);
   mediaQueryList?.addEventListener?.('change', handleSystemChange);
@@ -305,6 +424,7 @@ export function mountLookStudio({ root, storage, matchMedia } = {}) {
   return () => {
     root.removeEventListener('click', handleClick);
     root.removeEventListener('change', handleChange);
+    root.removeEventListener('input', handleInput);
     root.querySelector('#look-save-form')?.removeEventListener('submit', handleSave);
     windowRef?.removeEventListener('mh-orbs:page-change', handlePageChange);
     mediaQueryList?.removeEventListener?.('change', handleSystemChange);
