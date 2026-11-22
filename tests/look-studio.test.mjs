@@ -492,3 +492,82 @@ test('storage-unavailable preference changes still apply for the session with a 
   cleanup();
   window.happyDOM.abort();
 });
+
+
+test('quick looks persist globally, preserve page overrides, update markers, and support per-setting reset', () => {
+  const window = new Window();
+  window.document.body.innerHTML = `
+    <select data-look-scope aria-label="Apply appearance to">
+      <option value="global">Everywhere</option>
+      <option value="overview" data-look-page-scope-option="overview">Overview</option>
+    </select>
+    <button type="button" data-look-quick-look="light" aria-pressed="false">Light</button>
+    <button type="button" data-look-reset-setting="mode" hidden>Reset mode</button>
+    <button type="button" data-look-reset-setting="colors.primary" hidden>Reset primary</button>
+    <button type="button" data-look-reset-setting="radius" hidden>Reset radius</button>
+    <input type="color" data-look-setting="colors.primary" value="#e8c477">
+    <input type="range" data-look-setting="radius" value="16">
+    <output data-look-output-for="radius" data-look-output-suffix=" px">16 px</output>
+    <div data-look-preview-canvas></div>
+    <p id="look-message" role="status" aria-live="polite"></p>
+  `;
+  const stored = {
+    schemaVersion: 1,
+    global: { style: 'liquid-glass', mode: 'dark' },
+    pageOverrides: { overview: { style: 'cyberpunk', colors: { primary: '#123456' } } },
+    presets: []
+  };
+  const storage = memoryStorage({ [PREFERENCES_STORAGE_KEY]: JSON.stringify(stored) });
+  const root = window.document.documentElement;
+  root.dataset.currentPage = 'overview';
+  const cleanup = mountLookStudio({ root, storage, matchMedia: () => mediaQuery(false) });
+  const scope = window.document.querySelector('[data-look-scope]');
+  const overviewOption = scope.querySelector('[value="overview"]');
+  const preview = window.document.querySelector('[data-look-preview-canvas]');
+
+  assert.match(overviewOption.textContent, /• customized/);
+  assert.equal(overviewOption.dataset.hasOverride, 'true');
+  assert.equal(root.dataset.lookStyle, 'cyberpunk');
+  assert.equal(preview.dataset.lookStyle, 'liquid-glass');
+
+  window.document.querySelector('[data-look-quick-look="light"]').click();
+  let preferences = loadPreferences(storage);
+  assert.equal(preferences.global.mode, 'light');
+  assert.equal(preferences.global.style, 'minimalism');
+  assert.deepEqual(preferences.pageOverrides.overview, stored.pageOverrides.overview);
+  assert.equal(scope.value, 'global', 'quick looks apply to Everywhere');
+  assert.equal(preview.dataset.lookStyle, 'minimalism');
+  assert.equal(window.document.querySelector('[data-look-quick-look="light"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(root.dataset.lookStyle, 'cyberpunk', 'the page override remains in effect on its own page');
+
+  window.document.querySelector('[data-look-reset-setting="mode"]').click();
+  preferences = loadPreferences(storage);
+  assert.equal(preferences.global.mode, 'dark');
+  assert.equal(window.document.querySelector('[data-look-reset-setting="mode"]').hidden, true);
+
+  scope.value = 'overview';
+  scope.dispatchEvent(new window.Event('change', { bubbles: true }));
+  const resetPrimary = window.document.querySelector('[data-look-reset-setting="colors.primary"]');
+  assert.equal(resetPrimary.hidden, false);
+  resetPrimary.click();
+  preferences = loadPreferences(storage);
+  assert.equal(Object.hasOwn(preferences.pageOverrides.overview.colors ?? {}, 'primary'), false);
+  assert.equal(preferences.pageOverrides.overview.style, 'cyberpunk');
+  assert.match(overviewOption.textContent, /• customized/, 'the dot stays while any page override remains');
+
+  scope.value = 'global';
+  scope.dispatchEvent(new window.Event('change', { bubbles: true }));
+  const radius = window.document.querySelector('[data-look-setting="radius"]');
+  radius.value = '22';
+  radius.dispatchEvent(new window.Event('input', { bubbles: true }));
+  preferences = loadPreferences(storage);
+  assert.equal(preferences.global.radius, 22);
+  assert.equal(window.document.querySelector('[data-look-output-for="radius"]').textContent, '22 px');
+  assert.equal(window.document.querySelector('[data-look-reset-setting="radius"]').hidden, false);
+  window.document.querySelector('[data-look-reset-setting="radius"]').click();
+  assert.equal(loadPreferences(storage).global.radius, DEFAULT_PREFERENCES.global.radius);
+  assert.equal(window.document.querySelector('[data-look-output-for="radius"]').textContent, '16 px');
+
+  cleanup();
+  window.happyDOM.abort();
+});
