@@ -73,11 +73,19 @@ test('Look Studio keeps its existing 14 style controls and accessible editor reg
     .filter((id) => id?.startsWith('look-tab-')), [
     'look-tab-style', 'look-tab-color', 'look-tab-details', 'look-tab-saved'
   ]);
-  const stylePanel = html.match(/<div\b(?=[^>]*\bid="look-panel-style")([^>]*)>/)?.[0] ?? '';
-  const colorPanel = html.match(/<div\b(?=[^>]*\bid="look-panel-color")([^>]*)>/)?.[0] ?? '';
-  assert.match(stylePanel, /role="tabpanel"/);
-  assert.doesNotMatch(stylePanel, /\shidden(?:\s|>|=)/);
-  assert.match(colorPanel, /role="tabpanel"[^>]*\shidden(?:\s|>|=)/);
+  for (const [panelName, visible] of [['style', true], ['color', false], ['details', false], ['saved', false]]) {
+    const panel = html.match(new RegExp(`<div[^>]*id="look-panel-${panelName}"[^>]*>`))?.[0] ?? '';
+    assert.match(panel, /role="tabpanel"/);
+    if (visible) assert.doesNotMatch(panel, /\shidden(?:\s|>|=)/);
+    else assert.match(panel, /\shidden(?:\s|>|=)/);
+  }
+  const settingPaths = [...html.matchAll(/data-look-setting="([^"]+)"/g)].map(([, path]) => path);
+  assert.equal(settingPaths.length, 28, 'all 14 style buttons and 14 appearance controls stay mounted');
+  assert.equal(settingPaths.filter((path) => path === 'style').length, 14);
+  assert.equal(new Set(settingPaths.filter((path) => path !== 'style')).size, 14);
+  const advancedSection = html.match(/<details\b[^>]*class="look-advanced"[^>]*>/)?.[0] ?? '';
+  assert.ok(advancedSection);
+  assert.doesNotMatch(advancedSection, /\sopen(?:\s|=|>)/, 'page overrides are collapsed by default');
   assert.match(html, /data-look-style-description/);
   assert.equal([...html.matchAll(/data-look-output-for=/g)].length, 3);
   assert.match(html, /summary>Advanced: customize per page/);
@@ -115,4 +123,14 @@ test('Admin and Look Studio tabpanels are connected to their tabs and Svelte com
     const warnings = result.warnings.map(({ code }) => code).filter((code) => code === 'a11y_no_noninteractive_element_to_interactive_role' || code === 'svelte_component_deprecated');
     assert.deepEqual(warnings, [], `${relativePath}: ${warnings.join(', ')}`);
   }
+});
+
+test('Look Studio tabs implement roving Arrow, Home, and End keyboard navigation', async () => {
+  const source = await readFile(join(projectRoot, 'src/pages/LookStudioPage.svelte'), 'utf8');
+  assert.match(source, /function handleTabKeydown\(event\)/);
+  for (const key of ['ArrowRight', 'ArrowLeft', 'Home', 'End']) {
+    assert.ok(source.includes(`event.key === '${key}'`), `missing ${key} tab navigation`);
+  }
+  assert.match(source, /activeTab = tabs\[next\]/);
+  assert.match(source, /querySelector\(`\[data-look-tab=/);
 });
