@@ -1,5 +1,15 @@
-import { ArrowLeftRight, ArrowRightLeft, ChartNoAxesCombined, createIcons } from 'lucide';
+import { ArrowLeftRight, ArrowRightLeft, Banknote, ChartNoAxesCombined, createIcons, House, Receipt, ShoppingBasket, TrainFront } from 'lucide';
 import { mountPageRouter, pageFromUrl, urlWithPage } from './src/lib/page-routes.js';
+import {
+  BOROUGH_POLICIES,
+  DEFAULT_BOROUGH_ID,
+  DEFAULT_GAME_MONTH_ID,
+  calculateMonthlyPolicy,
+  formatGameMonth,
+  isValidGameMonthId,
+  nextGameMonthId,
+  simulateNextMonth
+} from './src/sim/monthly-economy.js';
 
 const STORAGE_KEY = 'mh-orbs-local-demo-v1';
 const roles = [
@@ -9,6 +19,12 @@ const roles = [
   { value: 'admin', label: 'Admin' }
 ];
 const roleLabel = Object.fromEntries(roles.map(({ value, label }) => [value, label]));
+const boroughIds = new Set(BOROUGH_POLICIES.map(({ id }) => id));
+const economyHistoryFields = [
+  'grossPayCents', 'taxWithheldCents', 'netPayCents', 'rentCents', 'transitCents',
+  'foodCents', 'utilitiesCents', 'totalBillsCents', 'netCashFlowCents',
+  'openingWalletCents', 'closingWalletCents'
+];
 const marketAssets = [
   { symbol: 'ORB', name: 'Orbit Learning Co.', sector: 'Education', description: 'A made-up classroom learning company.' },
   { symbol: 'NOVA', name: 'Nova Snacks', sector: 'Food', description: 'A made-up snack company.' },
@@ -54,6 +70,30 @@ function createId(prefix = 'demo') {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function freshEconomyProfile() {
+  return { currentMonthId: DEFAULT_GAME_MONTH_ID, boroughId: DEFAULT_BOROUGH_ID, history: [] };
+}
+
+function normalizeEconomyProfile(value) {
+  const currentMonthId = isValidGameMonthId(value?.currentMonthId) ? value.currentMonthId : DEFAULT_GAME_MONTH_ID;
+  const boroughId = boroughIds.has(value?.boroughId) ? value.boroughId : DEFAULT_BOROUGH_ID;
+  const history = Array.isArray(value?.history)
+    ? value.history.filter((entry) => entry
+      && isValidGameMonthId(entry.monthId)
+      && boroughIds.has(entry.boroughId)
+      && economyHistoryFields.every((field) => Number.isSafeInteger(entry[field])))
+      .slice(0, 12)
+      .map((entry) => ({
+        monthId: entry.monthId,
+        boroughId: entry.boroughId,
+        ...Object.fromEntries(economyHistoryFields.map((field) => [field, entry[field]])),
+        processedAt: typeof entry.processedAt === 'string' && Number.isFinite(Date.parse(entry.processedAt))
+          ? entry.processedAt : ''
+      }))
+    : [];
+  return { currentMonthId, boroughId, history };
+}
+
 function freshDemoState() {
   const now = new Date().toISOString();
   const members = [
@@ -69,6 +109,7 @@ function freshDemoState() {
     positions: [],
     trades: [],
     proposals: [],
+    economy: freshEconomyProfile(),
     activity: [{
       id: `sample-opening-${member.id}`,
       kind: 'opening',
@@ -120,6 +161,7 @@ function normalizeDemoState(value) {
     member.trades = Array.isArray(member.trades) ? member.trades : [];
     member.proposals = Array.isArray(member.proposals) ? member.proposals : [];
     member.activity = Array.isArray(member.activity) ? member.activity : [];
+    member.economy = normalizeEconomyProfile(member.economy);
   }
   const storedActiveId = value.active_member_id === 'demo-student' ? 'test-student'
     : value.active_member_id === 'demo-admin' ? 'test-admin' : value.active_member_id;
@@ -183,6 +225,10 @@ function formatOrbs(value) {
   const sign = cents < 0 ? '−' : '';
   const abs = Math.abs(cents);
   return `◈${sign}${Math.floor(abs / 100).toLocaleString('en-US')}.${String(abs % 100).padStart(2, '0')}`;
+}
+
+function formatSignedOrbs(value) {
+  return `${value < 0 ? '−' : '+'}${formatOrbs(Math.abs(value))}`;
 }
 
 function parseCents(value) {
@@ -299,6 +345,36 @@ function renderBalances() {
   $('savings-caption').textContent = 'A local testing balance; not a real account';
 }
 
+function renderEconomy() {
+  const economy = normalizeEconomyProfile(state.member.economy);
+  state.member.economy = economy;
+  const policy = calculateMonthlyPolicy(economy.boroughId);
+  const nextMonthId = economy.currentMonthId === '9999-12' ? null : nextGameMonthId(economy.currentMonthId);
+  const borough = BOROUGH_POLICIES.find((item) => item.id === economy.boroughId);
+  $('economy-borough').value = economy.boroughId;
+  $('economy-job-name').textContent = policy.jobName;
+  $('economy-job-detail').textContent = `${policy.hoursPerMonth} hours/month × ${formatOrbs(policy.hourlyRateCents)} per hour`;
+  $('economy-current-month').textContent = formatGameMonth(economy.currentMonthId);
+  $('economy-next-month').textContent = nextMonthId ? formatGameMonth(nextMonthId) : 'Game month limit reached';
+  $('economy-forecast-title').textContent = nextMonthId ? `${formatGameMonth(nextMonthId)} estimate` : 'Next-month estimate unavailable';
+  $('economy-forecast-borough').textContent = `${borough.name} room-share policy`;
+  $('economy-gross-pay').textContent = formatSignedOrbs(policy.grossPayCents);
+  $('economy-tax-withheld').textContent = formatSignedOrbs(-policy.taxWithheldCents);
+  $('economy-take-home').textContent = formatSignedOrbs(policy.netPayCents);
+  $('economy-rent').textContent = formatSignedOrbs(-policy.rentCents);
+  $('economy-transit').textContent = formatSignedOrbs(-policy.transitCents);
+  $('economy-food').textContent = formatSignedOrbs(-policy.foodCents);
+  $('economy-utilities').textContent = formatSignedOrbs(-policy.utilitiesCents);
+  $('economy-net-flow').textContent = formatSignedOrbs(policy.netCashFlowCents);
+  $('economy-net-metric').dataset.sign = policy.netCashFlowCents >= 0 ? 'positive' : 'negative';
+  $('economy-advance-button').disabled = !nextMonthId;
+  $('economy-advance-button').textContent = nextMonthId ? 'Advance one month' : 'Game month limit reached';
+  const lastPosted = economy.history[0];
+  $('economy-last-posted').textContent = lastPosted
+    ? `Last posted: ${formatGameMonth(lastPosted.monthId)} · net cash flow ${formatSignedOrbs(lastPosted.netCashFlowCents)} · wallet ${formatOrbs(lastPosted.closingWalletCents)}. Savings unchanged at ${formatOrbs(state.member.savings_cents)}.`
+    : 'No month posted yet. Your current wallet and savings stay unchanged until you advance the game clock.';
+}
+
 function renderRecipientOptions() {
   const select = $('recipient-id');
   if (!select) return;
@@ -366,8 +442,11 @@ function renderActivity() {
     list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No local activity yet.' }));
     return;
   }
-  const icons = { move: 'arrow-left-right', trade: 'chart-no-axes-combined', transfer: 'arrow-right-left', opening: 'arrow-right-left' };
-  const iconMap = { ArrowLeftRight, ArrowRightLeft, ChartNoAxesCombined };
+  const icons = {
+    move: 'arrow-left-right', trade: 'chart-no-axes-combined', transfer: 'arrow-right-left', opening: 'arrow-right-left',
+    paycheck: 'banknote', tax: 'receipt', rent: 'house', transit: 'train-front', food: 'shopping-basket', utilities: 'receipt'
+  };
+  const iconMap = { ArrowLeftRight, ArrowRightLeft, ChartNoAxesCombined, Banknote, Receipt, House, TrainFront, ShoppingBasket };
   const fragment = document.createDocumentFragment();
   for (const entry of entries) {
     const row = document.createElement('div'); row.className = 'activity-row';
@@ -377,7 +456,11 @@ function renderActivity() {
     const title = document.createElement('div'); title.className = 'activity-title'; title.textContent = entry.memo;
     const meta = document.createElement('div'); meta.className = 'activity-meta';
     const date = new Date(entry.created_at);
-    const kind = { move: 'Local account move', trade: 'Fictional trade', transfer: 'Local testing transfer', opening: 'Sample starting balance' }[entry.kind] || 'Local activity';
+    const kind = {
+      move: 'Local account move', trade: 'Fictional trade', transfer: 'Local testing transfer', opening: 'Sample starting balance',
+      paycheck: 'Fictional game paycheck', tax: 'In-app tax withholding', rent: 'Simulated room-share rent',
+      transit: 'Simulated transit bill', food: 'Simulated food bill', utilities: 'Simulated utilities bill'
+    }[entry.kind] || 'Local activity';
     meta.textContent = `${kind} · ${Number.isNaN(date.getTime()) ? '' : date.toLocaleString()}`;
     const value = document.createElement('div');
     const amount = Number(entry.amount_cents || 0);
@@ -541,6 +624,7 @@ function renderAll() {
   setPortalNavigation();
   renderProfile();
   renderBalances();
+  renderEconomy();
   renderRecipientOptions();
   renderActivity();
   renderMarket();
@@ -606,6 +690,56 @@ function renderLocalState(message = localSavedMessage()) {
   saveDemoState();
   renderAll();
   $('portal-status').textContent = message;
+}
+
+function onEconomyBoroughChange(event) {
+  const boroughId = event.currentTarget.value;
+  if (!boroughIds.has(boroughId)) {
+    event.currentTarget.value = state.member.economy.boroughId;
+    setMessage('economy-message', 'Choose one of the five boroughs in the in-app policy.', 'error');
+    return;
+  }
+  state.member.economy = { ...normalizeEconomyProfile(state.member.economy), boroughId };
+  renderLocalState('Updated the home borough in this browser only. No balances changed.');
+  setMessage('economy-message', 'Borough saved locally. The estimate changed; the game clock and balances did not.', 'success');
+}
+
+function onEconomyAdvance() {
+  const economy = normalizeEconomyProfile(state.member.economy);
+  let settlement;
+  try {
+    settlement = simulateNextMonth({
+      currentMonthId: economy.currentMonthId,
+      boroughId: economy.boroughId,
+      walletCents: state.member.wallet_cents
+    });
+  } catch (error) {
+    setMessage('economy-message', error.message || 'This game month could not be posted.', 'error');
+    return;
+  }
+
+  const postedAt = new Date().toISOString();
+  const summary = {
+    monthId: settlement.monthId,
+    boroughId: settlement.boroughId,
+    ...Object.fromEntries(economyHistoryFields.map((field) => [field, settlement[field]])),
+    processedAt: postedAt
+  };
+  state.member.wallet_cents = settlement.closingWalletCents;
+  state.member.economy = {
+    ...economy,
+    currentMonthId: settlement.monthId,
+    history: [summary, ...economy.history].slice(0, 12)
+  };
+  const month = formatGameMonth(settlement.monthId);
+  addActivity(state.member, 'paycheck', `${settlement.jobName} gross wages for ${month} · ${settlement.hoursPerMonth} hours at ${formatOrbs(settlement.hourlyRateCents)}/hour`, settlement.grossPayCents);
+  addActivity(state.member, 'tax', `${month} in-app withholding · ${settlement.taxRateBps / 100}% of gross pay`, -settlement.taxWithheldCents);
+  addActivity(state.member, 'rent', `${month} ${settlement.boroughName} room-share rent`, -settlement.rentCents);
+  addActivity(state.member, 'transit', `${month} transit bill`, -settlement.transitCents);
+  addActivity(state.member, 'food', `${month} food bill`, -settlement.foodCents);
+  addActivity(state.member, 'utilities', `${month} utilities bill`, -settlement.utilitiesCents);
+  renderLocalState(`Posted ${month} in-app paycheck, withholding, and bills to the local wallet. No real payment was made.`);
+  setMessage('economy-message', `${month} posted locally. Net cash flow: ${formatSignedOrbs(settlement.netCashFlowCents)}; savings were unchanged.`, 'success');
 }
 
 function onTransfer(event) {
@@ -781,6 +915,8 @@ function initialize() {
   $('reset-demo-button').addEventListener('click', resetLocalDemo);
   $('transfer-form').addEventListener('submit', onTransfer);
   $('move-form').addEventListener('submit', onMove);
+  $('economy-borough').addEventListener('change', onEconomyBoroughChange);
+  $('economy-advance-button').addEventListener('click', onEconomyAdvance);
   $('trade-form').addEventListener('submit', onTrade);
   $('savings-goal-form').addEventListener('submit', onGoalSubmit);
   $('savings-goal-cancel').addEventListener('click', resetGoalForm);
@@ -863,9 +999,11 @@ function initialize() {
   window.addEventListener('storage', (event) => {
     if (event.key !== STORAGE_KEY || !event.newValue) return;
     try {
+      if (window.localStorage.getItem(STORAGE_KEY) !== event.newValue) return;
       const updated = normalizeDemoState(JSON.parse(event.newValue));
       if (!updated) return;
-      state.demo = updated; renderAll(); showPortalPage(pageFromUrl(window.location.href));
+      state.demo = updated;
+      renderAll(); showPortalPage(pageFromUrl(window.location.href));
     } catch { /* Ignore invalid cross-tab local test data. */ }
   });
   updateTradeEstimate();
