@@ -88,6 +88,7 @@ test('Look Studio keeps its existing 14 style controls and accessible editor reg
   assert.doesNotMatch(advancedSection, /\sopen(?:\s|=|>)/, 'page overrides are collapsed by default');
   assert.match(html, /data-look-style-description/);
   assert.equal([...html.matchAll(/data-look-output-for=/g)].length, 3);
+  assert.equal([...html.matchAll(/data-look-output-suffix=" px"/g)].length, 3);
   assert.match(html, /summary>Advanced: customize per page/);
   assert.match(html, /data-look-page-scope-option="overview"/);
   assert.match(html, /data-look-scope/);
