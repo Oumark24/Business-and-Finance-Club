@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  APARTMENT_OPTIONS,
   BOROUGH_POLICIES,
   DEFAULT_BOROUGH_ID,
+  DEFAULT_APARTMENT_ID,
   DEFAULT_GAME_MONTH_ID,
+  DEFAULT_JOB_ID,
+  JOB_OPTIONS,
   STARTER_JOB,
   calculateMonthlyPolicy,
   formatGameMonth,
@@ -49,6 +53,37 @@ test('borough rent policy changes cash flow without changing the starter paychec
   }
 });
 
+test('fictional job and apartment choices feed the next-month forecast using stable IDs', () => {
+  assert.equal(DEFAULT_JOB_ID, 'cafe-assistant');
+  assert.equal(DEFAULT_APARTMENT_ID, 'shared-room');
+  assert.ok(JOB_OPTIONS.some(({ id }) => id === DEFAULT_JOB_ID));
+  assert.ok(APARTMENT_OPTIONS.some(({ id }) => id === DEFAULT_APARTMENT_ID));
+
+  const queensGroceryRoom = calculateMonthlyPolicy('queens', 'grocery-clerk', 'shared-room');
+  assert.equal(queensGroceryRoom.jobName, 'Grocery clerk');
+  assert.equal(queensGroceryRoom.apartmentName, 'Shared room');
+  assert.equal(queensGroceryRoom.grossPayCents, 176000);
+  assert.equal(queensGroceryRoom.taxWithheldCents, 17600);
+  assert.equal(queensGroceryRoom.rentCents, 72500);
+  assert.equal(queensGroceryRoom.netCashFlowCents, 43400);
+
+  const bronxStudio = calculateMonthlyPolicy('bronx', 'cafe-assistant', 'studio-apartment');
+  assert.equal(bronxStudio.rentCents, 114000);
+  assert.equal(bronxStudio.netCashFlowCents, -12500);
+
+  const settlement = simulateNextMonth({
+    currentMonthId: '2026-11',
+    boroughId: 'queens',
+    jobId: 'grocery-clerk',
+    apartmentId: 'shared-room',
+    walletCents: 150000
+  });
+  assert.equal(settlement.monthId, '2026-12');
+  assert.equal(settlement.jobId, 'grocery-clerk');
+  assert.equal(settlement.apartmentId, 'shared-room');
+  assert.equal(settlement.closingWalletCents, 193400);
+});
+
 test('game clock advances one deterministic month and rolls over years', () => {
   assert.equal(DEFAULT_GAME_MONTH_ID, '2026-11');
   assert.equal(formatGameMonth(DEFAULT_GAME_MONTH_ID), 'November 2026');
@@ -76,5 +111,7 @@ test('month and policy functions reject malformed inputs instead of silently gue
   assert.throws(() => nextGameMonthId('2026-00'), RangeError);
   assert.throws(() => nextGameMonthId('9999-12'), RangeError);
   assert.throws(() => calculateMonthlyPolicy('not-a-borough'), RangeError);
+  assert.throws(() => calculateMonthlyPolicy('bronx', 'not-a-job'), RangeError);
+  assert.throws(() => calculateMonthlyPolicy('bronx', 'cafe-assistant', 'not-an-apartment'), RangeError);
   assert.throws(() => simulateNextMonth({ currentMonthId: '2026-11', boroughId: 'bronx', walletCents: 1.5 }), RangeError);
 });
