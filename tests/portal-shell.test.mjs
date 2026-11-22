@@ -65,6 +65,23 @@ test('Look Studio keeps its existing 14 style controls and accessible editor reg
   const actualStyleIds = [...html.matchAll(/<button\b(?=[^>]*\bdata-look-setting="style")([^>]*)>/g)]
     .map(([, attributes]) => attributes.match(/\bdata-look-value="([^"]+)"/)?.[1]);
   assert.deepEqual(actualStyleIds, expectedStyleIds);
+  assert.deepEqual([...html.matchAll(/data-look-quick-look="([^"]+)"/g)].map(([, id]) => id), [
+    'default', 'light', 'high-contrast', 'minimal'
+  ]);
+  assert.deepEqual([...html.matchAll(/<button\b(?=[^>]*\brole="tab")([^>]*)>/g)]
+    .map(([, attributes]) => attributes.match(/\bid="([^"]+)"/)?.[1])
+    .filter((id) => id?.startsWith('look-tab-')), [
+    'look-tab-style', 'look-tab-color', 'look-tab-details', 'look-tab-saved'
+  ]);
+  const stylePanel = html.match(/<div\b(?=[^>]*\bid="look-panel-style")([^>]*)>/)?.[0] ?? '';
+  const colorPanel = html.match(/<div\b(?=[^>]*\bid="look-panel-color")([^>]*)>/)?.[0] ?? '';
+  assert.match(stylePanel, /role="tabpanel"/);
+  assert.doesNotMatch(stylePanel, /\shidden(?:\s|>|=)/);
+  assert.match(colorPanel, /role="tabpanel"[^>]*\shidden(?:\s|>|=)/);
+  assert.match(html, /data-look-style-description/);
+  assert.equal([...html.matchAll(/data-look-output-for=/g)].length, 3);
+  assert.match(html, /summary>Advanced: customize per page/);
+  assert.match(html, /data-look-page-scope-option="overview"/);
   assert.match(html, /data-look-scope/);
   assert.match(html, /id="look-message"[^>]*role="status"[^>]*aria-live="polite"/);
   const gallery = html.match(/<([a-z][a-z0-9-]*)\b[^>]*id="look-gallery-list"[^>]*>/);
@@ -81,9 +98,9 @@ test('mobile navigation has four quick routes and an accessible More control', (
   assert.match(bottomNav, /id="nav-toggle"[^>]*aria-controls="portal-nav"/);
 });
 
-test('demo admin tabpanels are connected to their tabs and Svelte components compile cleanly', async () => {
+test('Admin and Look Studio tabpanels are connected to their tabs and Svelte components compile cleanly', async () => {
   const panels = [...html.matchAll(/<([a-z][a-z0-9-]*)\b([^>]*)\brole="tabpanel"([^>]*)>/g)];
-  assert.equal(panels.length, 4);
+  assert.equal(panels.length, 8);
   for (const [, tag, beforeRole, afterRole] of panels) {
     const attributes = `${beforeRole}${afterRole}`;
     const panelId = attributes.match(/\bid="([^"]+)"/)?.[1];
