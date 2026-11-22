@@ -169,7 +169,7 @@
           <h3 id="look-detail-shape-title">Shape</h3>
           <div class="look-setting-grid">
             <div class="look-control-item">
-              <div class="look-control-label-row"><label for="look-radius">Corner radius</label><span class="look-control-tools"><output for="look-radius" data-look-output-for="radius">16 px</output><button class="look-control-reset" type="button" data-look-reset-setting="radius" aria-label="Reset corner radius" hidden>Reset</button></span></div>
+              <div class="look-control-label-row"><label for="look-radius">Corner radius</label><span class="look-control-tools"><output for="look-radius" data-look-output-for="radius" data-look-output-suffix=" px">16 px</output><button class="look-control-reset" type="button" data-look-reset-setting="radius" aria-label="Reset corner radius" hidden>Reset</button></span></div>
               <input id="look-radius" class="control" type="range" min="8" max="28" step="1" data-look-setting="radius" value="16" />
             </div>
             <div class="look-control-item">
@@ -191,11 +191,11 @@
           <h3 id="look-detail-icons-title">Icons</h3>
           <div class="look-setting-grid">
             <div class="look-control-item">
-              <div class="look-control-label-row"><label for="look-icon-size">Icon size</label><span class="look-control-tools"><output for="look-icon-size" data-look-output-for="icons.size">18 px</output><button class="look-control-reset" type="button" data-look-reset-setting="icons.size" aria-label="Reset icon size" hidden>Reset</button></span></div>
+              <div class="look-control-label-row"><label for="look-icon-size">Icon size</label><span class="look-control-tools"><output for="look-icon-size" data-look-output-for="icons.size" data-look-output-suffix=" px">18 px</output><button class="look-control-reset" type="button" data-look-reset-setting="icons.size" aria-label="Reset icon size" hidden>Reset</button></span></div>
               <input id="look-icon-size" class="control" type="range" min="14" max="28" step="1" data-look-setting="icons.size" value="18" />
             </div>
             <div class="look-control-item">
-              <div class="look-control-label-row"><label for="look-icon-stroke">Icon stroke</label><span class="look-control-tools"><output for="look-icon-stroke" data-look-output-for="icons.strokeWidth">1.8 px</output><button class="look-control-reset" type="button" data-look-reset-setting="icons.strokeWidth" aria-label="Reset icon stroke" hidden>Reset</button></span></div>
+              <div class="look-control-label-row"><label for="look-icon-stroke">Icon stroke</label><span class="look-control-tools"><output for="look-icon-stroke" data-look-output-for="icons.strokeWidth" data-look-output-suffix=" px">1.8 px</output><button class="look-control-reset" type="button" data-look-reset-setting="icons.strokeWidth" aria-label="Reset icon stroke" hidden>Reset</button></span></div>
               <input id="look-icon-stroke" class="control" type="range" min="1" max="2.5" step="0.1" data-look-setting="icons.strokeWidth" value="1.8" />
             </div>
           </div>
