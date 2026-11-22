@@ -154,6 +154,120 @@ test('local testing starts with a fictional 1,500-Orb wallet and sample roster i
   assert.equal(demo.version, 1);
   assert.equal(demo.active_member_id, 'test-student');
   assert.ok(demo.members.some((member) => member.id === 'sample-jordan'));
+  assert.equal(browserWindow.document.getElementById('economy-setup-panel').hidden, false);
+  assert.equal(demo.members.find((member) => member.id === 'test-student').economy.setupStatus, 'new');
+});
+
+test('first-run setup saves borough, job and apartment without changing balances, month, history or activity', async () => {
+  const initial = storedDemo().members.find((member) => member.id === 'test-student');
+  const snapshot = {
+    wallet: initial.wallet_cents,
+    savings: initial.savings_cents,
+    month: initial.economy.currentMonthId,
+    history: initial.economy.history,
+    activity: initial.activity
+  };
+  browserWindow.document.getElementById('economy-setup-borough').value = 'queens';
+  browserWindow.document.getElementById('economy-setup-job').value = 'grocery-clerk';
+  browserWindow.document.getElementById('economy-setup-apartment').value = 'shared-room';
+  submit('economy-setup-form');
+
+  let saved = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(saved.economy.setupStatus, 'complete');
+  assert.equal(saved.economy.boroughId, 'queens');
+  assert.equal(saved.economy.jobId, 'grocery-clerk');
+  assert.equal(saved.economy.apartmentId, 'shared-room');
+  assert.equal(saved.wallet_cents, snapshot.wallet);
+  assert.equal(saved.savings_cents, snapshot.savings);
+  assert.equal(saved.economy.currentMonthId, snapshot.month);
+  assert.deepEqual(saved.economy.history, snapshot.history);
+  assert.deepEqual(saved.activity, snapshot.activity);
+  assert.equal(browserWindow.document.getElementById('economy-gross-pay').textContent, '+◈1,760.00');
+  assert.equal(browserWindow.document.getElementById('economy-rent').textContent, '−◈725.00');
+  assert.equal(browserWindow.document.getElementById('economy-net-flow').textContent, '+◈434.00');
+  assert.equal(browserWindow.document.getElementById('economy-setup-panel').hidden, true);
+
+  await reloadAppWithCurrentStorage();
+  saved = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(browserWindow.document.getElementById('economy-setup-borough').value, 'queens');
+  assert.equal(browserWindow.document.getElementById('economy-setup-job').value, 'grocery-clerk');
+  assert.equal(browserWindow.document.getElementById('economy-setup-apartment').value, 'shared-room');
+  assert.equal(browserWindow.document.getElementById('economy-current-month').textContent, 'November 2026');
+  assert.equal(saved.wallet_cents, snapshot.wallet);
+  assert.equal(saved.savings_cents, snapshot.savings);
+});
+
+test('setup can be skipped, reopened, cancelled, and later saved without blocking the app', () => {
+  const initial = storedDemo().members.find((member) => member.id === 'test-student');
+  browserWindow.document.getElementById('economy-setup-dismiss').click();
+  assert.equal(browserWindow.document.getElementById('economy-setup-panel').hidden, true);
+  assert.equal(browserWindow.document.getElementById('economy-setup-edit').hidden, false);
+  let saved = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(saved.economy.setupStatus, 'skipped');
+  assert.equal(saved.wallet_cents, initial.wallet_cents);
+  assert.equal(saved.savings_cents, initial.savings_cents);
+  assert.equal(saved.economy.currentMonthId, initial.economy.currentMonthId);
+
+  browserWindow.document.getElementById('economy-setup-edit').click();
+  assert.equal(browserWindow.document.getElementById('economy-setup-panel').hidden, false);
+  browserWindow.document.getElementById('economy-setup-borough').value = 'manhattan';
+  browserWindow.document.getElementById('economy-setup-dismiss').click();
+  assert.equal(browserWindow.document.getElementById('economy-setup-panel').hidden, true);
+  saved = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(saved.economy.boroughId, 'bronx', 'cancel discards unsaved form values');
+
+  browserWindow.document.getElementById('economy-setup-edit').click();
+  browserWindow.document.getElementById('economy-setup-borough').value = 'brooklyn';
+  browserWindow.document.getElementById('economy-setup-job').value = 'library-aide';
+  browserWindow.document.getElementById('economy-setup-apartment').value = 'private-room';
+  submit('economy-setup-form');
+  saved = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(saved.economy.setupStatus, 'complete');
+  assert.equal(saved.economy.boroughId, 'brooklyn');
+  assert.equal(saved.economy.jobId, 'library-aide');
+  assert.equal(saved.economy.apartmentId, 'private-room');
+  assert.equal(saved.wallet_cents, initial.wallet_cents);
+  assert.equal(saved.savings_cents, initial.savings_cents);
+});
+
+test('older local economy history survives the setup migration and an edit after reload', async () => {
+  const previous = storedDemo();
+  const student = previous.members.find((member) => member.id === 'test-student');
+  const oldHistory = [{
+    monthId: '2026-12', boroughId: 'brooklyn', grossPayCents: 160000, taxWithheldCents: 16000,
+    netPayCents: 144000, rentCents: 85000, transitCents: 10000, foodCents: 25000,
+    utilitiesCents: 7500, totalBillsCents: 127500, netCashFlowCents: 16500,
+    openingWalletCents: 150000, closingWalletCents: 166500, processedAt: '2026-12-01T00:00:00.000Z'
+  }];
+  student.wallet_cents = 166500;
+  student.savings_cents = 2500;
+  student.economy = { currentMonthId: '2026-12', boroughId: 'brooklyn', history: oldHistory };
+  const startingActivity = student.activity;
+  const raw = JSON.stringify(previous);
+  browserWindow.localStorage.setItem(DEMO_KEY, raw);
+  const event = new browserWindow.Event('storage');
+  Object.defineProperties(event, { key: { value: DEMO_KEY }, newValue: { value: raw } });
+  browserWindow.dispatchEvent(event);
+
+  assert.equal(browserWindow.document.getElementById('economy-current-month').textContent, 'December 2026');
+  assert.equal(browserWindow.document.getElementById('economy-setup-borough').value, 'brooklyn');
+  browserWindow.document.getElementById('economy-setup-borough').value = 'queens';
+  browserWindow.document.getElementById('economy-setup-job').value = 'grocery-clerk';
+  browserWindow.document.getElementById('economy-setup-apartment').value = 'private-room';
+  submit('economy-setup-form');
+
+  let saved = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(saved.wallet_cents, 166500);
+  assert.equal(saved.savings_cents, 2500);
+  assert.equal(saved.economy.currentMonthId, '2026-12');
+  assert.deepEqual(saved.economy.history, oldHistory);
+  assert.deepEqual(saved.activity, startingActivity);
+  await reloadAppWithCurrentStorage();
+  saved = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(saved.economy.currentMonthId, '2026-12');
+  assert.deepEqual(saved.economy.history, oldHistory);
+  assert.equal(saved.wallet_cents, 166500);
+  assert.equal(saved.savings_cents, 2500);
 });
 
 test('previous local profiles remain unchanged in storage and load after a reload without losing balances or profile data', async () => {
@@ -216,8 +330,8 @@ test('stale storage events are ignored before a later local edit can roll back b
   const staleEvent = new browserWindow.Event('storage');
   Object.defineProperties(staleEvent, { key: { value: DEMO_KEY }, newValue: { value: staleSnapshot } });
   browserWindow.dispatchEvent(staleEvent);
-  browserWindow.document.getElementById('economy-borough').value = 'brooklyn';
-  browserWindow.document.getElementById('economy-borough').dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  browserWindow.document.getElementById('economy-setup-borough').value = 'brooklyn';
+  submit('economy-setup-form');
 
   const persisted = storedDemo().members.find((member) => member.id === 'test-student');
   assert.equal(persisted.wallet_cents, 148000);
@@ -230,9 +344,9 @@ test('borough selection changes the estimate, then one month posts exact local p
   const initial = storedDemo().members.find((member) => member.id === 'test-student');
   const initialWallet = initial.wallet_cents;
   const initialSavings = initial.savings_cents;
-  const borough = browserWindow.document.getElementById('economy-borough');
+  const borough = browserWindow.document.getElementById('economy-setup-borough');
   borough.value = 'manhattan';
-  borough.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  submit('economy-setup-form');
 
   assert.equal(browserWindow.document.getElementById('economy-current-month').textContent, 'November 2026');
   assert.equal(browserWindow.document.getElementById('economy-next-month').textContent, 'December 2026');
@@ -264,6 +378,29 @@ test('borough selection changes the estimate, then one month posts exact local p
   });
   assert.match(browserWindow.document.getElementById('economy-last-posted').textContent, /December 2026.*−◈85\.00.*◈1,415\.00/);
   assert.match(browserWindow.document.getElementById('economy-message').textContent, /posted locally/i);
+  assert.equal(networkCalls, 0);
+});
+
+test('saved non-default job and apartment drive payroll, rent and settlement history', () => {
+  const initial = storedDemo().members.find((member) => member.id === 'test-student');
+  browserWindow.document.getElementById('economy-setup-borough').value = 'queens';
+  browserWindow.document.getElementById('economy-setup-job').value = 'grocery-clerk';
+  browserWindow.document.getElementById('economy-setup-apartment').value = 'private-room';
+  submit('economy-setup-form');
+  assert.equal(browserWindow.document.getElementById('economy-net-flow').textContent, '+◈107.75');
+
+  browserWindow.document.getElementById('economy-advance-button').click();
+  const posted = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(posted.wallet_cents, initial.wallet_cents + 10775);
+  assert.equal(posted.savings_cents, initial.savings_cents);
+  assert.equal(posted.economy.currentMonthId, '2026-12');
+  assert.equal(posted.economy.history[0].jobId, 'grocery-clerk');
+  assert.equal(posted.economy.history[0].apartmentId, 'private-room');
+  assert.equal(posted.economy.history[0].grossPayCents, 176000);
+  assert.equal(posted.economy.history[0].rentCents, 105125);
+  assert.equal(posted.economy.history[0].netCashFlowCents, 10775);
+  assert.match(posted.activity.find((entry) => entry.kind === 'paycheck').memo, /Grocery clerk gross wages/);
+  assert.match(posted.activity.find((entry) => entry.kind === 'rent').memo, /Queens Private room rent/);
   assert.equal(networkCalls, 0);
 });
 
