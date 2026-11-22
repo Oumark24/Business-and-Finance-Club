@@ -121,10 +121,13 @@
       <div class="economy-metric economy-net-metric" id="economy-net-metric" data-sign="positive">
         <dt>Net monthly cash flow</dt><dd id="economy-net-flow">+◈415.00</dd>
       </div>
+      <div class="economy-metric economy-interest-metric" data-sign="positive">
+        <dt>Monthly savings interest estimate · fictional 2% APR</dt><dd id="economy-savings-interest-estimate">+◈0.00</dd>
+      </div>
     </dl>
 
     <p class="status-box economy-last-posted" id="economy-last-posted">No month posted yet. Your current wallet and savings stay unchanged until you advance the game clock.</p>
-    <p class="economy-policy-note">These are fictional Orbs and fixed in-app policy figures—not current NYC prices, real taxes, or financial advice. Advancing updates only this browser; it never sends a real payment.</p>
+    <p class="economy-policy-note">These are fictional Orbs and fixed in-app policy figures—not current NYC prices, real taxes, or financial advice. Savings interest is estimated as the current savings balance × 2% APR ÷ 12, rounded to the nearest cent (half up), and credited once when a game month advances. Advancing updates only this browser; it never sends a real payment.</p>
     <div class="form-message" id="economy-message" role="status" aria-live="polite"></div>
   </section>
 
