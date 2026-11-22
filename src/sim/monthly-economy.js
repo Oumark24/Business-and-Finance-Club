@@ -1,13 +1,23 @@
 export const DEFAULT_GAME_MONTH_ID = '2026-11';
 export const DEFAULT_BOROUGH_ID = 'bronx';
+export const DEFAULT_JOB_ID = 'cafe-assistant';
+export const DEFAULT_APARTMENT_ID = 'shared-room';
 export const TAX_WITHHOLDING_BPS = 1000;
 
-export const STARTER_JOB = Object.freeze({
-  id: 'cafe-assistant',
-  name: 'Café assistant',
-  hoursPerMonth: 80,
-  hourlyRateCents: 2000
-});
+export const JOB_OPTIONS = Object.freeze([
+  Object.freeze({ id: 'cafe-assistant', name: 'Café assistant', hoursPerMonth: 80, hourlyRateCents: 2000 }),
+  Object.freeze({ id: 'grocery-clerk', name: 'Grocery clerk', hoursPerMonth: 80, hourlyRateCents: 2200 }),
+  Object.freeze({ id: 'library-aide', name: 'Library aide', hoursPerMonth: 64, hourlyRateCents: 2250 }),
+  Object.freeze({ id: 'bike-courier', name: 'Bike courier', hoursPerMonth: 72, hourlyRateCents: 2100 })
+]);
+
+export const STARTER_JOB = JOB_OPTIONS.find(({ id }) => id === DEFAULT_JOB_ID);
+
+export const APARTMENT_OPTIONS = Object.freeze([
+  Object.freeze({ id: 'shared-room', name: 'Shared room', rentMultiplierBps: 10000 }),
+  Object.freeze({ id: 'private-room', name: 'Private room', rentMultiplierBps: 14500 }),
+  Object.freeze({ id: 'studio-apartment', name: 'Studio apartment', rentMultiplierBps: 19000 })
+]);
 
 export const MONTHLY_BILL_POLICY = Object.freeze({
   transitCents: 10000,
@@ -24,6 +34,8 @@ export const BOROUGH_POLICIES = Object.freeze([
 ]);
 
 const boroughById = new Map(BOROUGH_POLICIES.map((borough) => [borough.id, borough]));
+const jobById = new Map(JOB_OPTIONS.map((job) => [job.id, job]));
+const apartmentById = new Map(APARTMENT_OPTIONS.map((apartment) => [apartment.id, apartment]));
 
 export function isValidGameMonthId(monthId) {
   if (typeof monthId !== 'string') return false;
@@ -52,14 +64,23 @@ export function formatGameMonth(monthId) {
   return `${monthName} ${String(year).padStart(4, '0')}`;
 }
 
-export function calculateMonthlyPolicy(boroughId = DEFAULT_BOROUGH_ID) {
+export function calculateMonthlyPolicy(
+  boroughId = DEFAULT_BOROUGH_ID,
+  jobId = DEFAULT_JOB_ID,
+  apartmentId = DEFAULT_APARTMENT_ID
+) {
   const borough = boroughById.get(boroughId);
+  const job = jobById.get(jobId);
+  const apartment = apartmentById.get(apartmentId);
   if (!borough) throw new RangeError('Choose one of the five boroughs in the in-app policy.');
+  if (!job) throw new RangeError('Choose one of the fictional jobs in the in-app policy.');
+  if (!apartment) throw new RangeError('Choose one of the fictional apartment types in the in-app policy.');
 
-  const grossPayCents = STARTER_JOB.hoursPerMonth * STARTER_JOB.hourlyRateCents;
+  const grossPayCents = job.hoursPerMonth * job.hourlyRateCents;
   const taxWithheldCents = Math.round(grossPayCents * TAX_WITHHOLDING_BPS / 10000);
   const netPayCents = grossPayCents - taxWithheldCents;
-  const totalBillsCents = borough.roomRentCents
+  const rentCents = Math.round(borough.roomRentCents * apartment.rentMultiplierBps / 10000);
+  const totalBillsCents = rentCents
     + MONTHLY_BILL_POLICY.transitCents
     + MONTHLY_BILL_POLICY.foodCents
     + MONTHLY_BILL_POLICY.utilitiesCents;
@@ -67,15 +88,17 @@ export function calculateMonthlyPolicy(boroughId = DEFAULT_BOROUGH_ID) {
   return {
     boroughId: borough.id,
     boroughName: borough.name,
-    jobId: STARTER_JOB.id,
-    jobName: STARTER_JOB.name,
-    hoursPerMonth: STARTER_JOB.hoursPerMonth,
-    hourlyRateCents: STARTER_JOB.hourlyRateCents,
+    jobId: job.id,
+    jobName: job.name,
+    hoursPerMonth: job.hoursPerMonth,
+    hourlyRateCents: job.hourlyRateCents,
+    apartmentId: apartment.id,
+    apartmentName: apartment.name,
     taxRateBps: TAX_WITHHOLDING_BPS,
     grossPayCents,
     taxWithheldCents,
     netPayCents,
-    rentCents: borough.roomRentCents,
+    rentCents,
     transitCents: MONTHLY_BILL_POLICY.transitCents,
     foodCents: MONTHLY_BILL_POLICY.foodCents,
     utilitiesCents: MONTHLY_BILL_POLICY.utilitiesCents,
@@ -87,11 +110,13 @@ export function calculateMonthlyPolicy(boroughId = DEFAULT_BOROUGH_ID) {
 export function simulateNextMonth({
   currentMonthId = DEFAULT_GAME_MONTH_ID,
   boroughId = DEFAULT_BOROUGH_ID,
+  jobId = DEFAULT_JOB_ID,
+  apartmentId = DEFAULT_APARTMENT_ID,
   walletCents
 }) {
   if (!Number.isSafeInteger(walletCents)) throw new RangeError('The wallet balance must be stored as integer cents.');
   const monthId = nextGameMonthId(currentMonthId);
-  const policy = calculateMonthlyPolicy(boroughId);
+  const policy = calculateMonthlyPolicy(boroughId, jobId, apartmentId);
   const closingWalletCents = walletCents + policy.netCashFlowCents;
   if (!Number.isSafeInteger(closingWalletCents)) throw new RangeError('The simulated wallet balance is outside the supported range.');
 
