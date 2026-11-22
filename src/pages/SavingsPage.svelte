@@ -4,7 +4,7 @@
     <div class="grid cards-two">
       <form class="panel form-card" id="savings-goal-form">
         <h3>Set a savings target</h3>
-        <div class="card-intro">Track a fictional goal in this browser. Goal actions change only goal details; they never move Orbs.</div>
+        <div class="card-intro">Create or edit a fictional target. To fund it, use the contribution control on a goal below; contributions move Orbs from your wallet into savings.</div>
         <div class="field">
           <label for="savings-goal-name">Goal name</label>
           <input class="control" id="savings-goal-name" name="goalName" maxlength="80" autocomplete="off" placeholder="For example, club trip" required>
@@ -21,7 +21,7 @@
       </form>
       <section class="panel portfolio-card" aria-labelledby="savings-goal-list-title">
         <h3 id="savings-goal-list-title">Your savings goals</h3>
-        <div class="card-intro" id="goal-list-intro">Progress uses this persona’s fictional browser-local savings balance. It is not shared or backed up.</div>
+        <div class="card-intro" id="goal-list-intro">Goal balances are earmarks within your local savings, capped at each target and protected from savings-to-wallet withdrawals. A fictional 2% APR applies to total savings; interest is credited to general savings, not individual goals. Older targets keep their shared-savings display until first funded.</div>
         <div id="savings-goal-list" class="activity-list"><div class="empty">No savings targets yet. Add one to get started.</div></div>
       </section>
     </div>
