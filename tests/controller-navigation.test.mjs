@@ -16,6 +16,7 @@ let vite;
 let browserWindow;
 let originalGlobals;
 let cacheDir;
+let renderedAppBody;
 let networkCalls = 0;
 let mobileViewport = true;
 
@@ -27,6 +28,47 @@ function submit(formId) {
 
 function storedDemo() {
   return JSON.parse(browserWindow.localStorage.getItem(DEMO_KEY));
+}
+
+async function reloadAppWithCurrentStorage() {
+  const previousWindow = browserWindow;
+  const nextWindow = new Window({ url: baseUrl });
+  nextWindow.matchMedia = (media) => ({
+    media,
+    matches: media === '(max-width: 760px)' && mobileViewport,
+    onchange: null,
+    addListener() {},
+    removeListener() {},
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() { return true; }
+  });
+  nextWindow.requestAnimationFrame = (callback) => { callback(0); return 1; };
+  nextWindow.cancelAnimationFrame = () => {};
+  nextWindow.confirm = () => true;
+  const fakeFetch = async () => { networkCalls += 1; throw new Error('This browser-local app must not make network requests.'); };
+  nextWindow.fetch = fakeFetch;
+  for (let index = 0; index < previousWindow.localStorage.length; index += 1) {
+    const key = previousWindow.localStorage.key(index);
+    nextWindow.localStorage.setItem(key, previousWindow.localStorage.getItem(key));
+  }
+  nextWindow.document.body.innerHTML = renderedAppBody;
+  browserWindow = nextWindow;
+  const injected = {
+    window: nextWindow,
+    document: nextWindow.document,
+    navigator: nextWindow.navigator,
+    Option: nextWindow.Option,
+    requestAnimationFrame: nextWindow.requestAnimationFrame.bind(nextWindow),
+    fetch: fakeFetch
+  };
+  for (const [key, value] of Object.entries(injected)) {
+    Object.defineProperty(globalThis, key, { configurable: true, enumerable: true, writable: true, value });
+  }
+  const reloadUrl = new URL('../app.js', import.meta.url);
+  reloadUrl.searchParams.set('reload', `${Date.now()}-${Math.random()}`);
+  await import(reloadUrl.href);
+  previousWindow.close();
 }
 
 before(async () => {
@@ -70,7 +112,8 @@ before(async () => {
   });
   const { render } = await vite.ssrLoadModule('svelte/server');
   const { default: ProductApp } = await vite.ssrLoadModule('/src/AuthenticatedApp.svelte');
-  browserWindow.document.body.innerHTML = render(ProductApp).body;
+  renderedAppBody = render(ProductApp).body;
+  browserWindow.document.body.innerHTML = renderedAppBody;
   await vite.ssrLoadModule('/app.js');
 });
 
@@ -113,11 +156,20 @@ test('local testing starts with a fictional 1,500-Orb wallet and sample roster i
   assert.ok(demo.members.some((member) => member.id === 'sample-jordan'));
 });
 
-test('previous local profile IDs migrate without losing the saved balance', () => {
+test('previous local profiles remain unchanged in storage and load after a reload without losing balances or profile data', async () => {
   const previous = storedDemo();
   const student = previous.members.find((member) => member.id === 'test-student');
   const admin = previous.members.find((member) => member.id === 'test-admin');
-  student.id = 'demo-student'; student.display_name = 'Demo Student'; student.wallet_cents = 142500;
+  student.id = 'demo-student'; student.display_name = 'Demo Student'; student.wallet_cents = 142500; student.savings_cents = 32750;
+  delete student.economy;
+  const profileSnapshot = {
+    goals: [{ id: 'saved-goal', goal_name: 'College fund', target_cents: 75000, created_at: '2026-11-01T00:00:00.000Z' }],
+    positions: [{ symbol: 'ORB', shares: 2, cost_basis_cents: 2400, updated_at: '2026-11-01T00:00:00.000Z' }],
+    trades: [{ id: 'saved-trade', symbol: 'ORB', side: 'buy', shares: 2, price_cents: 1200, gross_cents: 2400, fee_cents: 12, placed_at: '2026-11-01T00:00:00.000Z' }],
+    proposals: [{ id: 'saved-idea', business_name: 'Saved idea', category: 'Retail', problem_statement: 'A saved local problem statement.', offering: 'A saved local offering description.', operating_plan: 'A saved local operating plan.', status: 'local_demo', created_at: '2026-11-01T00:00:00.000Z' }]
+  };
+  Object.assign(student, profileSnapshot);
+  student.activity.push({ id: 'saved-activity', kind: 'move', memo: 'Saved local activity', amount_cents: 500, created_at: '2026-11-01T00:00:00.000Z' });
   admin.id = 'demo-admin'; admin.display_name = 'Demo Admin';
   previous.active_member_id = 'demo-student';
   const raw = JSON.stringify(previous);
@@ -128,7 +180,91 @@ test('previous local profile IDs migrate without losing the saved balance', () =
   assert.equal(browserWindow.document.getElementById('profile-id').textContent, 'test-student');
   assert.equal(browserWindow.document.getElementById('member-name').textContent, 'Test Student');
   assert.equal(browserWindow.document.getElementById('wallet-balance').textContent, '◈1,425.00');
+  assert.equal(browserWindow.document.getElementById('savings-balance').textContent, '◈327.50');
   assert.equal(browserWindow.document.getElementById('demo-persona-select').value, 'test-student');
+  assert.equal(browserWindow.localStorage.getItem(DEMO_KEY), raw, 'normalization leaves the legacy storage shape untouched');
+
+  await reloadAppWithCurrentStorage();
+  assert.equal(browserWindow.document.getElementById('profile-id').textContent, 'test-student');
+  assert.equal(browserWindow.document.getElementById('member-name').textContent, 'Test Student');
+  assert.equal(browserWindow.document.getElementById('wallet-balance').textContent, '◈1,425.00');
+  assert.equal(browserWindow.document.getElementById('savings-balance').textContent, '◈327.50');
+  assert.equal(browserWindow.document.getElementById('economy-current-month').textContent, 'November 2026');
+  assert.match(browserWindow.document.getElementById('savings-goal-list').textContent, /College fund/);
+  assert.match(browserWindow.document.getElementById('positions-list').textContent, /2 shares/);
+  assert.equal(browserWindow.localStorage.getItem(DEMO_KEY), raw, 'the original legacy record remains reloadable and unchanged');
+  const storedLegacyStudent = storedDemo().members.find((member) => member.id === 'demo-student');
+  assert.equal(storedLegacyStudent.wallet_cents, 142500);
+  assert.equal(storedLegacyStudent.savings_cents, 32750);
+  assert.deepEqual(storedLegacyStudent.goals, profileSnapshot.goals);
+  assert.deepEqual(storedLegacyStudent.positions, profileSnapshot.positions);
+  assert.deepEqual(storedLegacyStudent.trades, profileSnapshot.trades);
+  assert.deepEqual(storedLegacyStudent.proposals, profileSnapshot.proposals);
+  assert.ok(storedLegacyStudent.activity.some((entry) => entry.id === 'saved-activity'));
+  assert.equal(storedLegacyStudent.economy, undefined);
+  assert.equal(networkCalls, 0);
+});
+
+test('stale storage events are ignored before a later local edit can roll back balances', () => {
+  const staleSnapshot = JSON.stringify(storedDemo());
+  browserWindow.document.getElementById('move-amount').value = '20.00';
+  submit('move-form');
+  const afterMove = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(afterMove.wallet_cents, 148000);
+  assert.equal(afterMove.savings_cents, 2000);
+
+  const staleEvent = new browserWindow.Event('storage');
+  Object.defineProperties(staleEvent, { key: { value: DEMO_KEY }, newValue: { value: staleSnapshot } });
+  browserWindow.dispatchEvent(staleEvent);
+  browserWindow.document.getElementById('economy-borough').value = 'brooklyn';
+  browserWindow.document.getElementById('economy-borough').dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+
+  const persisted = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(persisted.wallet_cents, 148000);
+  assert.equal(persisted.savings_cents, 2000);
+  assert.equal(persisted.economy.boroughId, 'brooklyn');
+  assert.equal(networkCalls, 0);
+});
+
+test('borough selection changes the estimate, then one month posts exact local payroll and bill activity', () => {
+  const initial = storedDemo().members.find((member) => member.id === 'test-student');
+  const initialWallet = initial.wallet_cents;
+  const initialSavings = initial.savings_cents;
+  const borough = browserWindow.document.getElementById('economy-borough');
+  borough.value = 'manhattan';
+  borough.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+
+  assert.equal(browserWindow.document.getElementById('economy-current-month').textContent, 'November 2026');
+  assert.equal(browserWindow.document.getElementById('economy-next-month').textContent, 'December 2026');
+  assert.equal(browserWindow.document.getElementById('economy-rent').textContent, '−◈1,100.00');
+  assert.equal(browserWindow.document.getElementById('economy-net-flow').textContent, '−◈85.00');
+  assert.equal(browserWindow.document.getElementById('wallet-balance').textContent, '◈1,500.00');
+  assert.equal(browserWindow.document.getElementById('savings-balance').textContent, '◈0.00');
+  assert.equal(storedDemo().members.find((member) => member.id === 'test-student').economy.boroughId, 'manhattan');
+
+  browserWindow.document.getElementById('economy-advance-button').click();
+  const posted = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(posted.wallet_cents, initialWallet - 8500);
+  assert.equal(posted.savings_cents, initialSavings);
+  assert.equal(posted.economy.currentMonthId, '2026-12');
+  assert.equal(posted.economy.history.length, 1);
+  assert.deepEqual(
+    Object.fromEntries(['grossPayCents', 'taxWithheldCents', 'netPayCents', 'rentCents', 'transitCents', 'foodCents', 'utilitiesCents', 'totalBillsCents', 'netCashFlowCents'].map((key) => [key, posted.economy.history[0][key]])),
+    { grossPayCents: 160000, taxWithheldCents: 16000, netPayCents: 144000, rentCents: 110000, transitCents: 10000, foodCents: 25000, utilitiesCents: 7500, totalBillsCents: 152500, netCashFlowCents: -8500 }
+  );
+  const settlementActivity = posted.activity.filter((entry) => ['paycheck', 'tax', 'rent', 'transit', 'food', 'utilities'].includes(entry.kind));
+  assert.equal(settlementActivity.length, 6);
+  assert.deepEqual(Object.fromEntries(settlementActivity.map((entry) => [entry.kind, entry.amount_cents])), {
+    utilities: -7500,
+    food: -25000,
+    transit: -10000,
+    rent: -110000,
+    tax: -16000,
+    paycheck: 160000
+  });
+  assert.match(browserWindow.document.getElementById('economy-last-posted').textContent, /December 2026.*−◈85\.00.*◈1,415\.00/);
+  assert.match(browserWindow.document.getElementById('economy-message').textContent, /posted locally/i);
+  assert.equal(networkCalls, 0);
 });
 
 test('demo transfers mutate both fictional local balances and persist without contacting a server', () => {
