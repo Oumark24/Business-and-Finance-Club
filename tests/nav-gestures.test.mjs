@@ -1,28 +1,149 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import test from 'node:test';
 import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { Window } from 'happy-dom';
+import { createServer } from 'vite';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-const appJs = readFileSync(fileURLToPath(new URL('../app.js', import.meta.url)), 'utf8');
+const projectRoot = fileURLToPath(new URL('..', import.meta.url));
+const configFile = fileURLToPath(new URL('../vite.config.js', import.meta.url));
+const baseUrl = 'https://club.test/Business-and-Finance-Club/?page=overview';
+let vite;
+let browserWindow;
+let originalGlobals;
+let cacheDir;
 
-test('edge swipe opens the drawer; drawer swipe closes it; pages are not page-swiped', () => {
-  assert.match(appJs, /touch\.clientX > openEdgePx/, 'edge tracking starts only from the left rail');
-  assert.match(appJs, /translateX\(\$\{\(progress - 1\) \* width\}px\)/, 'drawer previews under the finger when opening');
-  assert.match(appJs, /endSwipe\(swipeTracking && \(dx < -72/, 'drawer dismiss commits on drag or flick');
-  assert.match(appJs, /endOpenDrag\(openTracking && \(dx \/ \(openWidth\(\) \* 0\.6\) > 0\.25/, 'open commits on distance or flick');
-  assert.ok(appJs.includes("document.addEventListener('touchmove', (event) => {
-    if ("), 'document-level gesture listener present');
-  assert.match(appJs, /Math\.abs\(dx\) <= Math\.abs\(dy\)/, 'vertical drag wins, so scrolling is never hijacked');
+function dispatchTouch(target, type, point, touches = [point]) {
+  const event = new browserWindow.Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperties(event, {
+    touches: { value: touches },
+    changedTouches: { value: [point] }
+  });
+  target.dispatchEvent(event);
+  return event;
+}
+
+function touch(identifier, clientX, clientY) {
+  return { identifier, clientX, clientY };
+}
+
+before(async () => {
+  browserWindow = new Window({ url: baseUrl });
+  browserWindow.matchMedia = (media) => ({
+    media,
+    matches: media === '(max-width: 760px)',
+    onchange: null,
+    addListener() {},
+    removeListener() {},
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() { return true; }
+  });
+  browserWindow.requestAnimationFrame = (callback) => { callback(0); return 1; };
+  browserWindow.cancelAnimationFrame = () => {};
+  const fakeFetch = async () => { throw new Error('The navigation integration test must not make network requests.'); };
+  browserWindow.fetch = fakeFetch;
+
+  const injected = {
+    window: browserWindow,
+    document: browserWindow.document,
+    navigator: browserWindow.navigator,
+    Option: browserWindow.Option,
+    requestAnimationFrame: browserWindow.requestAnimationFrame.bind(browserWindow),
+    fetch: fakeFetch
+  };
+  originalGlobals = new Map(Object.keys(injected).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  for (const [key, value] of Object.entries(injected)) {
+    Object.defineProperty(globalThis, key, { configurable: true, enumerable: true, writable: true, value });
+  }
+
+  cacheDir = await mkdtemp(join(tmpdir(), 'mh-orbs-nav-gesture-vite-'));
+  vite = await createServer({
+    configFile,
+    root: projectRoot,
+    cacheDir,
+    server: { middlewareMode: true },
+    appType: 'custom',
+    logLevel: 'silent'
+  });
+  const { render } = await vite.ssrLoadModule('svelte/server');
+  const { default: ProductApp } = await vite.ssrLoadModule('/src/AuthenticatedApp.svelte');
+  browserWindow.document.body.innerHTML = render(ProductApp).body;
+  await vite.ssrLoadModule('/app.js');
 });
 
-test('the bottom bar has no More button; the gesture and a programmatic event open the menu', () => {
-  const bottomNav = readFileSync(fileURLToPath(new URL('../src/components/MobileBottomNavigation.svelte', import.meta.url)), 'utf8');
-  assert.doesNotMatch(bottomNav, /mobile-nav-more|nav-toggle|CircleEllipsis/);
-  assert.equal([...bottomNav.matchAll(/<button\b/g)].length, 4);
-  assert.match(appJs, /mh-orbs:open-nav/, 'programmatic open event is supported');
-  assert.match(appJs, /touch\.clientX > openEdgePx/, 'edge swipe opens the drawer');
-  const css = readFileSync(fileURLToPath(new URL('../src/styles/responsive.css', import.meta.url)), 'utf8');
-  assert.match(css, /repeat\(4, minmax\(0, 1fr\)\)/, 'bottom bar is a four-column grid');
+after(async () => {
+  await vite?.close();
+  if (cacheDir) await rm(cacheDir, { recursive: true, force: true });
+  browserWindow?.close();
+  for (const [key, descriptor] of originalGlobals || []) {
+    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+    else delete globalThis[key];
+  }
+});
+
+test('the mobile bottom bar has four destinations and no More button', async () => {
+  const bottomNav = browserWindow.document.getElementById('mobile-bottom-nav');
+  assert.ok(bottomNav, 'mobile bottom navigation is rendered');
+  assert.equal(bottomNav.querySelectorAll('button').length, 4);
+  assert.equal(bottomNav.querySelector('.mobile-nav-more, .nav-toggle'), null);
+
+  const css = await readFile(fileURLToPath(new URL('../src/styles/responsive.css', import.meta.url)), 'utf8');
+  assert.match(css, /repeat\(4, minmax\(0, 1fr\)\)/, 'bottom bar uses four columns');
+  assert.match(css, /app-shell::before/, 'the left-edge swipe affordance is present');
   assert.doesNotMatch(css, /mobile-nav-more/);
-  assert.match(css, /app-shell::before/, 'edge affordance rail is present');
+});
+
+test('the open event, edge swipe, drawer swipe, and vertical drag update the real mobile navigation', () => {
+  const document = browserWindow.document;
+  const nav = document.getElementById('portal-nav');
+  const backdrop = document.getElementById('nav-backdrop');
+  const bottomNav = document.getElementById('mobile-bottom-nav');
+  const page = document.querySelector('#portal-view > .portal-page');
+  assert.ok(nav && backdrop && bottomNav && page, 'navigation, backdrop, bottom bar, and page are rendered');
+
+  document.dispatchEvent(new browserWindow.CustomEvent('mh-orbs:open-nav'));
+  assert.equal(nav.dataset.open, 'true', 'the programmatic event opens the drawer');
+  assert.equal(backdrop.hidden, false);
+  assert.equal(document.body.classList.contains('menu-open'), true);
+  assert.equal(bottomNav.hasAttribute('inert'), true);
+  assert.equal(page.getAttribute('aria-hidden'), 'true');
+
+  const drawerStart = touch(1, 250, 180);
+  dispatchTouch(nav, 'touchstart', drawerStart);
+  const drawerMove = touch(1, 120, 181);
+  const drawerMoveEvent = dispatchTouch(nav, 'touchmove', drawerMove);
+  assert.equal(drawerMoveEvent.defaultPrevented, true, 'a horizontal drawer swipe is handled');
+  assert.equal(nav.style.transform, 'translateX(-130px)', 'the drawer tracks the finger');
+  dispatchTouch(nav, 'touchend', drawerMove, []);
+  assert.equal(nav.dataset.open, 'false', 'a leftward drawer swipe closes the menu');
+  assert.equal(backdrop.hidden, true);
+  assert.equal(document.body.classList.contains('menu-open'), false);
+  assert.equal(bottomNav.hasAttribute('inert'), false);
+  assert.equal(page.hasAttribute('aria-hidden'), false);
+
+  const edgeStart = touch(2, 0, 100);
+  dispatchTouch(document, 'touchstart', edgeStart);
+  const edgeMove = touch(2, 150, 100);
+  const edgeMoveEvent = dispatchTouch(document, 'touchmove', edgeMove);
+  assert.equal(edgeMoveEvent.defaultPrevented, true, 'a left-edge horizontal swipe is handled');
+  assert.equal(backdrop.hidden, false, 'the backdrop appears during the opening preview');
+  assert.equal(nav.style.transform, 'translateX(-70px)', 'the drawer preview tracks the opening swipe');
+  dispatchTouch(document, 'touchend', edgeMove, []);
+  assert.equal(nav.dataset.open, 'true', 'the edge swipe commits and opens the drawer');
+  assert.equal(backdrop.hidden, false);
+
+  document.dispatchEvent(new browserWindow.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.equal(nav.dataset.open, 'false', 'Escape returns the drawer to its closed state');
+
+  const verticalStart = touch(3, 0, 100);
+  dispatchTouch(document, 'touchstart', verticalStart);
+  const verticalMove = touch(3, 8, 160);
+  const verticalMoveEvent = dispatchTouch(document, 'touchmove', verticalMove);
+  assert.equal(verticalMoveEvent.defaultPrevented, false, 'a vertical page gesture is not hijacked');
+  dispatchTouch(document, 'touchend', verticalMove, []);
+  assert.equal(nav.dataset.open, 'false', 'vertical scrolling leaves the drawer closed');
+  assert.equal(backdrop.hidden, true);
 });
