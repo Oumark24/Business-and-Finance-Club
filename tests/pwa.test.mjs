@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -15,7 +14,7 @@ test('PWA manifest is valid JSON with required installability fields', () => {
   const srcs = manifest.icons.map((icon) => icon.src);
   assert.ok(srcs.includes('icons/icon-192.png'));
   assert.ok(srcs.includes('icons/icon-512.png'));
-  assert.ok(srcs.filter((icon) => manifest.icons.find((i) => i.src === icon)?.purpose === 'maskable').length >= 2);
+  assert.ok(manifest.icons.filter((icon) => icon.purpose === 'maskable').length >= 2);
   assert.equal(new Set(srcs).size, srcs.length, 'manifest icon srcs must be unique');
 });
 
@@ -45,6 +44,5 @@ test('icon generator emits every icon referenced by manifest, SW, and entry HTML
   for (const name of referenced) {
     assert.ok(generator.includes(`['${name}',`), `generator is missing variant: ${name}`);
   }
-  assert.ok(readProjectFile('tests/pwa.test.mjs', { encoding: 'utf8' }).length > 0);
-  assert.ok(readFileSync(fileURLToPath(new URL('../.gitignore', import.meta.url)), 'utf8').includes('public/icons/'));
+  assert.ok(readProjectFile('.gitignore').includes('public/icons/'));
 });
