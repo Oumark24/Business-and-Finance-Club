@@ -1,7 +1,7 @@
 <script>
   import Icon from './Icon.svelte';
 
-  const homeUrl = import.meta.env.BASE_URL;
+  const homeUrl = `${import.meta.env.BASE_URL}?page=overview`;
 </script>
 
 <header class="topbar">
