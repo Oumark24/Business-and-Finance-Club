@@ -20,8 +20,26 @@ initMotionEnhancements();
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {
-      /* Offline support is an enhancement; ignore registration failures. */
-    });
+    navigator.serviceWorker
+      .register(`${import.meta.env.BASE_URL}sw.js`)
+      .then((registration) => {
+        if (registration.waiting && navigator.serviceWorker.controller) {
+          window.dispatchEvent(new CustomEvent('mh-orbs:sw-update-ready'));
+        }
+        registration.addEventListener('updatefound', () => {
+          const installing = registration.installing;
+          installing?.addEventListener('statechange', () => {
+            if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+              window.dispatchEvent(new CustomEvent('mh-orbs:sw-update-ready'));
+            }
+          });
+        });
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          window.dispatchEvent(new CustomEvent('mh-orbs:sw-controller-changed'));
+        });
+      })
+      .catch((error) => {
+        console.warn('MH Orbs: service worker unavailable; running online-only.', error);
+      });
   });
 }
