@@ -1971,8 +1971,10 @@ function initialize() {
   navNav.addEventListener('touchend', onSwipeEnd);
   navNav.addEventListener('touchcancel', () => endSwipe(false));
 
-  // Left-edge swipe opens the menu; the drawer's own left-swipe closes it.
-  const openEdgePx = 28;
+  // Inboard edge swipe opens the menu; the drawer's own left-swipe closes it.
+  // Keep the opening band clear of browser/system back-gesture edges.
+  const openEdgeMinPx = 40;
+  const openEdgeMaxPx = 64;
   let openTouchId = null;
   let openStartX = 0;
   let openStartY = 0;
@@ -1995,7 +1997,7 @@ function initialize() {
     if (!window.matchMedia?.('(max-width: 760px)')?.matches) return;
     if (navNav.dataset.open === 'true') return;
     const touch = event.changedTouches[0];
-    if (touch.clientX > openEdgePx) return;
+    if (touch.clientX < openEdgeMinPx || touch.clientX > openEdgeMaxPx) return;
     openTouchId = touch.identifier;
     openStartX = touch.clientX;
     openStartY = touch.clientY;
