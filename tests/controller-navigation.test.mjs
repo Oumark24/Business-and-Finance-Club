@@ -6,6 +6,8 @@ import { createServer } from 'vite';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { calculateMonthlyPolicy } from '../src/sim/monthly-economy.js';
+import { createPropertyProfile } from '../src/sim/property-economy.js';
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url));
 const configFile = fileURLToPath(new URL('../vite.config.js', import.meta.url));
@@ -763,3 +765,198 @@ test('an unaffordable business operating loss blocks the whole month before any 
   assert.equal(networkCalls, 0);
 });
 
+
+test('legacy renter saves without a property retain wallet, savings, and prior household history', () => {
+  const legacyEntry = {
+    monthId: '2026-10', boroughId: 'bronx', jobId: 'cafe-assistant', apartmentId: 'shared-room',
+    grossPayCents: 160000, taxWithheldCents: 16000, netPayCents: 144000, rentCents: 60000,
+    transitCents: 10000, foodCents: 25000, utilitiesCents: 7500, totalBillsCents: 102500,
+    netCashFlowCents: 41500, openingWalletCents: 108500, closingWalletCents: 150000,
+    processedAt: '2026-11-01T00:00:00.000Z'
+  };
+  updateStoredDemo((demo) => {
+    const student = demo.members.find((member) => member.id === 'test-student');
+    student.wallet_cents = 150000;
+    student.savings_cents = 25000;
+    student.economy = {
+      currentMonthId: '2026-11', boroughId: 'bronx', jobId: 'cafe-assistant', apartmentId: 'shared-room',
+      setupStatus: 'complete', lastSettledMonthId: '2026-10', history: [legacyEntry]
+    };
+  });
+  assert.equal(storedDemo().members.find((member) => member.id === 'test-student').economy.property, undefined);
+  assert.equal(browserWindow.document.getElementById('property-status').textContent, 'Renter · local');
+  assert.equal(browserWindow.document.getElementById('economy-rent').textContent, '−◈600.00');
+  browserWindow.document.getElementById('economy-advance-button').click();
+  const saved = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(saved.wallet_cents, 191500);
+  assert.equal(saved.savings_cents, 25042);
+  assert.equal(saved.economy.property, null);
+  assert.equal(saved.economy.history.length, 2);
+  assert.equal(saved.economy.history[1].monthId, '2026-10');
+  assert.equal(saved.economy.history[1].closingWalletCents, 150000);
+  assert.equal(saved.economy.history[0].rentCents, 60000);
+  assert.deepEqual([
+    saved.economy.history[0].openingSavingsCents,
+    saved.economy.history[0].interestCreditCents,
+    saved.economy.history[0].closingSavingsCents
+  ], [25000, 42, 25042]);
+  assert.equal(networkCalls, 0);
+});
+
+test('property purchase is blocked until the local wallet covers down payment and any projected one-month owner cash-flow shortfall', () => {
+  const before = storedDemo().members.find((member) => member.id === 'test-student');
+  const button = browserWindow.document.getElementById('property-buy-button');
+  assert.equal(button.disabled, true);
+  const cashNote = browserWindow.document.getElementById('property-cash-note').textContent;
+  assert.match(cashNote, /Not affordable yet/i);
+  assert.match(cashNote, /no additional reserve, because projected owner-month cash flow is positive/i);
+  button.disabled = false;
+  button.click();
+  const saved = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(saved.wallet_cents, before.wallet_cents);
+  assert.equal(saved.savings_cents, before.savings_cents);
+  assert.equal(saved.economy.property, null);
+  assert.equal(saved.activity.filter((entry) => entry.kind === 'property-purchase').length, 0);
+  assert.match(browserWindow.document.getElementById('property-message').textContent, /not enough local wallet funds/i);
+  assert.equal(networkCalls, 0);
+});
+
+test('a projected owner-month deficit adds one month of shortfall to the wallet-only purchase requirement', () => {
+  const renterPolicy = calculateMonthlyPolicy('manhattan', 'library-aide', 'studio-apartment');
+  const preview = createPropertyProfile({
+    id: 'property-purchase-test', monthId: '2026-11', boroughId: 'manhattan',
+    apartmentId: 'studio-apartment', monthlyRentCents: renterPolicy.rentCents
+  });
+  const ownerPolicy = calculateMonthlyPolicy('manhattan', 'library-aide', 'studio-apartment', preview);
+  const reserveCents = Math.max(0, -ownerPolicy.netCashFlowCents);
+  assert.ok(reserveCents > 0, 'fixture should have a projected owner-month deficit');
+
+  updateStoredDemo((demo) => {
+    const student = demo.members.find((member) => member.id === 'test-student');
+    student.wallet_cents = preview.downPaymentCents + reserveCents - 1;
+    student.savings_cents = preview.downPaymentCents + reserveCents;
+    student.economy = {
+      ...student.economy, boroughId: 'manhattan', jobId: 'library-aide',
+      apartmentId: 'studio-apartment', setupStatus: 'complete'
+    };
+  });
+
+  const button = browserWindow.document.getElementById('property-buy-button');
+  let cashNote = browserWindow.document.getElementById('property-cash-note').textContent;
+  assert.equal(button.disabled, true);
+  assert.match(cashNote, /one-month cash reserve of ◈[\d,]+\.\d{2} for the projected owner-month shortfall/i);
+  assert.match(cashNote, /Short by ◈0\.01/i);
+  assert.match(cashNote, /Savings and business cash are excluded/i);
+
+  updateStoredDemo((demo) => { demo.members.find((member) => member.id === 'test-student').wallet_cents += 1; });
+  assert.equal(button.disabled, false);
+  cashNote = browserWindow.document.getElementById('property-cash-note').textContent;
+  assert.match(cashNote, /Affordable from the local wallet/i);
+  assert.match(cashNote, /one-month cash reserve of ◈[\d,]+\.\d{2} for the projected owner-month shortfall/i);
+  assert.equal(networkCalls, 0);
+});
+
+test('affordable fictional purchase posts down payment once, then owner costs and equity survive reload without network access', async () => {
+  updateStoredDemo((demo) => {
+    const student = demo.members.find((member) => member.id === 'test-student');
+    student.wallet_cents = 610000;
+    student.savings_cents = 12345;
+  });
+  const before = storedDemo().members.find((member) => member.id === 'test-student');
+  const buyButton = browserWindow.document.getElementById('property-buy-button');
+  assert.equal(buyButton.disabled, false);
+  buyButton.click();
+  let saved = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(saved.wallet_cents, 10000);
+  assert.equal(saved.savings_cents, before.savings_cents);
+  assert.equal(saved.economy.property.purchasePriceCents, 6000000);
+  assert.equal(saved.economy.property.downPaymentCents, 600000);
+  assert.equal(saved.economy.property.remainingLoanCents, 5400000);
+  assert.equal(saved.economy.property.settlements.length, 0);
+  assert.equal(saved.activity.filter((entry) => entry.kind === 'property-purchase').length, 1);
+  assert.equal(browserWindow.document.getElementById('economy-rent').textContent, '−◈378.76');
+  assert.equal(browserWindow.document.getElementById('property-status').textContent, 'Owner · local');
+
+  browserWindow.document.getElementById('economy-advance-button').click();
+  saved = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(saved.wallet_cents, 73624);
+  assert.equal(saved.savings_cents, 12366);
+  assert.equal(saved.economy.currentMonthId, '2026-12');
+  assert.equal(saved.economy.history.length, 1);
+  assert.deepEqual(Object.fromEntries([
+    'rentCents', 'housingCostCents', 'mortgagePaymentCents', 'propertyInterestCents',
+    'propertyPrincipalPaidCents', 'propertyTaxCents', 'maintenanceCents', 'openingLoanCents', 'closingLoanCents'
+  ].map((field) => [field, saved.economy.history[0][field]])), {
+    rentCents: 0, housingCostCents: 37876, mortgagePaymentCents: 32376, propertyInterestCents: 27000,
+    propertyPrincipalPaidCents: 5376, propertyTaxCents: 3000, maintenanceCents: 2500,
+    openingLoanCents: 5400000, closingLoanCents: 5394624
+  });
+  assert.equal(saved.economy.property.remainingLoanCents, 5394624);
+  assert.equal(saved.economy.property.settlements.length, 1);
+  assert.equal(saved.activity.filter((entry) => entry.kind === 'property-payment').length, 1);
+  assert.equal(saved.activity.filter((entry) => entry.kind === 'rent').length, 0);
+
+  await reloadAppWithCurrentStorage();
+  saved = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(saved.economy.property.remainingLoanCents, 5394624);
+  assert.equal(saved.economy.history.length, 1);
+  assert.equal(browserWindow.document.getElementById('economy-current-month').textContent, 'December 2026');
+  assert.equal(networkCalls, 0);
+
+  updateStoredDemo((demo) => { demo.members.find((member) => member.id === 'test-student').economy.currentMonthId = '2026-11'; });
+  browserWindow.document.getElementById('economy-advance-button').click();
+  saved = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(saved.wallet_cents, 73624);
+  assert.equal(saved.savings_cents, 12366);
+  assert.equal(saved.economy.history.length, 1);
+  assert.equal(saved.economy.property.settlements.length, 1);
+  assert.equal(saved.activity.filter((entry) => entry.kind === 'property-payment').length, 1);
+  assert.match(browserWindow.document.getElementById('economy-message').textContent, /already posted locally/i);
+  assert.equal(networkCalls, 0);
+});
+
+test('an owner month that would make the wallet negative posts no household, property, savings, or activity entries', () => {
+  updateStoredDemo((demo) => {
+    const student = demo.members.find((member) => member.id === 'test-student');
+    student.wallet_cents = 3000000;
+    student.savings_cents = 77;
+  });
+  browserWindow.document.getElementById('economy-setup-borough').value = 'manhattan';
+  browserWindow.document.getElementById('economy-setup-apartment').value = 'studio-apartment';
+  submit('economy-setup-form');
+  browserWindow.document.getElementById('property-buy-button').click();
+  let saved = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.ok(saved.economy.property, 'the down payment is affordable from the wallet');
+  updateStoredDemo((demo) => { demo.members.find((member) => member.id === 'test-student').wallet_cents = 1; });
+  browserWindow.document.getElementById('economy-advance-button').click();
+  saved = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(saved.wallet_cents, 1);
+  assert.equal(saved.savings_cents, 77);
+  assert.equal(saved.economy.currentMonthId, '2026-11');
+  assert.equal(saved.economy.history.length, 0);
+  assert.equal(saved.economy.property.lastSettledMonthId, '2026-11');
+  assert.equal(saved.economy.property.settlements.length, 0);
+  assert.equal(saved.activity.filter((entry) => entry.kind === 'property-payment').length, 0);
+  assert.equal(saved.activity.filter((entry) => entry.kind === 'paycheck').length, 0);
+  assert.match(browserWindow.document.getElementById('economy-message').textContent, /wallet short by/i);
+  assert.equal(networkCalls, 0);
+});
+
+test('simulated sale returns flat-value equity to the wallet and retains the posted owner history', () => {
+  updateStoredDemo((demo) => { demo.members.find((member) => member.id === 'test-student').wallet_cents = 610000; });
+  browserWindow.document.getElementById('property-buy-button').click();
+  browserWindow.document.getElementById('economy-advance-button').click();
+  const beforeSale = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(beforeSale.wallet_cents, 73624);
+  assert.equal(beforeSale.economy.history.length, 1);
+  browserWindow.document.getElementById('property-sell-button').click();
+  const sold = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(sold.wallet_cents, 679000);
+  assert.equal(sold.economy.property, null);
+  assert.equal(sold.economy.history.length, 1);
+  assert.equal(sold.economy.history[0].propertyPrincipalPaidCents, 5376);
+  assert.equal(sold.activity.filter((entry) => entry.kind === 'property-sale').length, 1);
+  assert.equal(sold.activity.find((entry) => entry.kind === 'property-sale').amount_cents, 605376);
+  assert.equal(browserWindow.document.getElementById('economy-rent').textContent, '−◈600.00');
+  assert.equal(networkCalls, 0);
+});
