@@ -647,3 +647,119 @@ test('admin roster edits are local-only, and demo reset restores samples without
   assert.equal(browserWindow.localStorage.getItem(LOOK_KEY), '{"keep":"look"}');
   assert.equal(networkCalls, 0);
 });
+
+test('business startup and permit affordability are checked before launch while legacy ideas and economy data survive', async () => {
+  const before = storedDemo();
+  const legacy = before.members.find((member) => member.id === 'test-student');
+  delete legacy.business;
+  legacy.wallet_cents = 74999;
+  legacy.proposals = [{
+    id: 'saved-local-idea', business_name: 'Saved local idea', category: 'service',
+    problem_statement: 'A useful neighborhood service for students.',
+    offering: 'A small made-up service offered after school.',
+    operating_plan: 'Ask classmates what they need and test a simple first version.',
+    status: 'local_demo', created_at: '2026-11-01T00:00:00.000Z'
+  }];
+  const oldProposals = structuredClone(legacy.proposals);
+  const oldEconomy = structuredClone(legacy.economy);
+  updateStoredDemo((demo) => Object.assign(demo.members.find((member) => member.id === 'test-student'), legacy));
+
+  submit('business-setup-form');
+  let saved = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(saved.wallet_cents, 74999);
+  assert.equal(saved.business, null, 'a one-Orb shortfall does not create a business or partly charge setup');
+  assert.deepEqual(saved.proposals, oldProposals);
+  assert.match(browserWindow.document.getElementById('business-message').textContent, /needs ◈750\.00.*wallet.*◈749\.99/i);
+
+  updateStoredDemo((demo) => { demo.members.find((member) => member.id === 'test-student').wallet_cents = 75000; });
+  submit('business-setup-form');
+  saved = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(saved.wallet_cents, 0);
+  assert.equal(saved.business.startupCostCents, 60000);
+  assert.equal(saved.business.permitFeeCents, 15000);
+  assert.equal(saved.business.cashCents, 0);
+  assert.equal(saved.business.createdMonthId, '2026-11');
+  assert.deepEqual(saved.proposals, oldProposals);
+  assert.equal(saved.economy.currentMonthId, oldEconomy.currentMonthId);
+  assert.deepEqual(saved.economy.history, oldEconomy.history);
+  assert.ok(saved.activity.some((entry) => entry.kind === 'business-startup' && entry.amount_cents === -75000));
+  await reloadAppWithCurrentStorage();
+  saved = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(saved.wallet_cents, 0);
+  assert.equal(saved.business.id, 'business-' + saved.business.id.split('business-')[1]);
+  assert.deepEqual(saved.proposals, oldProposals);
+  assert.equal(networkCalls, 0);
+});
+
+test('monthly business P&L settles exactly once with household cash flow and persists across reloads', async () => {
+  updateStoredDemo((demo) => { demo.members.find((member) => member.id === 'test-student').savings_cents = 150000; });
+  submit('business-setup-form');
+  assert.equal(browserWindow.document.getElementById('business-revenue').textContent, '◈1,320.00');
+  assert.equal(browserWindow.document.getElementById('business-supplies').textContent, '−◈396.00');
+  assert.equal(browserWindow.document.getElementById('business-rent').textContent, '−◈300.00');
+  assert.equal(browserWindow.document.getElementById('business-staff-cost').textContent, '−◈250.00');
+  assert.equal(browserWindow.document.getElementById('business-net-profit').textContent, '+◈374.00');
+
+  browserWindow.document.getElementById('economy-advance-button').click();
+  let saved = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(saved.wallet_cents, 116500, 'household cash flow posts while business profit stays in business cash');
+  assert.equal(saved.savings_cents, 150250, 'the existing savings interest loop still settles');
+  assert.equal(saved.economy.currentMonthId, '2026-12');
+  assert.equal(saved.economy.history[0].closingWalletCents, 116500);
+  assert.equal(saved.business.cashCents, 37400);
+  assert.equal(saved.business.settlements.length, 1);
+  assert.deepEqual(Object.fromEntries(['monthId', 'revenueCents', 'suppliesCents', 'rentCents', 'staffCostCents', 'operatingCostsCents', 'netProfitCents', 'ownerContributionCents', 'closingCashCents'].map((key) => [key, saved.business.settlements[0][key]])), {
+    monthId: '2026-12', revenueCents: 132000, suppliesCents: 39600, rentCents: 30000,
+    staffCostCents: 25000, operatingCostsCents: 94600, netProfitCents: 37400,
+    ownerContributionCents: 0, closingCashCents: 37400
+  });
+  assert.equal(saved.activity.filter((entry) => entry.kind === 'business-settlement').length, 1);
+  await reloadAppWithCurrentStorage();
+  saved = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(saved.business.cashCents, 37400);
+  assert.equal(saved.business.settlements.length, 1);
+
+  updateStoredDemo((demo) => {
+    const student = demo.members.find((member) => member.id === 'test-student');
+    student.economy.currentMonthId = '2026-11';
+    student.economy.lastSettledMonthId = '2026-11';
+    student.economy.history = [];
+  });
+  const beforeReplay = storedDemo().members.find((member) => member.id === 'test-student');
+  browserWindow.document.getElementById('economy-advance-button').click();
+  saved = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(saved.wallet_cents, beforeReplay.wallet_cents);
+  assert.equal(saved.savings_cents, beforeReplay.savings_cents);
+  assert.equal(saved.economy.currentMonthId, '2026-11');
+  assert.equal(saved.economy.history.length, 0);
+  assert.equal(saved.business.cashCents, 37400);
+  assert.equal(saved.business.settlements.length, 1);
+  assert.equal(saved.activity.filter((entry) => entry.kind === 'business-settlement').length, 1);
+  assert.match(browserWindow.document.getElementById('economy-message').textContent, /already has a business settlement/i);
+  assert.equal(networkCalls, 0);
+});
+
+test('an unaffordable business operating loss blocks the whole month before any household or business entry posts', () => {
+  submit('business-setup-form');
+  const walletAfterLaunch = storedDemo().members.find((member) => member.id === 'test-student').wallet_cents;
+  browserWindow.document.getElementById('business-monthly-rent').value = '2000.00';
+  browserWindow.document.getElementById('business-monthly-sales').value = '0';
+  browserWindow.document.getElementById('business-supply-cost').value = '0.00';
+  browserWindow.document.getElementById('business-staff-count').value = '0';
+  submit('business-setup-form');
+  assert.equal(storedDemo().members.find((member) => member.id === 'test-student').business.monthlyRentCents, 200000);
+  browserWindow.document.getElementById('economy-advance-button').click();
+  const saved = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(saved.wallet_cents, walletAfterLaunch);
+  assert.equal(saved.savings_cents, 0);
+  assert.equal(saved.economy.currentMonthId, '2026-11');
+  assert.equal(saved.economy.history.length, 0);
+  assert.equal(saved.business.cashCents, 0);
+  assert.equal(saved.business.settlements.length, 0);
+  assert.equal(saved.activity.filter((entry) => entry.kind === 'paycheck').length, 0);
+  assert.equal(saved.activity.filter((entry) => entry.kind === 'business-settlement').length, 0);
+  assert.match(browserWindow.document.getElementById('economy-message').textContent, /shortfall/i);
+  assert.match(browserWindow.document.getElementById('economy-message').textContent, /No paycheck, bills, savings interest, or business entries were posted/i);
+  assert.equal(networkCalls, 0);
+});
+
