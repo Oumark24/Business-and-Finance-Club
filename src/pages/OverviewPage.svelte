@@ -80,6 +80,22 @@
       <button class="btn btn-secondary" id="economy-setup-edit" type="button">Edit choices</button>
     </div>
 
+    <section class="property-panel career-panel" aria-labelledby="career-title">
+      <div class="property-heading">
+        <div>
+          <p class="economy-kicker">TRAINING · FICTIONAL CAREER PATH</p>
+          <h3 id="career-title">Build your career</h3>
+          <p class="card-intro">Complete optional training as you post monthly paychecks, then choose a newly unlocked role for future payrolls.</p>
+        </div>
+        <span class="pill">Free in-app training</span>
+      </div>
+      <p class="property-location" id="career-current-role">Current job: Café assistant</p>
+      <p class="muted small" id="career-progress-summary">Training progress appears here after you start a course.</p>
+      <div class="property-comparison" id="career-course-list" aria-label="Fictional training courses"></div>
+      <p class="economy-policy-note">Training has no Orb fee and never changes a paycheck already posted. Progress counts only when the whole month successfully settles; a course unlocks its job after the final month posts.</p>
+      <div class="form-message" id="career-message" role="status" aria-live="polite"></div>
+    </section>
+
     <div class="economy-clock">
       <div class="economy-clock-stat">
         <span class="economy-label">Current game month</span>
