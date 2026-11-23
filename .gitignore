@@ -12,3 +12,4 @@ node_modules/
 # Generated build and test artifacts
 dist/
 coverage/
+public/icons/
