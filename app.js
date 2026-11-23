@@ -16,6 +16,14 @@ import {
   simulateNextMonth,
   SAVINGS_APR_BPS
 } from './src/sim/monthly-economy.js';
+import {
+  DEFAULT_BUSINESS_PLAN,
+  calculateBusinessMonthlyResult,
+  createBusinessProfile,
+  normalizeBusinessProfile,
+  simulateBusinessMonth,
+  validateBusinessPlan
+} from './src/sim/small-business.js';
 
 const STORAGE_KEY = 'mh-orbs-local-demo-v1';
 const roles = [
@@ -72,6 +80,8 @@ const state = {
 };
 let activePortalPage = 'overview';
 let economySetupOpen = false;
+let businessDraft = null;
+let businessDraftMemberId = null;
 
 function createId(prefix = 'demo') {
   try {
@@ -135,6 +145,7 @@ function freshDemoState() {
     positions: [],
     trades: [],
     proposals: [],
+    business: null,
     economy: freshEconomyProfile(),
     activity: [{
       id: `sample-opening-${member.id}`,
@@ -188,6 +199,7 @@ function normalizeDemoState(value) {
     member.proposals = Array.isArray(member.proposals) ? member.proposals : [];
     member.activity = Array.isArray(member.activity) ? member.activity : [];
     member.economy = normalizeEconomyProfile(member.economy);
+    member.business = normalizeBusinessProfile(member.business);
   }
   const storedActiveId = value.active_member_id === 'demo-student' ? 'test-student'
     : value.active_member_id === 'demo-admin' ? 'test-admin' : value.active_member_id;
@@ -265,6 +277,42 @@ function parseCents(value) {
   const cents = BigInt(whole) * 100n + BigInt((fraction + '00').slice(0, 2));
   if (cents <= 0n || cents > 9007199254740991n) throw new Error('Enter an amount greater than zero and within the supported range.');
   return Number(cents);
+}
+
+
+function parseNonNegativeCents(value, label) {
+  const text = String(value ?? '').trim();
+  if (!/^\d+(?:\.\d{1,2})?$/.test(text)) throw new Error(`${label} must be a non-negative amount with no more than two decimal places.`);
+  const [whole, fraction = ''] = text.split('.');
+  const cents = BigInt(whole) * 100n + BigInt((fraction + '00').slice(0, 2));
+  if (cents > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error(`${label} is outside the supported range.`);
+  return Number(cents);
+}
+
+function parseBusinessCount(value, label, max) {
+  const text = String(value ?? '').trim();
+  if (!/^(?:0|[1-9]\d*)$/.test(text)) throw new Error(`${label} must be a whole number from 0 to ${max}.`);
+  const count = Number(text);
+  if (!Number.isSafeInteger(count) || count > max) throw new Error(`${label} must be a whole number from 0 to ${max}.`);
+  return count;
+}
+
+function readBusinessPlanFromForm() {
+  return validateBusinessPlan({
+    name: $('business-name').value,
+    startupCostCents: parseNonNegativeCents($('business-startup-cost').value, 'Startup cost'),
+    permitFeeCents: parseNonNegativeCents($('business-permit-fee').value, 'Permit fee'),
+    monthlyRentCents: parseNonNegativeCents($('business-monthly-rent').value, 'Monthly rent'),
+    supplyCostPerSaleCents: parseNonNegativeCents($('business-supply-cost').value, 'Supply cost per sale'),
+    sellingPriceCents: parseNonNegativeCents($('business-selling-price').value, 'Selling price'),
+    expectedSalesPerMonth: parseBusinessCount($('business-monthly-sales').value, 'Expected monthly sales', 1000000),
+    staffCount: parseBusinessCount($('business-staff-count').value, 'Staff count', 10),
+    monthlyPayPerStaffCents: parseNonNegativeCents($('business-staff-pay').value, 'Monthly pay per staff member')
+  });
+}
+
+function orbsInputValue(cents) {
+  return `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, '0')}`;
 }
 
 function parseShares(value) {
@@ -409,6 +457,142 @@ function renderEconomy() {
     : 'No month posted yet. Your wallet, savings, and posted history stay unchanged until you advance the game clock.';
 }
 
+
+function renderBusinessHistory(business) {
+  const list = $('business-history-list');
+  const entries = business?.settlements || [];
+  if (!entries.length) {
+    list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No month settled yet.' }));
+    return;
+  }
+  const fragment = document.createDocumentFragment();
+  for (const entry of entries) {
+    const row = document.createElement('div');
+    row.className = 'business-history-row';
+    row.dataset.monthId = entry.monthId;
+    const column = (label, value, detail = '') => {
+      const node = document.createElement('div');
+      const heading = document.createElement('span'); heading.textContent = label;
+      const amount = document.createElement('strong'); amount.textContent = value;
+      node.append(heading, amount);
+      if (detail) { const note = document.createElement('span'); note.textContent = detail; node.append(note); }
+      return node;
+    };
+    row.append(
+      column('Game month', formatGameMonth(entry.monthId)),
+      column('Revenue', formatOrbs(entry.revenueCents)),
+      column('Operating costs', formatOrbs(entry.operatingCostsCents), `Supplies ${formatOrbs(entry.suppliesCents)} · rent ${formatOrbs(entry.rentCents)} · staff ${formatOrbs(entry.staffCostCents)}${entry.ownerContributionCents ? ` · wallet support ${formatOrbs(entry.ownerContributionCents)}` : ''}`)
+    );
+    const result = column(entry.netProfitCents < 0 ? 'Operating loss' : 'Operating profit', formatSignedOrbs(entry.netProfitCents), `Business cash ${formatOrbs(entry.closingCashCents)}`);
+    result.classList.add('business-history-profit');
+    result.dataset.sign = entry.netProfitCents >= 0 ? 'positive' : 'negative';
+    row.append(result);
+    fragment.append(row);
+  }
+  list.replaceChildren(fragment);
+}
+
+function renderBusinessForecast(plan, business) {
+  const forecast = calculateBusinessMonthlyResult(plan);
+  const economy = normalizeEconomyProfile(state.member.economy);
+  const nextMonthId = economy.currentMonthId === '9999-12' ? null : nextGameMonthId(economy.currentMonthId);
+  $('business-pnl-month').textContent = nextMonthId ? `${formatGameMonth(nextMonthId)} estimate` : 'Monthly estimate';
+  $('business-revenue').textContent = formatOrbs(forecast.revenueCents);
+  $('business-supplies').textContent = formatSignedOrbs(-forecast.suppliesCents);
+  $('business-rent').textContent = formatSignedOrbs(-forecast.rentCents);
+  $('business-staff-cost').textContent = formatSignedOrbs(-forecast.staffCostCents);
+  $('business-net-profit').textContent = formatSignedOrbs(forecast.netProfitCents);
+  $('business-net-row').dataset.sign = forecast.netProfitCents >= 0 ? 'positive' : 'negative';
+  $('business-net-row').querySelector('dt').textContent = forecast.netProfitCents < 0 ? 'Estimated operating loss' : 'Estimated operating profit';
+  $('business-pnl-warning').textContent = '';
+  $('business-pnl-note').textContent = business
+    ? 'Pre-tax estimate. Profit stays in separate business cash; a loss uses business cash first, then the wallet only when affordable.'
+    : 'Example assumptions only. Startup and permit costs are one-time launch expenses, not part of monthly operating profit.';
+  if (!business) return;
+
+  const businessGapCents = Math.max(0, forecast.operatingCostsCents - forecast.revenueCents - business.cashCents);
+  let projectedWalletCents = state.member.wallet_cents;
+  if (nextMonthId) {
+    try {
+      projectedWalletCents = simulateNextMonth({
+        currentMonthId: economy.currentMonthId,
+        boroughId: economy.boroughId,
+        jobId: economy.jobId,
+        apartmentId: economy.apartmentId,
+        walletCents: state.member.wallet_cents,
+        savingsCents: state.member.savings_cents
+      }).closingWalletCents;
+    } catch { /* The advance handler displays the authoritative validation message. */ }
+  }
+  const uncoveredCents = Math.max(0, businessGapCents - Math.max(0, projectedWalletCents));
+  if (uncoveredCents > 0) {
+    $('business-pnl-warning').textContent = `Projected funding shortfall: ${formatOrbs(uncoveredCents)} after sales, business cash, and the next household budget. The month will be blocked unless you adjust the plan or restore enough wallet funds.`;
+  } else if (forecast.netProfitCents < 0) {
+    $('business-pnl-warning').textContent = `Expected operating loss: ${formatOrbs(Math.abs(forecast.netProfitCents))}. Business cash covers it first; any wallet contribution is checked before the month posts.`;
+  } else if (forecast.netProfitCents > 0) {
+    $('business-pnl-warning').textContent = `Expected profit ${formatOrbs(forecast.netProfitCents)} will remain in business cash, separate from your wallet.`;
+  }
+}
+
+function renderBusiness() {
+  const business = normalizeBusinessProfile(state.member.business);
+  state.member.business = business;
+  if (business) {
+    businessDraft = { ...business };
+    businessDraftMemberId = state.member.id;
+  } else if (!businessDraft || businessDraftMemberId !== state.member.id) {
+    businessDraft = { ...DEFAULT_BUSINESS_PLAN };
+    businessDraftMemberId = state.member.id;
+  }
+  const plan = business || businessDraft;
+  $('business-name').value = plan.name;
+  $('business-startup-cost').value = orbsInputValue(plan.startupCostCents);
+  $('business-permit-fee').value = orbsInputValue(plan.permitFeeCents);
+  $('business-monthly-rent').value = orbsInputValue(plan.monthlyRentCents);
+  $('business-supply-cost').value = orbsInputValue(plan.supplyCostPerSaleCents);
+  $('business-selling-price').value = orbsInputValue(plan.sellingPriceCents);
+  $('business-monthly-sales').value = String(plan.expectedSalesPerMonth);
+  $('business-staff-count').value = String(plan.staffCount);
+  $('business-staff-pay').value = orbsInputValue(plan.monthlyPayPerStaffCents);
+  const isActive = Boolean(business);
+  const startupTotalCents = plan.startupCostCents + plan.permitFeeCents;
+  $('business-startup-fields').hidden = isActive;
+  $('business-startup-cost').disabled = isActive;
+  $('business-permit-fee').disabled = isActive;
+  $('business-launch-summary').hidden = isActive;
+  $('business-active-summary').hidden = !isActive;
+  $('business-month-link-wrap').hidden = !isActive;
+  $('business-history-section').hidden = !isActive;
+  $('business-launch-cost').textContent = formatOrbs(startupTotalCents);
+  $('business-launch-summary').querySelector('span').textContent = `Launch cost · setup + permit · wallet ${formatOrbs(state.member.wallet_cents)}`;
+  $('business-startup-record').textContent = formatOrbs(business ? business.startupCostCents + business.permitFeeCents : startupTotalCents);
+  $('business-cash-balance').textContent = formatOrbs(business?.cashCents || 0);
+  $('business-created-month').textContent = business ? formatGameMonth(business.createdMonthId) : 'Not started';
+  $('business-last-month').textContent = business?.settlements[0]
+    ? formatGameMonth(business.settlements[0].monthId) : 'No month posted';
+  $('business-submit').textContent = isActive ? 'Save operating plan' : `Launch business · ${formatOrbs(startupTotalCents)}`;
+  renderBusinessForecast(plan, business);
+  renderBusinessHistory(business);
+}
+
+function onBusinessPlanInput() {
+  try {
+    const plan = readBusinessPlanFromForm();
+    if (!state.member.business) {
+      businessDraft = plan;
+      businessDraftMemberId = state.member.id;
+    }
+    const startupTotalCents = plan.startupCostCents + plan.permitFeeCents;
+    $('business-launch-cost').textContent = formatOrbs(startupTotalCents);
+    $('business-launch-summary').querySelector('span').textContent = `Launch cost · setup + permit · wallet ${formatOrbs(state.member.wallet_cents)}`;
+    $('business-submit').textContent = state.member.business ? 'Save operating plan' : `Launch business · ${formatOrbs(startupTotalCents)}`;
+    renderBusinessForecast(plan, normalizeBusinessProfile(state.member.business));
+    setMessage('business-message', '');
+  } catch (error) {
+    setMessage('business-message', error.message || 'Check the business plan values.', 'error');
+  }
+}
+
 function renderRecipientOptions() {
   const select = $('recipient-id');
   if (!select) return;
@@ -478,7 +662,8 @@ function renderActivity() {
   }
   const icons = {
     move: 'arrow-left-right', trade: 'chart-no-axes-combined', transfer: 'arrow-right-left', opening: 'arrow-right-left',
-    paycheck: 'banknote', tax: 'receipt', rent: 'house', transit: 'train-front', food: 'shopping-basket', utilities: 'receipt'
+    paycheck: 'banknote', tax: 'receipt', rent: 'house', transit: 'train-front', food: 'shopping-basket', utilities: 'receipt',
+    'business-startup': 'banknote', 'business-settlement': 'banknote'
   };
   const iconMap = { ArrowLeftRight, ArrowRightLeft, ChartNoAxesCombined, Banknote, Receipt, House, TrainFront, ShoppingBasket };
   const fragment = document.createDocumentFragment();
@@ -493,7 +678,8 @@ function renderActivity() {
     const kind = {
       move: 'Local account move', trade: 'Fictional trade', transfer: 'Local testing transfer', opening: 'Sample starting balance',
       paycheck: 'Fictional game paycheck', tax: 'In-app tax withholding', rent: 'Simulated room-share rent',
-      transit: 'Simulated transit bill', food: 'Simulated food bill', utilities: 'Simulated utilities bill'
+      transit: 'Simulated transit bill', food: 'Simulated food bill', utilities: 'Simulated utilities bill',
+      'business-startup': 'Fictional business launch cost', 'business-settlement': 'Fictional monthly business P&L'
     }[entry.kind] || 'Local activity';
     meta.textContent = `${kind} · ${Number.isNaN(date.getTime()) ? '' : date.toLocaleString()}`;
     const value = document.createElement('div');
@@ -724,6 +910,7 @@ function renderAll() {
   renderProfile();
   renderBalances();
   renderEconomy();
+  renderBusiness();
   renderRecipientOptions();
   renderActivity();
   renderMarket();
@@ -834,9 +1021,12 @@ function onEconomySetupEdit() {
   $('economy-setup-borough').focus();
 }
 
+
 function onEconomyAdvance() {
   const economy = normalizeEconomyProfile(state.member.economy);
   let settlement;
+  let businessResult = null;
+  const business = normalizeBusinessProfile(state.member.business);
   try {
     const targetMonthId = nextGameMonthId(economy.currentMonthId);
     if (economy.lastSettledMonthId === targetMonthId || economy.history.some((entry) => entry.monthId === targetMonthId)) {
@@ -851,22 +1041,43 @@ function onEconomyAdvance() {
       walletCents: state.member.wallet_cents,
       savingsCents: state.member.savings_cents
     });
+    if (business) {
+      businessResult = simulateBusinessMonth({
+        business,
+        monthId: settlement.monthId,
+        walletCents: settlement.closingWalletCents
+      });
+      if (!businessResult.ok) {
+        if (businessResult.reason === 'already-settled') {
+          const message = `${formatGameMonth(settlement.monthId)} already has a business settlement; no second household or business entry was posted.`;
+          setMessage('economy-message', message, 'error');
+          setMessage('business-message', message, 'error');
+        } else {
+          const message = `${formatGameMonth(settlement.monthId)} was not advanced: ${business.name} has a ${formatOrbs(businessResult.shortfallCents)} operating cash shortfall after the household budget. No paycheck, bills, savings interest, or business entries were posted. Adjust the plan or wait until there is enough cash.`;
+          setMessage('economy-message', message, 'error');
+          setMessage('business-message', message, 'error');
+        }
+        return;
+      }
+    }
   } catch (error) {
     setMessage('economy-message', error.message || 'This game month could not be posted.', 'error');
     return;
   }
 
   const postedAt = new Date().toISOString();
+  const closingWalletCents = businessResult?.closingWalletCents ?? settlement.closingWalletCents;
   const summary = {
     monthId: settlement.monthId,
     boroughId: settlement.boroughId,
     jobId: settlement.jobId,
     apartmentId: settlement.apartmentId,
     ...Object.fromEntries(economyHistoryFields.map((field) => [field, settlement[field]])),
+    closingWalletCents,
     ...Object.fromEntries(economySavingsHistoryFields.map((field) => [field, settlement[field]])),
     processedAt: postedAt
   };
-  state.member.wallet_cents = settlement.closingWalletCents;
+  state.member.wallet_cents = closingWalletCents;
   state.member.savings_cents = settlement.closingSavingsCents;
   state.member.economy = {
     ...economy,
@@ -884,8 +1095,22 @@ function onEconomyAdvance() {
   if (settlement.interestCreditCents > 0) {
     addActivity(state.member, 'savings-interest', `${month} fictional savings interest · ${SAVINGS_APR_BPS / 100}% APR`, settlement.interestCreditCents);
   }
-  renderLocalState(`Posted ${month} in-app paycheck, withholding, bills, and fictional savings interest to this browser. No real payment was made.`);
-  setMessage('economy-message', `${month} posted locally. Net cash flow: ${formatSignedOrbs(settlement.netCashFlowCents)}; fictional savings interest credited: ${formatSignedOrbs(settlement.interestCreditCents)}.`, 'success');
+  if (businessResult) {
+    const businessSettlement = { ...businessResult.settlement, processedAt: postedAt };
+    state.member.business = {
+      ...businessResult.business,
+      settlements: [businessSettlement, ...businessResult.business.settlements.slice(1)]
+    };
+    const resultLabel = businessSettlement.netProfitCents < 0 ? 'operating loss' : 'operating profit';
+    const contribution = businessSettlement.ownerContributionCents > 0
+      ? ` · wallet support ${formatOrbs(businessSettlement.ownerContributionCents)}` : '';
+    addActivity(state.member, 'business-settlement', `${business.name} · ${month}: revenue ${formatOrbs(businessSettlement.revenueCents)} · costs ${formatOrbs(businessSettlement.operatingCostsCents)} · ${resultLabel} ${formatSignedOrbs(businessSettlement.netProfitCents)}${contribution} · business cash ${formatOrbs(businessSettlement.closingCashCents)}`, businessSettlement.netProfitCents);
+  }
+  const businessNote = businessResult
+    ? ` Business P&L also posted: revenue ${formatOrbs(businessResult.settlement.revenueCents)}, costs ${formatOrbs(businessResult.settlement.operatingCostsCents)}, profit/loss ${formatSignedOrbs(businessResult.settlement.netProfitCents)}.`
+    : '';
+  renderLocalState(`Posted ${month} in-app paycheck, withholding, bills, and fictional savings interest to this browser.${businessNote} No real payment was made.`);
+  setMessage('economy-message', `${month} posted locally. Net household cash flow: ${formatSignedOrbs(settlement.netCashFlowCents)}; fictional savings interest credited: ${formatSignedOrbs(settlement.interestCreditCents)}.${businessNote}`, 'success');
 }
 
 function onTransfer(event) {
@@ -1027,6 +1252,47 @@ function onGoalContribution(event) {
   goalContributionMessage(goal.id, `Contributed ${formatOrbs(amount)} locally.${wasLegacyGoal && goalBalance > 0 ? ` Existing unassigned savings of ${formatOrbs(goalBalance)} was carried into this goal.` : ''}`, 'success');
 }
 
+
+function onBusinessSubmit(event) {
+  event.preventDefault();
+  let plan;
+  try { plan = readBusinessPlanFromForm(); }
+  catch (error) { setMessage('business-message', error.message || 'Check the business plan values.', 'error'); return; }
+  const current = normalizeBusinessProfile(state.member.business);
+  if (current) {
+    state.member.business = {
+      ...current,
+      name: plan.name,
+      monthlyRentCents: plan.monthlyRentCents,
+      supplyCostPerSaleCents: plan.supplyCostPerSaleCents,
+      sellingPriceCents: plan.sellingPriceCents,
+      expectedSalesPerMonth: plan.expectedSalesPerMonth,
+      staffCount: plan.staffCount,
+      monthlyPayPerStaffCents: plan.monthlyPayPerStaffCents
+    };
+    businessDraft = { ...state.member.business };
+    businessDraftMemberId = state.member.id;
+    renderLocalState(`Saved ${plan.name}'s next-month operating plan locally. No posted month or existing history changed.`);
+    setMessage('business-message', 'Operating plan saved in this browser. Startup and permit costs were not charged again.', 'success');
+    return;
+  }
+
+  const startupTotalCents = plan.startupCostCents + plan.permitFeeCents;
+  if (state.member.wallet_cents < startupTotalCents) {
+    setMessage('business-message', `Launching needs ${formatOrbs(startupTotalCents)} for setup and permits; your wallet has ${formatOrbs(state.member.wallet_cents)}. No money moved and no business was created.`, 'error');
+    return;
+  }
+  const economy = normalizeEconomyProfile(state.member.economy);
+  let business;
+  try { business = createBusinessProfile({ id: createId('business'), currentMonthId: economy.currentMonthId, plan }); }
+  catch (error) { setMessage('business-message', error.message || 'This business could not be launched.', 'error'); return; }
+  state.member.wallet_cents -= startupTotalCents;
+  state.member.business = business;
+  addActivity(state.member, 'business-startup', `${plan.name} launched in ${formatGameMonth(economy.currentMonthId)} · setup ${formatOrbs(plan.startupCostCents)} + permit ${formatOrbs(plan.permitFeeCents)}`, -startupTotalCents);
+  renderLocalState(`Launched ${plan.name} in this browser. The fictional setup and permit costs were paid from the local wallet; no real money moved.`);
+  setMessage('business-message', `${plan.name} is open. Its first monthly revenue and costs will settle with the next game month.`, 'success');
+}
+
 function onProposalSubmit(event) {
   event.preventDefault();
   const fields = {
@@ -1110,6 +1376,9 @@ function initialize() {
   $('savings-goal-form').addEventListener('submit', onGoalSubmit);
   $('savings-goal-cancel').addEventListener('click', resetGoalForm);
   $('proposal-form').addEventListener('submit', onProposalSubmit);
+  $('business-setup-form').addEventListener('submit', onBusinessSubmit);
+  $('business-setup-form').addEventListener('input', onBusinessPlanInput);
+  $('business-setup-form').addEventListener('change', onBusinessPlanInput);
   $('trade-symbol').addEventListener('change', updateTradeEstimate);
   $('trade-side').addEventListener('change', updateTradeEstimate);
   $('trade-shares').addEventListener('input', updateTradeEstimate);
