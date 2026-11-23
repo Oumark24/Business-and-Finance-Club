@@ -1861,6 +1861,75 @@ function initialize() {
   };
   navNav.addEventListener('touchend', onSwipeEnd);
   navNav.addEventListener('touchcancel', () => endSwipe(false));
+
+  // Left-edge swipe opens the menu; the drawer's own left-swipe closes it.
+  const openEdgePx = 28;
+  let openTouchId = null;
+  let openStartX = 0;
+  let openStartY = 0;
+  let openStartAt = 0;
+  let openTracking = false;
+  const openWidth = () => navNav.offsetWidth || 320;
+  const endOpenDrag = (commit) => {
+    navNav.style.transition = '';
+    navNav.style.transform = '';
+    navNav.style.opacity = '';
+    navNav.style.visibility = '';
+    navNav.style.pointerEvents = '';
+    const backdrop = $('nav-backdrop');
+    if (backdrop) { backdrop.style.opacity = ''; backdrop.hidden = true; }
+    if (commit) setMobileNav(true);
+    openTouchId = null; openTracking = false;
+  };
+  document.addEventListener('touchstart', (event) => {
+    if (openTouchId !== null || event.touches.length !== 1) return;
+    if (!window.matchMedia?.('(max-width: 760px)')?.matches) return;
+    if (navNav.dataset.open === 'true') return;
+    const touch = event.changedTouches[0];
+    if (touch.clientX > openEdgePx) return;
+    openTouchId = touch.identifier;
+    openStartX = touch.clientX;
+    openStartY = touch.clientY;
+    openStartAt = Date.now(); openTracking = false;
+  }, { passive: true });
+  document.addEventListener('touchmove', (event) => {
+    if (openTouchId === null) return;
+    const touch = [...event.touches].find((item) => item.identifier === openTouchId);
+    if (!touch) return;
+    const dx = touch.clientX - openStartX;
+    const dy = touch.clientY - openStartY;
+    if (!openTracking) {
+      if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+      if (dx <= 0 || Math.abs(dx) <= Math.abs(dy)) { openTouchId = null; return; }
+      openTracking = true;
+    }
+    if (openTracking) {
+      event.preventDefault();
+      const width = openWidth();
+      const progress = Math.max(0, Math.min(1, dx / (width * 0.6)));
+      const backdrop = $('nav-backdrop');
+      if (backdrop) {
+        backdrop.hidden = false;
+        backdrop.style.transition = 'none';
+        backdrop.style.opacity = String(progress);
+      }
+      navNav.style.visibility = 'visible';
+      navNav.style.pointerEvents = 'auto';
+      navNav.style.transition = 'none';
+      navNav.style.transform = `translateX(${(progress - 1) * width}px)`;
+      navNav.style.opacity = String(0.45 + 0.55 * progress);
+    }
+  }, { passive: false });
+  const onOpenSwipeEnd = (event) => {
+    if (openTouchId === null) return;
+    const touch = [...event.changedTouches].find((item) => item.identifier === openTouchId);
+    if (!touch) return;
+    const dx = touch.clientX - openStartX;
+    const elapsed = Date.now() - openStartAt;
+    endOpenDrag(openTracking && (dx / (openWidth() * 0.6) > 0.25 || (dx > 40 && elapsed < 250)));
+  };
+  document.addEventListener('touchend', onOpenSwipeEnd);
+  document.addEventListener('touchcancel', () => endOpenDrag(false));
   document.addEventListener('keydown', (event) => {
     const nav = $('portal-nav');
     if (nav.dataset.open !== 'true') return;
