@@ -58,6 +58,7 @@
 
 @media (max-width: 760px) {
   html {
+    overflow-x: clip;
     scroll-padding-top: 78px;
   }
 
@@ -145,12 +146,33 @@
     display: block;
   }
 
+  :root {
+    --nav-drawer-width: min(84vw, 320px);
+  }
+
+  /* Push the app surfaces together while the fixed drawer stays anchored. */
+  .app-shell > .topbar,
+  main.wrap > :not(#portal-view),
+  #portal-view > :is(.portal-page, #portal-status),
+  .app-shell > .footer,
+  .mobile-bottom-nav {
+    transition: transform 230ms cubic-bezier(0.2, 0.8, 0.25, 1);
+  }
+
+  body.menu-open .app-shell > .topbar,
+  body.menu-open main.wrap > :not(#portal-view),
+  body.menu-open #portal-view > :is(.portal-page, #portal-status),
+  body.menu-open .app-shell > .footer,
+  body.menu-open .mobile-bottom-nav {
+    transform: translateX(var(--nav-drawer-width));
+  }
+
   #portal-view > .portal-nav {
     position: fixed;
     z-index: 50;
     inset: 0 0 0 0;
     display: flex;
-    width: min(84vw, 320px);
+    width: var(--nav-drawer-width);
     max-height: none;
     flex-direction: column;
     align-items: stretch;
@@ -200,9 +222,9 @@
     padding: 0;
     border: 0;
     border-radius: 0;
-    background: var(--color-scrim);
-    backdrop-filter: blur(2px);
-    -webkit-backdrop-filter: blur(2px);
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 
   .mobile-bottom-nav {
@@ -427,6 +449,11 @@
 
 
   @media (prefers-reduced-motion: reduce) {
+    .app-shell > .topbar,
+    main.wrap > :not(#portal-view),
+    #portal-view > :is(.portal-page, #portal-status),
+    .app-shell > .footer,
+    .mobile-bottom-nav,
     #portal-view > .portal-nav,
     #portal-view > .portal-nav[data-open="true"] {
       transition: none;
