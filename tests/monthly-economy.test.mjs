@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import {
   APARTMENT_OPTIONS,
   BOROUGH_POLICIES,
+  CAREER_COURSES,
+  DEFAULT_CAREER_PROGRESS,
   DEFAULT_BOROUGH_ID,
   DEFAULT_APARTMENT_ID,
   DEFAULT_GAME_MONTH_ID,
@@ -10,6 +12,10 @@ import {
   JOB_OPTIONS,
   STARTER_JOB,
   SAVINGS_APR_BPS,
+  canStartCareerCourse,
+  normalizeCareerProgress,
+  startCareerCourse,
+  isJobUnlocked,
   calculateMonthlySavingsInterestCents,
   calculateMonthlyPolicy,
   formatGameMonth,
@@ -85,6 +91,75 @@ test('fictional job and apartment choices feed the next-month forecast using sta
   assert.equal(settlement.jobId, 'grocery-clerk');
   assert.equal(settlement.apartmentId, 'shared-room');
   assert.equal(settlement.closingWalletCents, 193400);
+});
+
+test('career training progresses through posted payroll months and unlocks higher pay for later choices', () => {
+  assert.deepEqual(CAREER_COURSES.map(({ id, monthsRequired }) => [id, monthsRequired]), [
+    ['business-foundations', 2],
+    ['applied-finance', 3]
+  ]);
+  for (const jobId of ['cafe-assistant', 'grocery-clerk', 'library-aide', 'bike-courier']) {
+    assert.equal(isJobUnlocked(jobId), true, `${jobId} remains available to legacy profiles`);
+  }
+  assert.equal(isJobUnlocked('operations-coordinator'), false);
+  assert.equal(canStartCareerCourse('applied-finance'), false, 'the advanced course requires the first certificate');
+  assert.throws(() => calculateMonthlyPolicy('bronx', 'operations-coordinator'), /required in-app training/i);
+
+  const enrolled = startCareerCourse('business-foundations', DEFAULT_CAREER_PROGRESS);
+  assert.deepEqual(enrolled, { activeCourseId: 'business-foundations', activeMonths: 0, completedCourseIds: [] });
+  const firstMonth = simulateNextMonth({ currentMonthId: '2026-11', jobId: 'cafe-assistant', walletCents: 150000, career: enrolled });
+  assert.deepEqual(enrolled, { activeCourseId: 'business-foundations', activeMonths: 0, completedCourseIds: [] }, 'simulation does not mutate saved progress');
+  assert.deepEqual(firstMonth.career, { activeCourseId: 'business-foundations', activeMonths: 1, completedCourseIds: [] });
+  assert.equal(firstMonth.completedCareerCourse, null);
+  assert.equal(firstMonth.grossPayCents, 160000);
+  assert.equal(isJobUnlocked('operations-coordinator', firstMonth.career), false);
+  assert.throws(() => simulateNextMonth({
+    currentMonthId: firstMonth.monthId,
+    jobId: 'operations-coordinator',
+    walletCents: firstMonth.closingWalletCents,
+    career: firstMonth.career
+  }), /required in-app training/i);
+
+  const secondMonth = simulateNextMonth({
+    currentMonthId: firstMonth.monthId,
+    jobId: 'cafe-assistant',
+    walletCents: firstMonth.closingWalletCents,
+    career: firstMonth.career
+  });
+  assert.equal(secondMonth.completedCareerCourse.id, 'business-foundations');
+  assert.deepEqual(secondMonth.career, { activeCourseId: null, activeMonths: 0, completedCourseIds: ['business-foundations'] });
+  assert.equal(secondMonth.grossPayCents, 160000, 'the paycheck that completes training remains at the current wage');
+  assert.equal(isJobUnlocked('operations-coordinator', secondMonth.career), true);
+  assert.equal(canStartCareerCourse('applied-finance', secondMonth.career), true);
+  const operationsPolicy = calculateMonthlyPolicy('bronx', 'operations-coordinator', 'shared-room', null, secondMonth.career);
+  assert.equal(operationsPolicy.grossPayCents, 224000);
+  assert.equal(operationsPolicy.taxWithheldCents, 22400);
+
+  let career = startCareerCourse('applied-finance', secondMonth.career);
+  let currentMonthId = secondMonth.monthId;
+  let walletCents = secondMonth.closingWalletCents;
+  let financeCourseMonth;
+  for (let index = 0; index < 3; index += 1) {
+    financeCourseMonth = simulateNextMonth({ currentMonthId, jobId: 'cafe-assistant', walletCents, career });
+    ({ monthId: currentMonthId, closingWalletCents: walletCents, career } = financeCourseMonth);
+  }
+  assert.equal(financeCourseMonth.completedCareerCourse.id, 'applied-finance');
+  assert.equal(financeCourseMonth.jobId, 'cafe-assistant', 'training never changes a posted job automatically');
+  assert.equal(isJobUnlocked('finance-assistant', career), true);
+  assert.equal(calculateMonthlyPolicy('bronx', 'finance-assistant', 'shared-room', null, career).grossPayCents, 288000);
+});
+
+test('career normalization discards unknown and prerequisite-invalid progress safely', () => {
+  assert.deepEqual(normalizeCareerProgress({
+    activeCourseId: 'applied-finance',
+    activeMonths: 1,
+    completedCourseIds: ['unknown-course', 'applied-finance']
+  }), { activeCourseId: null, activeMonths: 0, completedCourseIds: [] });
+  assert.deepEqual(normalizeCareerProgress({
+    activeCourseId: 'applied-finance',
+    activeMonths: 1,
+    completedCourseIds: ['business-foundations', 'business-foundations', 'unknown-course']
+  }), { activeCourseId: 'applied-finance', activeMonths: 1, completedCourseIds: ['business-foundations'] });
 });
 
 test('game clock advances one deterministic month and rolls over years', () => {
