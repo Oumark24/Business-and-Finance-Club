@@ -1105,6 +1105,96 @@ function renderProfile() {
   $('user-avatar').textContent = state.member.display_name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() || '').join('') || 'D';
 }
 
+function renderCashCushion() {
+  const overview = $('overview-page');
+  let card = overview.querySelector('.cash-cushion-card');
+  if (!card) {
+    card = document.createElement('section');
+    card.className = 'panel economy-card cash-cushion-card';
+    card.setAttribute('aria-label', 'Household cash cushion');
+
+    const heading = document.createElement('div');
+    heading.className = 'economy-heading';
+    const copy = document.createElement('div');
+    const kicker = document.createElement('p');
+    kicker.className = 'economy-kicker';
+    kicker.textContent = 'HOUSEHOLD CASH · FICTIONAL';
+    const title = document.createElement('h2');
+    title.textContent = 'Household cash cushion';
+    const intro = document.createElement('p');
+    intro.className = 'card-intro';
+    intro.textContent = 'See how many months of current household bills your available cash could cover without future income.';
+    copy.append(kicker, title, intro);
+    const badge = document.createElement('span');
+    badge.className = 'pill economy-policy-label';
+    badge.textContent = 'Read-only estimate';
+    heading.append(copy, badge);
+
+    const metrics = document.createElement('dl');
+    metrics.className = 'economy-metrics';
+    for (const [label, key] of [
+      ['Wallet available', 'wallet'],
+      ['Unassigned savings', 'savings'],
+      ['Household bills · monthly', 'bills'],
+      ['Bills covered', 'coverage']
+    ]) {
+      const metric = document.createElement('div');
+      metric.className = 'economy-metric';
+      const term = document.createElement('dt');
+      term.textContent = label;
+      const value = document.createElement('dd');
+      value.dataset.cashCushionValue = key;
+      metric.append(term, value);
+      metrics.append(metric);
+    }
+
+    const progressLabel = document.createElement('p');
+    progressLabel.className = 'economy-label';
+    progressLabel.textContent = 'Coverage of one month of household bills';
+    const progress = document.createElement('progress');
+    progress.className = 'goal-progress full';
+    progress.max = 100;
+    progress.value = 0;
+    progress.dataset.cashCushionProgress = 'true';
+    progress.setAttribute('aria-label', 'Available cash coverage of one month of household bills');
+    const note = document.createElement('p');
+    note.className = 'economy-policy-note';
+    note.textContent = 'This read-only estimate adds non-negative wallet cash to savings not reserved for funded goals, then compares it with the current fictional household bills. It excludes future paychecks, business cash, and investments; no Orbs are moved.';
+
+    card.append(heading, metrics, progressLabel, progress, note);
+    $('economy-title')?.closest('.economy-card')?.after(card);
+  }
+
+  const economy = normalizeEconomyProfile(state.member.economy);
+  const policy = calculateMonthlyPolicy(
+    economy.boroughId, economy.jobId, economy.apartmentId, economy.property, economy.career
+  );
+  const walletCents = Math.max(0, state.member.wallet_cents);
+  const savingsCents = Math.max(0, state.member.savings_cents);
+  const unassignedSavingsCents = Math.max(0, savingsCents - assignedGoalSavingsCents(state.member));
+  const availableCents = BigInt(walletCents) + BigInt(unassignedSavingsCents);
+  const monthsCovered = Number(availableCents) / policy.totalBillsCents;
+  const roundedMonths = Math.round(monthsCovered * 10) / 10;
+  const coverageLabel = monthsCovered < 0.1
+    ? '<0.1 month'
+    : `${roundedMonths.toFixed(1)} ${roundedMonths === 1 ? 'month' : 'months'}`;
+  const percentOfMonth = Math.min(100, Math.round(monthsCovered * 100));
+  const values = Object.fromEntries(
+    [...card.querySelectorAll('[data-cash-cushion-value]')]
+      .map((node) => [node.dataset.cashCushionValue, node])
+  );
+
+  values.wallet.textContent = formatOrbs(walletCents);
+  values.savings.textContent = formatOrbs(unassignedSavingsCents);
+  values.bills.textContent = formatOrbs(policy.totalBillsCents);
+  values.coverage.textContent = coverageLabel;
+  const progress = card.querySelector('[data-cash-cushion-progress]');
+  progress.value = percentOfMonth;
+  progress.setAttribute(
+    'aria-label', `${percentOfMonth}% of one month of current household bills covered by available cash`
+  );
+}
+
 function renderAll() {
   syncStateFromDemo();
   $('portal-view').hidden = false;
@@ -1117,6 +1207,7 @@ function renderAll() {
   renderProfile();
   renderBalances();
   renderEconomy();
+  renderCashCushion();
   renderBusiness();
   renderRecipientOptions();
   renderActivity();
