@@ -47,6 +47,7 @@ import {
   createFictionalMarket,
   normalizeFictionalMarket
 } from './src/sim/investing-economy.js';
+import { calculateMemberWealth } from './src/sim/wealth-economy.js';
 
 const STORAGE_KEY = 'mh-orbs-local-demo-v1';
 const roles = [
@@ -1103,6 +1104,25 @@ function renderProfile() {
   $('account-access-value').textContent = 'Browser-local testing · no account or sign-in';
   $('user-email').textContent = 'Browser-local testing';
   $('user-avatar').textContent = state.member.display_name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() || '').join('') || 'D';
+  const wealth = calculateMemberWealth({
+    walletCents: state.member.wallet_cents,
+    savingsCents: state.member.savings_cents,
+    positions: state.positions,
+    quotes: state.market.quotes,
+    property: state.member.economy?.property,
+    business: state.member.business
+  });
+  $('profile-net-worth').textContent = formatOrbs(wealth.netWorthCents);
+  $('profile-assets').textContent = formatOrbs(wealth.totalAssetsCents);
+  $('profile-liabilities').textContent = formatOrbs(wealth.totalLiabilitiesCents);
+  $('profile-wallet').textContent = formatOrbs(wealth.walletCents);
+  $('profile-savings').textContent = formatOrbs(wealth.savingsCents);
+  $('profile-investments').textContent = formatOrbs(wealth.investmentValueCents);
+  $('profile-property-equity').textContent = formatOrbs(wealth.propertyEquityCents);
+  $('profile-business-cash').textContent = formatOrbs(wealth.businessCashCents);
+  $('profile-wealth-tier').textContent = `Fictional tier · ${wealth.socialClass.label}`;
+  $('profile-net-worth-metric').dataset.sign = wealth.netWorthCents < 0 ? 'negative' : 'positive';
+  $('profile-wealth-policy').textContent = wealth.socialClassPolicyNote;
 }
 
 function renderCashCushion() {
