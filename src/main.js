@@ -17,3 +17,11 @@ if (!target) throw new Error('MH Orbs mount target is missing.');
 mount(App, { target });
 target.querySelector(':scope > main[role="status"]')?.remove();
 initMotionEnhancements();
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => {
+      /* Offline support is an enhancement; ignore registration failures. */
+    });
+  });
+}
