@@ -8,6 +8,11 @@ import {
   DEFAULT_APARTMENT_ID,
   JOB_OPTIONS,
   APARTMENT_OPTIONS,
+  CAREER_COURSES,
+  canStartCareerCourse,
+  isJobUnlocked,
+  normalizeCareerProgress,
+  startCareerCourse,
   calculateMonthlyPolicy,
   calculateMonthlySavingsInterestCents,
   formatGameMonth,
@@ -108,6 +113,7 @@ function freshEconomyProfile() {
     boroughId: DEFAULT_BOROUGH_ID,
     jobId: DEFAULT_JOB_ID,
     apartmentId: DEFAULT_APARTMENT_ID,
+    career: normalizeCareerProgress(),
     setupStatus: 'new',
     lastSettledMonthId: null,
     history: [],
@@ -118,7 +124,9 @@ function freshEconomyProfile() {
 function normalizeEconomyProfile(value) {
   const currentMonthId = isValidGameMonthId(value?.currentMonthId) ? value.currentMonthId : DEFAULT_GAME_MONTH_ID;
   const boroughId = boroughIds.has(value?.boroughId) ? value.boroughId : DEFAULT_BOROUGH_ID;
-  const jobId = jobIds.has(value?.jobId) ? value.jobId : DEFAULT_JOB_ID;
+  const career = normalizeCareerProgress(value?.career);
+  const candidateJobId = jobIds.has(value?.jobId) ? value.jobId : DEFAULT_JOB_ID;
+  const jobId = isJobUnlocked(candidateJobId, career) ? candidateJobId : DEFAULT_JOB_ID;
   const apartmentId = apartmentIds.has(value?.apartmentId) ? value.apartmentId : DEFAULT_APARTMENT_ID;
   const setupStatus = ['complete', 'skipped'].includes(value?.setupStatus) ? value.setupStatus : 'new';
   const lastSettledMonthId = isValidGameMonthId(value?.lastSettledMonthId) ? value.lastSettledMonthId : null;
@@ -147,7 +155,7 @@ function normalizeEconomyProfile(value) {
           ? entry.processedAt : ''
       }))
     : [];
-  return { currentMonthId, boroughId, jobId, apartmentId, setupStatus, lastSettledMonthId, history, property };
+  return { currentMonthId, boroughId, jobId, apartmentId, career, setupStatus, lastSettledMonthId, history, property };
 }
 
 function freshDemoState() {
@@ -440,18 +448,82 @@ function renderBalances() {
   $('savings-caption').textContent = 'A local testing balance; not a real account';
 }
 
+function renderCareer(economy) {
+  const career = normalizeCareerProgress(economy.career);
+  const currentJob = JOB_OPTIONS.find(({ id }) => id === economy.jobId);
+  const activeCourse = CAREER_COURSES.find(({ id }) => id === career.activeCourseId);
+  $('career-current-role').textContent = `Current job: ${currentJob?.name ?? 'No job selected'}. Choose another unlocked role in setup to use its pay in future months.`;
+  $('career-progress-summary').textContent = activeCourse
+    ? `${activeCourse.name}: ${career.activeMonths} of ${activeCourse.monthsRequired} successfully posted payroll months complete.`
+    : career.completedCourseIds.length
+      ? `${career.completedCourseIds.length} training course${career.completedCourseIds.length === 1 ? '' : 's'} completed. New roles are available in the in-app job selector.`
+      : 'No training in progress. Start Business foundations to begin your first career path.';
+
+  const cards = CAREER_COURSES.map((course) => {
+    const completed = career.completedCourseIds.includes(course.id);
+    const active = career.activeCourseId === course.id;
+    const available = canStartCareerCourse(course.id, career);
+    const prerequisite = CAREER_COURSES.find(({ id }) => id === course.prerequisiteCourseId);
+    const unlockedJob = JOB_OPTIONS.find(({ id }) => id === course.unlocksJobId);
+    const prerequisiteComplete = !course.prerequisiteCourseId || career.completedCourseIds.includes(course.prerequisiteCourseId);
+    const article = document.createElement('article');
+    article.className = 'property-case';
+
+    const title = document.createElement('h4');
+    title.textContent = course.name;
+    const description = document.createElement('p');
+    description.className = 'muted small';
+    description.textContent = course.description;
+    const outcome = document.createElement('p');
+    outcome.className = 'muted small';
+    outcome.textContent = completed
+      ? `Completed · ${unlockedJob?.name ?? 'a new role'} unlocked`
+      : `${course.monthsRequired} successful payroll months · unlocks ${unlockedJob?.name ?? 'a new role'}`;
+    article.append(title, description, outcome);
+
+    if (active) {
+      const progress = document.createElement('progress');
+      progress.className = 'full';
+      progress.max = course.monthsRequired;
+      progress.value = career.activeMonths;
+      progress.setAttribute('aria-label', `${course.name} progress`);
+      const progressLabel = document.createElement('p');
+      progressLabel.className = 'muted small';
+      progressLabel.textContent = `${career.activeMonths} of ${course.monthsRequired} successful payroll months complete.`;
+      article.append(progress, progressLabel);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'property-actions';
+    const button = document.createElement('button');
+    button.className = available ? 'btn btn-primary' : 'btn btn-secondary';
+    button.type = 'button';
+    button.dataset.careerCourse = course.id;
+    button.disabled = !available;
+    button.textContent = completed ? 'Completed'
+      : active ? 'Training in progress'
+        : available ? 'Start training'
+          : !prerequisiteComplete ? `Complete ${prerequisite?.name ?? 'the earlier course'} first`
+            : 'Finish your current course first';
+    actions.append(button);
+    article.append(actions);
+    return article;
+  });
+  $('career-course-list').replaceChildren(...cards);
+}
+
 function renderEconomy() {
   const economy = normalizeEconomyProfile(state.member.economy);
   state.member.economy = economy;
   const property = economy.property;
   const boroughId = property?.boroughId ?? economy.boroughId;
   const apartmentId = property?.apartmentId ?? economy.apartmentId;
-  const renterPolicy = calculateMonthlyPolicy(boroughId, economy.jobId, apartmentId);
+  const renterPolicy = calculateMonthlyPolicy(boroughId, economy.jobId, apartmentId, null, economy.career);
   const propertyPreview = property || createPropertyProfile({
     id: 'property-preview', monthId: economy.currentMonthId, boroughId, apartmentId, monthlyRentCents: renterPolicy.rentCents
   });
-  const policy = calculateMonthlyPolicy(boroughId, economy.jobId, apartmentId, property);
-  const ownerPolicy = calculateMonthlyPolicy(boroughId, economy.jobId, apartmentId, propertyPreview);
+  const policy = calculateMonthlyPolicy(boroughId, economy.jobId, apartmentId, property, economy.career);
+  const ownerPolicy = calculateMonthlyPolicy(boroughId, economy.jobId, apartmentId, propertyPreview, economy.career);
   const ownerCosts = calculatePropertyMonthlyCosts(propertyPreview);
   const projection = calculatePropertyProjection({ property: propertyPreview, months: PROPERTY_POLICY.comparisonMonths });
   const projectedRentCents = renterPolicy.rentCents * projection.monthsProjected;
@@ -466,10 +538,19 @@ function renderEconomy() {
   $('economy-setup-summary').hidden = showSetup;
   $('economy-setup-dismiss').textContent = economy.setupStatus === 'new' ? 'Skip for now' : 'Cancel';
   $('economy-setup-borough').value = boroughId;
-  $('economy-setup-job').value = economy.jobId;
+  const jobSelect = $('economy-setup-job');
+  jobSelect.replaceChildren(...JOB_OPTIONS.map((job) => {
+    const unlocked = isJobUnlocked(job.id, economy.career);
+    const prerequisite = CAREER_COURSES.find(({ id }) => id === job.requiredCourseId);
+    const option = createOption(unlocked ? job.name : `${job.name} · locked${prerequisite ? `: complete ${prerequisite.name}` : ''}`, job.id);
+    option.disabled = !unlocked;
+    return option;
+  }));
+  jobSelect.value = economy.jobId;
   $('economy-setup-apartment').value = apartmentId;
   $('economy-setup-borough').disabled = Boolean(property);
   $('economy-setup-apartment').disabled = Boolean(property);
+  renderCareer(economy);
   $('economy-profile-summary').textContent = `${borough.name} · ${policy.jobName} · ${property ? `Owner · ${policy.apartmentName}` : policy.apartmentName}`;
   $('economy-current-month').textContent = formatGameMonth(economy.currentMonthId);
   $('economy-next-month').textContent = nextMonthId ? formatGameMonth(nextMonthId) : 'Game month limit reached';
@@ -596,7 +677,8 @@ function renderBusinessForecast(plan, business) {
         apartmentId: economy.apartmentId,
         walletCents: state.member.wallet_cents,
         savingsCents: state.member.savings_cents,
-        property: economy.property
+        property: economy.property,
+        career: economy.career
       }).closingWalletCents;
     } catch { /* The advance handler displays the authoritative validation message. */ }
   }
@@ -1067,6 +1149,10 @@ function onEconomySetupSubmit(event) {
     setMessage('economy-message', 'Choose a listed borough, in-app job, and apartment type.', 'error');
     return;
   }
+  if (!isJobUnlocked(jobId, existingEconomy.career)) {
+    setMessage('economy-message', 'Complete the listed in-app training before choosing this fictional job.', 'error');
+    return;
+  }
 
   state.member.economy = {
     ...existingEconomy,
@@ -1101,12 +1187,28 @@ function onEconomySetupEdit() {
   $(normalizeEconomyProfile(state.member.economy).property ? 'economy-setup-job' : 'economy-setup-borough').focus();
 }
 
+function onCareerCourseStart(event) {
+  const button = event.target.closest?.('button[data-career-course]');
+  if (!button || button.disabled) return;
+  const course = CAREER_COURSES.find(({ id }) => id === button.dataset.careerCourse);
+  if (!course) return;
+  const economy = normalizeEconomyProfile(state.member.economy);
+  try {
+    const career = startCareerCourse(course.id, economy.career);
+    state.member.economy = { ...economy, career };
+    renderLocalState(`Started ${course.name}. This free in-app course progresses only when a monthly paycheck successfully posts.`);
+    setMessage('career-message', `${course.name} started. Progress advances only after a successful monthly settlement. No Orbs are charged.`, 'success');
+  } catch (error) {
+    setMessage('career-message', error.message || 'This in-app training course could not be started.', 'error');
+  }
+}
+
 function onPropertyPurchase() {
   const economy = normalizeEconomyProfile(state.member.economy);
   if (economy.property) { setMessage('property-message', 'This local profile already owns the simulated home.', 'error'); return; }
   if (economy.currentMonthId === '9999-12') { setMessage('property-message', 'The game month limit has been reached, so no property can be purchased.', 'error'); return; }
   try {
-    const rentPolicy = calculateMonthlyPolicy(economy.boroughId, economy.jobId, economy.apartmentId);
+    const rentPolicy = calculateMonthlyPolicy(economy.boroughId, economy.jobId, economy.apartmentId, null, economy.career);
     const property = createPropertyProfile({
       id: createId('property'),
       monthId: economy.currentMonthId,
@@ -1114,7 +1216,7 @@ function onPropertyPurchase() {
       apartmentId: economy.apartmentId,
       monthlyRentCents: rentPolicy.rentCents
     });
-    const ownerPolicy = calculateMonthlyPolicy(economy.boroughId, economy.jobId, economy.apartmentId, property);
+    const ownerPolicy = calculateMonthlyPolicy(economy.boroughId, economy.jobId, economy.apartmentId, property, economy.career);
     const cashBufferCents = Math.max(0, -ownerPolicy.netCashFlowCents);
     const requiredWalletCents = property.downPaymentCents + cashBufferCents;
     if (state.member.wallet_cents < requiredWalletCents) {
@@ -1129,7 +1231,8 @@ function onPropertyPurchase() {
       apartmentId: economy.apartmentId,
       walletCents: openingWalletCents,
       savingsCents: state.member.savings_cents,
-      property
+      property,
+      career: economy.career
     });
     if (preview.closingWalletCents < 0) {
       setMessage('property-message', `The next owner month would need another ${formatOrbs(Math.abs(preview.closingWalletCents))} in the local wallet. No purchase was made.`, 'error');
@@ -1182,7 +1285,8 @@ function onEconomyAdvance() {
       apartmentId: economy.apartmentId,
       walletCents: state.member.wallet_cents,
       savingsCents: state.member.savings_cents,
-      property: economy.property
+      property: economy.property,
+      career: economy.career
     });
     if (economy.property && settlement.closingWalletCents < 0) {
       setMessage('economy-message', `${formatGameMonth(settlement.monthId)} was not advanced: the owner household budget would leave the wallet short by ${formatOrbs(Math.abs(settlement.closingWalletCents))}. Restore enough local wallet funds first; savings, property, business, and household records were not posted.`, 'error');
@@ -1246,6 +1350,7 @@ function onEconomyAdvance() {
   state.member.savings_cents = settlement.closingSavingsCents;
   state.member.economy = {
     ...economy,
+    career: settlement.career,
     currentMonthId: settlement.monthId,
     lastSettledMonthId: settlement.monthId,
     history: [summary, ...economy.history].slice(0, 12),
@@ -1280,11 +1385,25 @@ function onEconomyAdvance() {
   const businessNote = businessResult
     ? ` Business P&L also posted: revenue ${formatOrbs(businessResult.settlement.revenueCents)}, costs ${formatOrbs(businessResult.settlement.operatingCostsCents)}, profit/loss ${formatSignedOrbs(businessResult.settlement.netProfitCents)}.`
     : '';
+  const unlockedJob = settlement.completedCareerCourse
+    ? JOB_OPTIONS.find(({ id }) => id === settlement.completedCareerCourse.unlocksJobId)
+    : null;
+  const careerNote = settlement.completedCareerCourse
+    ? ` ${settlement.completedCareerCourse.name} is complete; ${unlockedJob?.name ?? 'a new role'} is unlocked for a future payroll.`
+    : '';
   const propertyNote = settlement.propertySettlement
     ? ` Owner housing cost ${formatOrbs(settlement.propertySettlement.totalHousingCostCents)}; principal reduced by ${formatOrbs(settlement.propertySettlement.principalPaidCents)}; remaining loan ${formatOrbs(settlement.propertySettlement.closingLoanCents)}.`
     : '';
-  renderLocalState(`Posted ${month} in-app paycheck, withholding, bills, and fictional savings interest to this browser.${propertyNote}${businessNote} No real payment was made.`);
-  setMessage('economy-message', `${month} posted locally. Net household cash flow: ${formatSignedOrbs(settlement.netCashFlowCents)}; fictional savings interest credited: ${formatSignedOrbs(settlement.interestCreditCents)}.${propertyNote}${businessNote}`, 'success');
+  renderLocalState(`Posted ${month} in-app paycheck, withholding, bills, and fictional savings interest to this browser.${propertyNote}${businessNote}${careerNote} No real payment was made.`);
+  setMessage('economy-message', `${month} posted locally. Net household cash flow: ${formatSignedOrbs(settlement.netCashFlowCents)}; fictional savings interest credited: ${formatSignedOrbs(settlement.interestCreditCents)}.${propertyNote}${businessNote}${careerNote}`, 'success');
+  if (settlement.completedCareerCourse) {
+    setMessage('career-message', `${settlement.completedCareerCourse.name} completed. ${unlockedJob?.name ?? 'A new role'} is unlocked; select it before advancing a future month for its higher pay.`, 'success');
+  } else if (settlement.career.activeCourseId) {
+    const activeCourse = CAREER_COURSES.find(({ id }) => id === settlement.career.activeCourseId);
+    setMessage('career-message', `${activeCourse?.name ?? 'Training'} progress: ${settlement.career.activeMonths} of ${activeCourse?.monthsRequired ?? '?'} successful payroll months.`, 'success');
+  } else {
+    setMessage('career-message', '');
+  }
 }
 
 function onTransfer(event) {
@@ -1545,6 +1664,7 @@ function initialize() {
   $('economy-setup-form').addEventListener('submit', onEconomySetupSubmit);
   $('economy-setup-dismiss').addEventListener('click', onEconomySetupDismiss);
   $('economy-setup-edit').addEventListener('click', onEconomySetupEdit);
+  $('career-course-list').addEventListener('click', onCareerCourseStart);
   $('economy-advance-button').addEventListener('click', onEconomyAdvance);
   $('property-buy-button').addEventListener('click', onPropertyPurchase);
   $('property-sell-button').addEventListener('click', onPropertySale);
