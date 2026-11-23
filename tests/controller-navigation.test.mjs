@@ -776,9 +776,9 @@ test('desktop sidebar remains interactive while a closed mobile sidebar stays in
 
   nav.querySelector('[data-portal-target="overview"]').click();
   mobileViewport = true;
-  browserWindow.document.getElementById('nav-toggle').click();
+  browserWindow.document.dispatchEvent(new browserWindow.CustomEvent('mh-orbs:open-nav')); // replaces the removed More button
   assert.equal(nav.hasAttribute('inert'), false);
-  browserWindow.document.getElementById('nav-toggle').click();
+  browserWindow.document.dispatchEvent(new browserWindow.KeyboardEvent('keydown', { key: 'Escape' }));
   assert.equal(nav.hasAttribute('inert'), true);
 });
 
