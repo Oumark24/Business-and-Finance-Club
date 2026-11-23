@@ -1,4 +1,4 @@
-// Generates deterministic PWA PNG icons (192, 512, maskable 512) into public/icons/.
+// Generates deterministic PWA PNG icons into public/icons/.
 // Pure Node implementation: zlib deflate + manually built PNG chunks, no dependencies.
 import { deflateSync } from 'node:zlib';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -89,9 +89,19 @@ function draw(size, { maskable = false } = {}) {
   return encodePng(size, px);
 }
 
+// filename, size, maskable — all geometry is size-relative, so one draw covers every variant.
+const VARIANTS = Object.freeze([
+  ['favicon-32.png', 32, false],
+  ['apple-touch-icon.png', 180, false],
+  ['icon-192.png', 192, false],
+  ['icon-512.png', 512, false],
+  ['icon-192-maskable.png', 192, true],
+  ['icon-maskable-512.png', 512, true]
+]);
+
 const outDir = resolve(projectRoot, 'public', 'icons');
 mkdirSync(outDir, { recursive: true });
-writeFileSync(resolve(outDir, 'icon-192.png'), draw(192));
-writeFileSync(resolve(outDir, 'icon-512.png'), draw(512));
-writeFileSync(resolve(outDir, 'icon-maskable-512.png'), draw(512, { maskable: true }));
-console.log('Generated PWA icons in public/icons/ (192, 512, maskable 512).');
+for (const [name, size, maskable] of VARIANTS) {
+  writeFileSync(resolve(outDir, name), draw(size, { maskable }));
+}
+console.log(`Generated ${VARIANTS.length} PWA icons in public/icons/.`);
