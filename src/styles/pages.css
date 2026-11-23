@@ -668,3 +668,338 @@
     padding: 9px 10px;
   }
 }
+
+
+.business-simulator {
+  margin: 0 0 28px;
+  padding: clamp(18px, 2.8vw, 25px);
+}
+
+.business-simulator-heading,
+.business-pnl-heading,
+.business-history-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.business-simulator-heading h2 {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--font-size-xl);
+  font-weight: 760;
+  letter-spacing: var(--tracking-tight);
+  line-height: 1.2;
+}
+
+.business-simulator-heading .card-intro {
+  max-width: 70ch;
+  margin-top: 7px;
+}
+
+.business-kicker {
+  margin: 0 0 6px;
+  color: var(--color-text-accent);
+  font-size: var(--font-size-xs);
+  font-weight: 760;
+  letter-spacing: 0.07em;
+}
+
+.business-simulator-heading > .pill {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.business-simulator-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(280px, 0.85fr);
+  align-items: start;
+  gap: 18px;
+  margin-top: 18px;
+}
+
+.business-setup-form,
+.business-forecast {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-muted);
+}
+
+.business-setup-form > .field:first-child {
+  margin-top: 0;
+}
+
+.business-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px;
+}
+
+.business-form-grid[hidden],
+.business-active-summary[hidden],
+.business-launch-summary[hidden],
+.business-history-section[hidden],
+.business-month-link-wrap[hidden] {
+  display: none;
+}
+
+.business-field-note {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+}
+
+.business-launch-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 12px 13px;
+  border: 1px solid var(--color-accent-line);
+  border-radius: var(--radius-control);
+  background: var(--color-accent-soft);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.business-launch-summary strong,
+.business-active-summary strong {
+  color: var(--color-text-accent);
+  font-size: var(--font-size-base);
+  font-variant-numeric: tabular-nums;
+}
+
+.business-active-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 13px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+}
+
+.business-active-summary > div {
+  min-width: 0;
+}
+
+.business-active-summary > div:last-child {
+  grid-column: 1 / -1;
+}
+
+.business-active-summary strong {
+  display: block;
+  margin-top: 3px;
+  overflow-wrap: anywhere;
+}
+
+.business-label {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 720;
+}
+
+.business-form-note,
+.business-pnl-note,
+.business-pnl-warning,
+.business-month-link-wrap p {
+  margin: 12px 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+}
+
+.business-setup-form > .btn {
+  margin-top: 12px;
+  min-height: 46px;
+}
+
+.business-pnl-heading {
+  align-items: center;
+  margin-bottom: 13px;
+}
+
+.business-pnl-heading h3,
+.business-history-heading h3 {
+  margin: 3px 0 0;
+  color: var(--color-text);
+  font-size: var(--font-size-base);
+  font-weight: 740;
+  line-height: 1.35;
+}
+
+.business-pnl-heading .pill {
+  flex: 0 0 auto;
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.business-pnl-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.business-pnl-row {
+  min-width: 0;
+  margin: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-raised);
+}
+
+.business-pnl-row dt {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 680;
+  line-height: 1.35;
+}
+
+.business-pnl-row dd {
+  margin: 6px 0 0;
+  color: var(--color-text);
+  font-size: clamp(0.88rem, 1.35vw, 1.05rem);
+  font-weight: 760;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.business-pnl-row[data-sign="positive"] dd {
+  color: var(--color-positive);
+}
+
+.business-pnl-row[data-sign="negative"] dd {
+  color: var(--color-negative);
+}
+
+.business-net-row {
+  grid-column: 1 / -1;
+  border-color: var(--color-accent-line);
+  background: var(--color-accent-soft);
+}
+
+.business-net-row dt,
+.business-net-row[data-sign] dd {
+  color: var(--color-text-accent);
+}
+
+.business-pnl-warning:not(:empty) {
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-negative) 32%, transparent);
+  border-radius: var(--radius-control);
+  color: var(--color-negative);
+  background: color-mix(in srgb, var(--color-negative) 8%, transparent);
+}
+
+.business-month-link-wrap {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+.business-month-link-wrap p {
+  margin-top: 0;
+}
+
+.business-month-link-wrap .btn {
+  margin-top: 9px;
+}
+
+.business-history-section {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border);
+}
+
+.business-history-heading {
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.business-history-list {
+  display: grid;
+  gap: 8px;
+}
+
+.business-history-row {
+  display: grid;
+  grid-template-columns: minmax(92px, 0.7fr) repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  align-items: center;
+  padding: 11px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-muted);
+}
+
+.business-history-row > div {
+  min-width: 0;
+}
+
+.business-history-row span,
+.business-history-row strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.business-history-row span {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.business-history-row strong {
+  margin-top: 2px;
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.business-history-row .business-history-profit[data-sign="positive"] strong {
+  color: var(--color-positive);
+}
+
+.business-history-row .business-history-profit[data-sign="negative"] strong {
+  color: var(--color-negative);
+}
+
+@media (max-width: 900px) {
+  .business-simulator-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 760px) {
+  .business-simulator-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .business-active-summary {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 460px) {
+  .business-form-grid,
+  .business-pnl-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .business-net-row {
+    grid-column: auto;
+  }
+
+  .business-history-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
