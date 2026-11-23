@@ -103,8 +103,8 @@ test('mobile navigation has four quick routes and an accessible More control', (
   assert.ok(bottomNav);
   assert.match(bottomNav, /aria-label="Primary app navigation"/);
   for (const page of ['overview', 'savings', 'investing', 'activity']) assert.ok(bottomNav.includes(`data-portal-target="${page}"`));
-  assert.equal([...bottomNav.matchAll(/<button\b/g)].length, 5);
-  assert.match(bottomNav, /id="nav-toggle"[^>]*aria-controls="portal-nav"/);
+  assert.equal([...bottomNav.matchAll(/<button\b/g)].length, 4);
+  assert.doesNotMatch(bottomNav, /mobile-nav-more|nav-toggle/);
 });
 
 test('Admin and Look Studio tabpanels are connected to their tabs and Svelte components compile cleanly', async () => {
