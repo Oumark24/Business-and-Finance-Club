@@ -25,7 +25,14 @@ async function createValidArtifact(t) {
   t.after(() => rm(tempRoot, { recursive: true, force: true }));
   const distDir = path.join(tempRoot, 'dist');
   const assetsDir = path.join(distDir, 'assets');
+  const iconsDir = path.join(distDir, 'icons');
   await mkdir(assetsDir, { recursive: true });
+  await mkdir(iconsDir, { recursive: true });
+  await writeFile(path.join(distDir, 'manifest.webmanifest'), '{}\n');
+  await writeFile(path.join(distDir, 'sw.js'), '/* PWA fixture */\n');
+  await writeFile(path.join(iconsDir, 'icon-192.png'), 'test icon\n');
+  await writeFile(path.join(iconsDir, 'icon-512.png'), 'test icon\n');
+  await writeFile(path.join(iconsDir, 'icon-maskable-512.png'), 'test icon\n');
   await writeFile(path.join(distDir, 'index.html'), validRootEntry);
   await writeFile(path.join(assetsDir, 'app.js'), "import './chunk.js';\n");
   await writeFile(path.join(assetsDir, 'chunk.js'), 'export const appReady = true;\n');
