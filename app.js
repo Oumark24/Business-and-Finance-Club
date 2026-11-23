@@ -399,6 +399,8 @@ function setMobileNav(open, { restoreFocus = false } = {}) {
   const isMobile = window.matchMedia?.('(max-width: 760px)')?.matches ?? false;
   const isOpen = Boolean(open && isMobile);
   nav.dataset.open = String(isOpen);
+  nav.style.transform = '';
+  nav.style.opacity = '';
   toggle.setAttribute('aria-expanded', String(isOpen));
   toggle.setAttribute('aria-label', isOpen ? 'Close navigation' : 'Open navigation');
   $('nav-backdrop').hidden = !isOpen;
@@ -432,6 +434,8 @@ function showPortalPage(page = 'overview') {
     else button.removeAttribute('aria-current');
   });
   document.documentElement.dataset.currentPage = target;
+  const moreTab = document.getElementById('nav-toggle');
+  if (moreTab) moreTab.classList.toggle('has-context', !['overview', 'savings', 'investing', 'activity'].includes(target));
   const targetUrl = urlWithPage(window.location.href, target);
   if (targetUrl !== window.location.href) window.history.replaceState({ page: target }, '', targetUrl);
   window.dispatchEvent(new window.CustomEvent('mh-orbs:page-change', { detail: { page: target } }));
@@ -1809,6 +1813,54 @@ function initialize() {
   });
   $('nav-toggle').addEventListener('click', () => setMobileNav($('portal-nav').dataset.open !== 'true', { restoreFocus: $('portal-nav').dataset.open === 'true' }));
   $('nav-backdrop').addEventListener('click', () => setMobileNav(false, { restoreFocus: true }));
+  const navNav = $('portal-nav');
+  let swipeTouchId = null;
+  let swipeStartX = 0;
+  let swipeStartY = 0;
+  let swipeStartAt = 0;
+  let swipeTracking = false;
+  const endSwipe = (commit) => {
+    navNav.style.transition = '';
+    if (commit) setMobileNav(false, { restoreFocus: false });
+    else { navNav.style.transform = ''; navNav.style.opacity = ''; }
+    swipeTouchId = null; swipeTracking = false;
+  };
+  navNav.addEventListener('touchstart', (event) => {
+    if (navNav.dataset.open !== 'true' || event.touches.length !== 1 || swipeTouchId !== null) return;
+    swipeTouchId = event.changedTouches[0].identifier;
+    swipeStartX = event.changedTouches[0].clientX;
+    swipeStartY = event.changedTouches[0].clientY;
+    swipeStartAt = Date.now(); swipeTracking = false;
+  }, { passive: true });
+  navNav.addEventListener('touchmove', (event) => {
+    if (swipeTouchId === null) return;
+    const touch = [...event.touches].find((item) => item.identifier === swipeTouchId);
+    if (!touch) return;
+    const dx = touch.clientX - swipeStartX;
+    const dy = touch.clientY - swipeStartY;
+    if (!swipeTracking) {
+      if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+      if (Math.abs(dx) <= Math.abs(dy)) { endSwipe(false); return; }
+      swipeTracking = true;
+    }
+    if (swipeTracking) {
+      event.preventDefault();
+      const clamped = Math.min(0, dx);
+      navNav.style.transition = 'none';
+      navNav.style.transform = `translateX(${clamped}px)`;
+      navNav.style.opacity = String(Math.max(0.3, 1 + clamped / 420));
+    }
+  }, { passive: false });
+  const onSwipeEnd = (event) => {
+    if (swipeTouchId === null) return;
+    const touch = [...event.changedTouches].find((item) => item.identifier === swipeTouchId);
+    if (!touch) return;
+    const dx = touch.clientX - swipeStartX;
+    const elapsed = Date.now() - swipeStartAt;
+    endSwipe(swipeTracking && (dx < -72 || (dx < -24 && elapsed < 220)));
+  };
+  navNav.addEventListener('touchend', onSwipeEnd);
+  navNav.addEventListener('touchcancel', () => endSwipe(false));
   document.addEventListener('keydown', (event) => {
     const nav = $('portal-nav');
     if (nav.dataset.open !== 'true') return;
