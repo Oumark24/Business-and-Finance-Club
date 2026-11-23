@@ -14,3 +14,15 @@ test('edge swipe opens the drawer; drawer swipe closes it; pages are not page-sw
     if ("), 'document-level gesture listener present');
   assert.match(appJs, /Math\.abs\(dx\) <= Math\.abs\(dy\)/, 'vertical drag wins, so scrolling is never hijacked');
 });
+
+test('the bottom bar has no More button; the gesture and a programmatic event open the menu', () => {
+  const bottomNav = readFileSync(fileURLToPath(new URL('../src/components/MobileBottomNavigation.svelte', import.meta.url)), 'utf8');
+  assert.doesNotMatch(bottomNav, /mobile-nav-more|nav-toggle|CircleEllipsis/);
+  assert.equal([...bottomNav.matchAll(/<button\b/g)].length, 4);
+  assert.match(appJs, /mh-orbs:open-nav/, 'programmatic open event is supported');
+  assert.match(appJs, /touch\.clientX > openEdgePx/, 'edge swipe opens the drawer');
+  const css = readFileSync(fileURLToPath(new URL('../src/styles/responsive.css', import.meta.url)), 'utf8');
+  assert.match(css, /repeat\(4, minmax\(0, 1fr\)\)/, 'bottom bar is a four-column grid');
+  assert.doesNotMatch(css, /mobile-nav-more/);
+  assert.match(css, /app-shell::before/, 'edge affordance rail is present');
+});
