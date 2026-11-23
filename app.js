@@ -2018,7 +2018,9 @@ function initialize() {
     endOpenDrag(openTracking && (dx / (openWidth() * 0.6) > 0.25 || (dx > 40 && elapsed < 250)));
   };
   document.addEventListener('touchend', onOpenSwipeEnd);
-  document.addEventListener('touchcancel', () => endOpenDrag(false));
+  document.addEventListener('touchcancel', () => {
+    if (openTouchId !== null) endOpenDrag(false);
+  });
   document.addEventListener('keydown', (event) => {
     const nav = $('portal-nav');
     if (nav.dataset.open !== 'true') return;
