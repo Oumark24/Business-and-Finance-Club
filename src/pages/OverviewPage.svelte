@@ -107,7 +107,7 @@
         <dt>Take-home pay</dt><dd id="economy-take-home">+◈1,440.00</dd>
       </div>
       <div class="economy-metric" data-sign="negative">
-        <dt>Monthly housing rent</dt><dd id="economy-rent">−◈600.00</dd>
+        <dt id="economy-housing-label">Monthly housing rent</dt><dd id="economy-rent">−◈600.00</dd>
       </div>
       <div class="economy-metric" data-sign="negative">
         <dt>Transit</dt><dd id="economy-transit">−◈100.00</dd>
@@ -125,6 +125,46 @@
         <dt>Monthly savings interest estimate · fictional 2% APR</dt><dd id="economy-savings-interest-estimate">+◈0.00</dd>
       </div>
     </dl>
+
+    <section class="property-panel" aria-labelledby="property-title">
+      <div class="property-heading">
+        <div>
+          <p class="economy-kicker">RENT OR BUY · FICTIONAL NYC SCENARIO</p>
+          <h3 id="property-title">Choose a housing path</h3>
+          <p class="property-location" id="property-location">Bronx · Shared room · fixed in-app example</p>
+        </div>
+        <span class="pill" id="property-status">Renter</span>
+      </div>
+      <div class="property-comparison">
+        <section class="property-case" aria-labelledby="property-rent-title">
+          <h4 id="property-rent-title">Keep renting</h4>
+          <dl class="property-facts">
+            <div><dt>Monthly rent</dt><dd id="property-monthly-rent">◈600.00</dd></div>
+            <div><dt>Rent over 5 years · flat</dt><dd id="property-rent-five-year">◈36,000.00</dd></div>
+          </dl>
+        </section>
+        <section class="property-case property-buy-case" aria-labelledby="property-buy-title">
+          <h4 id="property-buy-title">Buy in the simulation</h4>
+          <dl class="property-facts">
+            <div><dt>Fictional purchase price</dt><dd id="property-purchase-price">◈60,000.00</dd></div>
+            <div><dt>Wallet down payment · 10%</dt><dd id="property-down-payment">◈6,000.00</dd></div>
+            <div><dt>Monthly mortgage, tax &amp; upkeep</dt><dd id="property-monthly-owner-cost">◈378.76</dd></div>
+            <div><dt>Owner housing cost over 5 years</dt><dd id="property-owner-five-year-cost">◈22,725.60</dd></div>
+            <div><dt>Mortgage interest over 5 years</dt><dd id="property-interest-five-year">◈15,674.74</dd></div>
+            <div><dt>Principal paid over 5 years</dt><dd id="property-principal-five-year">◈3,750.86</dd></div>
+            <div><dt>Estimated equity after 5 years</dt><dd id="property-equity-five-year">◈9,750.86</dd></div>
+            <div class="property-current-equity-row"><dt>Current loan / equity</dt><dd><span id="property-current-loan">◈54,000.00</span> / <span id="property-current-equity">◈6,000.00</span></dd></div>
+          </dl>
+          <div class="property-actions">
+            <button class="btn btn-primary" id="property-buy-button" type="button">Buy in simulation · ◈6,000.00 down</button>
+            <button class="btn btn-secondary" id="property-sell-button" type="button" hidden>Sell in simulation</button>
+          </div>
+        </section>
+      </div>
+      <p class="property-cash-note" id="property-cash-note">A purchase uses the local wallet only; savings and business cash remain separate.</p>
+      <p class="property-policy-note" id="property-policy-note">The five-year owner-cost total includes mortgage principal and interest, property tax, and upkeep; it excludes the one-time down payment shown separately. Projected equity is shown separately too. Price is fixed at 100 months of this in-app rent. Mortgage: fictional 6% APR over 30 years; tax: 0.60% and upkeep: 0.50% annually. The five-year projection covers up to 60 future game months; rent and home value stay flat, with no fees, appreciation, or real-world pricing. This is educational only, not a mortgage offer or financial advice.</p>
+      <div class="form-message" id="property-message" role="status" aria-live="polite"></div>
+    </section>
 
     <p class="status-box economy-last-posted" id="economy-last-posted">No month posted yet. Your current wallet and savings stay unchanged until you advance the game clock.</p>
     <p class="economy-policy-note">These are fictional Orbs and fixed in-app policy figures—not current NYC prices, real taxes, or financial advice. Savings interest is estimated as the current savings balance × 2% APR ÷ 12, rounded to the nearest cent (half up), and credited once when a game month advances. Advancing updates only this browser; it never sends a real payment.</p>
