@@ -1,4 +1,108 @@
-<section class="portal-page" id="business-page" data-portal-page="business" hidden aria-label="Local business ideas">
+<section class="portal-page" id="business-page" data-portal-page="business" hidden aria-label="Business simulation and local ideas">
+  <section class="panel business-simulator" id="business-simulator" aria-labelledby="business-simulator-title">
+    <div class="business-simulator-heading">
+      <div>
+        <p class="business-kicker">LOCAL BUSINESS · FICTIONAL PRACTICE</p>
+        <h2 id="business-simulator-title">My business</h2>
+        <p class="card-intro">Set up a small neighborhood business, estimate a monthly profit-and-loss statement, then settle it with the next game month. All figures are fictional Orbs, not current NYC prices.</p>
+      </div>
+      <span class="pill">One local business</span>
+    </div>
+
+    <div class="business-simulator-layout">
+      <form class="business-setup-form" id="business-setup-form">
+        <div class="field">
+          <label for="business-name">Business name</label>
+          <input class="control" id="business-name" name="name" minlength="2" maxlength="80" autocomplete="off" value="Bronx Coffee Cart" required>
+        </div>
+
+        <div class="business-form-grid" id="business-startup-fields">
+          <div class="field">
+            <label for="business-startup-cost">One-time setup cost (Orbs)</label>
+            <input class="control" id="business-startup-cost" name="startupCost" type="number" min="0" step="0.01" inputmode="decimal" value="600.00" required>
+          </div>
+          <div class="field">
+            <label for="business-permit-fee">One-time permit fee (Orbs)</label>
+            <input class="control" id="business-permit-fee" name="permitFee" type="number" min="0" step="0.01" inputmode="decimal" value="150.00" required>
+          </div>
+        </div>
+        <div class="business-launch-summary" id="business-launch-summary">
+          <span>Launch cost · setup + permit</span>
+          <strong id="business-launch-cost">◈750.00</strong>
+        </div>
+        <div class="business-active-summary" id="business-active-summary" hidden>
+          <div><span class="business-label">One-time launch cost</span><strong id="business-startup-record">◈750.00</strong></div>
+          <div><span class="business-label">Current business cash</span><strong id="business-cash-balance">◈0.00</strong></div>
+          <div><span class="business-label">Last month posted</span><strong id="business-last-month">No month posted</strong></div>
+          <div><span class="business-label">Business started</span><strong id="business-created-month">November 2026</strong></div>
+        </div>
+
+        <div class="business-form-grid">
+          <div class="field">
+            <label for="business-monthly-rent">Monthly space rent (Orbs)</label>
+            <input class="control" id="business-monthly-rent" name="monthlyRent" type="number" min="0" step="0.01" inputmode="decimal" value="300.00" required>
+          </div>
+          <div class="field">
+            <label for="business-supply-cost">Supplies per sale (Orbs)</label>
+            <input class="control" id="business-supply-cost" name="supplyCost" type="number" min="0" step="0.01" inputmode="decimal" value="1.20" required>
+          </div>
+          <div class="field">
+            <label for="business-selling-price">Price per sale (Orbs)</label>
+            <input class="control" id="business-selling-price" name="sellingPrice" type="number" min="0" step="0.01" inputmode="decimal" value="4.00" required>
+          </div>
+          <div class="field">
+            <label for="business-monthly-sales">Expected sales per month</label>
+            <input class="control" id="business-monthly-sales" name="expectedSales" type="number" min="0" max="1000000" step="1" inputmode="numeric" value="330" required>
+            <span class="business-field-note">Example assumption: about 15 sales a day for 22 days.</span>
+          </div>
+          <div class="field">
+            <label for="business-staff-count">Staff members</label>
+            <input class="control" id="business-staff-count" name="staffCount" type="number" min="0" max="10" step="1" inputmode="numeric" value="1" required>
+          </div>
+          <div class="field">
+            <label for="business-staff-pay">Monthly pay per staff member (Orbs)</label>
+            <input class="control" id="business-staff-pay" name="monthlyPayPerStaff" type="number" min="0" step="0.01" inputmode="decimal" value="250.00" required>
+          </div>
+        </div>
+
+        <p class="business-form-note">Startup and permits are charged once when you launch. The monthly P&amp;L includes sales, supplies, rent, and staff pay; it is pre-tax and does not add business taxes or loans.</p>
+        <button class="btn btn-primary full" type="submit" id="business-submit">Launch business · ◈750.00</button>
+        <p class="form-message" id="business-message" role="status" aria-live="polite"></p>
+      </form>
+
+      <aside class="business-forecast" aria-labelledby="business-pnl-heading">
+        <div class="business-pnl-heading">
+          <div>
+            <span class="business-label">Estimated monthly P&amp;L</span>
+            <h3 id="business-pnl-heading">Before tax</h3>
+          </div>
+          <span class="pill" id="business-pnl-month">Monthly estimate</span>
+        </div>
+        <dl class="business-pnl-grid">
+          <div class="business-pnl-row" data-sign="positive"><dt>Sales revenue</dt><dd id="business-revenue">◈1,320.00</dd></div>
+          <div class="business-pnl-row" data-sign="negative"><dt>Supplies</dt><dd id="business-supplies">−◈396.00</dd></div>
+          <div class="business-pnl-row" data-sign="negative"><dt>Space rent</dt><dd id="business-rent">−◈300.00</dd></div>
+          <div class="business-pnl-row" data-sign="negative"><dt>Staff pay</dt><dd id="business-staff-cost">−◈250.00</dd></div>
+          <div class="business-pnl-row business-net-row" id="business-net-row" data-sign="positive"><dt>Estimated operating profit</dt><dd id="business-net-profit">+◈374.00</dd></div>
+        </dl>
+        <p class="business-pnl-note" id="business-pnl-note">Example assumptions only. Retained profit stays in business cash, separate from your wallet.</p>
+        <p class="business-pnl-warning" id="business-pnl-warning" role="status" aria-live="polite"></p>
+        <div class="business-month-link-wrap" id="business-month-link-wrap" hidden>
+          <p>Business revenue and costs post together with the next global game month.</p>
+          <button class="btn btn-secondary full" id="business-month-link" type="button" data-portal-target="overview">Open month controls</button>
+        </div>
+      </aside>
+    </div>
+
+    <section class="business-history-section" id="business-history-section" aria-labelledby="business-history-title" hidden>
+      <div class="business-history-heading">
+        <div><span class="business-label">Local ledger</span><h3 id="business-history-title">Monthly business results</h3></div>
+        <span class="muted small">Up to the latest 24 months</span>
+      </div>
+      <div class="business-history-list" id="business-history-list"><div class="empty">No month settled yet.</div></div>
+    </section>
+  </section>
+
   <section id="proposals-view" aria-labelledby="proposals-title">
     <div class="section-title"><h2 id="proposals-title">Business ideas</h2><span class="muted small">Local only · no review workflow</span></div>
     <div class="grid cards-two">
