@@ -19,6 +19,7 @@ target.querySelector(':scope > main[role="status"]')?.remove();
 initMotionEnhancements();
 
 if ('serviceWorker' in navigator) {
+  const hadControllerOnLoad = Boolean(navigator.serviceWorker.controller);
   window.addEventListener('load', () => {
     navigator.serviceWorker
       .register(`${import.meta.env.BASE_URL}sw.js`)
@@ -35,7 +36,9 @@ if ('serviceWorker' in navigator) {
           });
         });
         navigator.serviceWorker.addEventListener('controllerchange', () => {
-          window.dispatchEvent(new CustomEvent('mh-orbs:sw-controller-changed'));
+          if (hadControllerOnLoad) {
+            window.dispatchEvent(new CustomEvent('mh-orbs:sw-controller-changed'));
+          }
         });
       })
       .catch((error) => {
