@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   DEFAULT_MARKET_QUOTES,
+  FICTIONAL_MARKET_ASSETS,
   advanceFictionalMarket,
   calculatePortfolioTotalsCents,
   calculatePositionGainLossCents,
@@ -17,6 +18,28 @@ test('fictional starter market preserves the existing invented assets and practi
   assert.equal(market.currentMonthId, '2026-11');
   assert.deepEqual(market.quotes.map(({ symbol, price_cents }) => ({ symbol, price_cents })), DEFAULT_MARKET_QUOTES);
   assert.ok(market.quotes.every((quote) => quote.change_cents === 0 && quote.change_bps === 0));
+});
+
+test('health-care fixture broadens the practice market and backfills older local saves safely', () => {
+  const healthAsset = FICTIONAL_MARKET_ASSETS.find(({ symbol }) => symbol === 'VITA');
+  assert.deepEqual(healthAsset, {
+    symbol: 'VITA',
+    name: 'Vital Care Co.',
+    sector: 'Health care',
+    description: 'A made-up health and wellness company.'
+  });
+
+  const oldQuotes = DEFAULT_MARKET_QUOTES
+    .filter(({ symbol }) => symbol !== 'VITA')
+    .map((quote) => ({ ...quote, price_cents: quote.price_cents + 10 }));
+  const oldMarket = { currentMonthId: '2026-11', quotes: oldQuotes };
+  const originalOldMarket = structuredClone(oldMarket);
+  const normalized = normalizeFictionalMarket(oldMarket);
+
+  assert.deepEqual(normalized.quotes.map(({ symbol }) => symbol), FICTIONAL_MARKET_ASSETS.map(({ symbol }) => symbol));
+  assert.equal(normalized.quotes.find(({ symbol }) => symbol === 'ORB').price_cents, 1210);
+  assert.equal(normalized.quotes.find(({ symbol }) => symbol === 'VITA').price_cents, 1350);
+  assert.deepEqual(oldMarket, originalOldMarket, 'normalization leaves the saved market untouched');
 });
 
 test('legacy browser state without a saved market receives a safe fictional baseline', () => {

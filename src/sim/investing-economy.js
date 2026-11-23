@@ -4,14 +4,16 @@ export const FICTIONAL_MARKET_ASSETS = Object.freeze([
   Object.freeze({ symbol: 'ORB', name: 'Orbit Learning Co.', sector: 'Education', description: 'A made-up classroom learning company.' }),
   Object.freeze({ symbol: 'NOVA', name: 'Nova Snacks', sector: 'Food', description: 'A made-up snack company.' }),
   Object.freeze({ symbol: 'MAPL', name: 'Maple Mobility', sector: 'Transport', description: 'A made-up mobility company.' }),
-  Object.freeze({ symbol: 'SPRK', name: 'Spark Works', sector: 'Energy', description: 'A made-up classroom energy company.' })
+  Object.freeze({ symbol: 'SPRK', name: 'Spark Works', sector: 'Energy', description: 'A made-up classroom energy company.' }),
+  Object.freeze({ symbol: 'VITA', name: 'Vital Care Co.', sector: 'Health care', description: 'A made-up health and wellness company.' })
 ]);
 
 export const DEFAULT_MARKET_QUOTES = Object.freeze([
   Object.freeze({ symbol: 'ORB', price_cents: 1200 }),
   Object.freeze({ symbol: 'NOVA', price_cents: 850 }),
   Object.freeze({ symbol: 'MAPL', price_cents: 1640 }),
-  Object.freeze({ symbol: 'SPRK', price_cents: 2125 })
+  Object.freeze({ symbol: 'SPRK', price_cents: 2125 }),
+  Object.freeze({ symbol: 'VITA', price_cents: 1350 })
 ]);
 
 const MAX_MONTHLY_MOVE_BPS = 450;
