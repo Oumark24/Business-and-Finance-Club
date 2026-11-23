@@ -135,6 +135,13 @@ test('the open event, edge swipe, drawer swipe, and vertical drag update the rea
   assert.equal(nav.dataset.open, 'true', 'the edge swipe commits and opens the drawer');
   assert.equal(backdrop.hidden, false);
 
+  const cancelledDrawerTouch = touch(4, 160, 120);
+  dispatchTouch(nav, 'touchcancel', cancelledDrawerTouch, []);
+  assert.equal(nav.dataset.open, 'true', 'cancelling a drawer touch keeps the drawer open');
+  assert.equal(backdrop.hidden, false, 'cancelling a drawer touch keeps the backdrop visible');
+  assert.equal(bottomNav.hasAttribute('inert'), true, 'the bottom bar stays inert while the drawer is open');
+  assert.equal(page.getAttribute('aria-hidden'), 'true', 'the page stays hidden from assistive technology while open');
+
   document.dispatchEvent(new browserWindow.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   assert.equal(nav.dataset.open, 'false', 'Escape returns the drawer to its closed state');
 
