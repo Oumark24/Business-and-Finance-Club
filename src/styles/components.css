@@ -577,6 +577,17 @@ input[type="color"].control {
   white-space: nowrap;
 }
 
+.market-price strong,
+.market-change {
+  display: block;
+}
+
+.market-change {
+  margin-top: 3px;
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+}
+
 .positive {
   color: var(--color-positive);
 }
@@ -585,9 +596,25 @@ input[type="color"].control {
   color: var(--color-negative);
 }
 
+.market-change.positive,
+.position-detail span.positive {
+  color: var(--color-positive);
+}
+
+.market-change.negative,
+.position-detail span.negative {
+  color: var(--color-negative);
+}
+
 .market-card,
 .portfolio-card {
   min-width: 0;
+}
+
+.portfolio-summary {
+  margin-top: 12px;
+  font-size: var(--font-size-xs);
+  line-height: 1.55;
 }
 
 .investment-secondary {
