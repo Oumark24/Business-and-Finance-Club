@@ -28,6 +28,15 @@ function submit(formId) {
   form.dispatchEvent(new browserWindow.Event('submit', { bubbles: true, cancelable: true }));
 }
 
+function formatOrbsForTest(cents) {
+  const absolute = Math.abs(cents);
+  return `◈${Math.floor(absolute / 100).toLocaleString('en-US')}.${String(absolute % 100).padStart(2, '0')}`;
+}
+
+function formatSignedOrbsForTest(cents) {
+  return `${cents < 0 ? '−' : '+'}${formatOrbsForTest(cents)}`;
+}
+
 function storedDemo() {
   return JSON.parse(browserWindow.localStorage.getItem(DEMO_KEY));
 }
@@ -304,6 +313,7 @@ test('previous local profiles remain unchanged in storage and load after a reloa
     trades: [{ id: 'saved-trade', symbol: 'ORB', side: 'buy', shares: 2, price_cents: 1200, gross_cents: 2400, fee_cents: 12, placed_at: '2026-11-01T00:00:00.000Z' }],
     proposals: [{ id: 'saved-idea', business_name: 'Saved idea', category: 'Retail', problem_statement: 'A saved local problem statement.', offering: 'A saved local offering description.', operating_plan: 'A saved local operating plan.', status: 'local_demo', created_at: '2026-11-01T00:00:00.000Z' }]
   };
+  delete previous.market;
   Object.assign(student, profileSnapshot);
   student.activity.push({ id: 'saved-activity', kind: 'move', memo: 'Saved local activity', amount_cents: 500, created_at: '2026-11-01T00:00:00.000Z' });
   admin.id = 'demo-admin'; admin.display_name = 'Demo Admin';
@@ -326,6 +336,7 @@ test('previous local profiles remain unchanged in storage and load after a reloa
   assert.equal(browserWindow.document.getElementById('wallet-balance').textContent, '◈1,425.00');
   assert.equal(browserWindow.document.getElementById('savings-balance').textContent, '◈327.50');
   assert.equal(browserWindow.document.getElementById('economy-current-month').textContent, 'November 2026');
+  assert.equal(browserWindow.document.getElementById('market-month').textContent.includes('November 2026'), true);
   assert.match(browserWindow.document.getElementById('savings-goal-list').textContent, /College fund/);
   assert.match(browserWindow.document.getElementById('savings-goal-list').textContent, /◈327\.50 of ◈750\.00/);
   assert.match(browserWindow.document.getElementById('positions-list').textContent, /2 shares/);
@@ -337,8 +348,10 @@ test('previous local profiles remain unchanged in storage and load after a reloa
   assert.deepEqual(storedLegacyStudent.positions, profileSnapshot.positions);
   assert.deepEqual(storedLegacyStudent.trades, profileSnapshot.trades);
   assert.deepEqual(storedLegacyStudent.proposals, profileSnapshot.proposals);
+  assert.equal(storedLegacyStudent.positions[0].cost_basis_cents, 2400);
   assert.ok(storedLegacyStudent.activity.some((entry) => entry.id === 'saved-activity'));
   assert.equal(storedLegacyStudent.economy, undefined);
+  assert.equal(browserWindow.document.getElementById('market-month').textContent.includes('November 2026'), true, 'legacy data receives a usable default market without rewriting the record');
   assert.equal(networkCalls, 0);
 });
 
@@ -559,6 +572,59 @@ test('account moves, savings goals, fictional trades, and ideas update local sta
   assert.equal(student.goals.length, 1);
   assert.equal(student.positions.find((position) => position.symbol === 'ORB').shares, 2);
   assert.equal(student.proposals.length, 1);
+  assert.equal(networkCalls, 0);
+});
+
+test('fictional market movement, open and realized gain/loss persist with local trades', async () => {
+  const openingMarket = storedDemo().market;
+  assert.equal(openingMarket.currentMonthId, '2026-11');
+  const initialQuote = openingMarket.quotes.find((quote) => quote.symbol === 'ORB');
+  assert.equal(initialQuote.price_cents, 1200);
+
+  browserWindow.document.getElementById('trade-symbol').value = 'ORB';
+  browserWindow.document.getElementById('trade-side').value = 'buy';
+  browserWindow.document.getElementById('trade-shares').value = '3';
+  submit('trade-form');
+  let student = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(student.positions[0].cost_basis_cents, 3618);
+  assert.match(browserWindow.document.getElementById('positions-list').textContent, /Open gain\/loss −◈0\.18/);
+  assert.match(browserWindow.document.getElementById('portfolio-summary').textContent, /Fee-inclusive cost basis ◈36\.18/);
+
+  browserWindow.document.getElementById('economy-advance-button').click();
+  const posted = storedDemo();
+  assert.equal(posted.market.currentMonthId, '2026-12');
+  const decemberQuote = posted.market.quotes.find((quote) => quote.symbol === 'ORB');
+  assert.notEqual(decemberQuote.price_cents, initialQuote.price_cents);
+  assert.equal(decemberQuote.change_cents, decemberQuote.price_cents - initialQuote.price_cents);
+  assert.equal(browserWindow.document.getElementById('market-month').textContent.includes('December 2026'), true);
+  assert.match(browserWindow.document.getElementById('economy-message').textContent, /prices also moved/i);
+  const openValueCents = decemberQuote.price_cents * 3;
+  const openGainLossCents = openValueCents - 3618;
+  assert.match(browserWindow.document.getElementById('portfolio-summary').textContent, new RegExp(`Open value ${formatOrbsForTest(openValueCents).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  assert.ok(browserWindow.document.getElementById('portfolio-summary').textContent.includes(`Unrealized ${formatSignedOrbsForTest(openGainLossCents)}`));
+
+  browserWindow.document.getElementById('trade-side').value = 'sell';
+  browserWindow.document.getElementById('trade-shares').value = '3';
+  submit('trade-form');
+  const sold = storedDemo();
+  student = sold.members.find((member) => member.id === 'test-student');
+  const grossProceeds = decemberQuote.price_cents * 3;
+  const sellFee = Number((BigInt(grossProceeds) * 50n + 5000n) / 10000n);
+  const realizedGainLoss = grossProceeds - sellFee - 3618;
+  assert.equal(student.positions.length, 0);
+  assert.equal(student.realized_investment_pl_cents, realizedGainLoss);
+  assert.equal(student.trades[0].released_cost_basis_cents, 3618);
+  assert.equal(student.trades[0].realized_pl_cents, realizedGainLoss);
+  assert.ok(browserWindow.document.getElementById('portfolio-summary').textContent.includes(`Realized ${formatSignedOrbsForTest(realizedGainLoss)}`));
+  assert.ok(browserWindow.document.getElementById('trade-history').textContent.includes(`realized ${formatSignedOrbsForTest(realizedGainLoss)}`));
+
+  const persistedMarket = JSON.stringify(sold.market);
+  await reloadAppWithCurrentStorage();
+  const reloadedStudent = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(JSON.stringify(storedDemo().market), persistedMarket);
+  assert.equal(reloadedStudent.realized_investment_pl_cents, realizedGainLoss);
+  assert.equal(reloadedStudent.trades[0].realized_pl_cents, realizedGainLoss);
+  assert.ok(browserWindow.document.getElementById('portfolio-summary').textContent.includes(`Realized ${formatSignedOrbsForTest(realizedGainLoss)}`));
   assert.equal(networkCalls, 0);
 });
 
@@ -831,6 +897,7 @@ test('monthly business P&L settles exactly once with household cash flow and per
 });
 
 test('an unaffordable business loss blocks the month and awards no career progress', () => {
+  const marketBeforeFailedPost = JSON.stringify(storedDemo().market);
   submit('business-setup-form');
   const walletAfterLaunch = storedDemo().members.find((member) => member.id === 'test-student').wallet_cents;
   browserWindow.document.getElementById('business-monthly-rent').value = '2000.00';
@@ -845,6 +912,7 @@ test('an unaffordable business loss blocks the month and awards no career progre
   assert.equal(saved.wallet_cents, walletAfterLaunch);
   assert.equal(saved.savings_cents, 0);
   assert.equal(saved.economy.currentMonthId, '2026-11');
+  assert.equal(JSON.stringify(storedDemo().market), marketBeforeFailedPost, 'a failed month post leaves the fictional market unchanged');
   assert.equal(saved.economy.history.length, 0);
   assert.equal(saved.business.cashCents, 0);
   assert.equal(saved.business.settlements.length, 0);
