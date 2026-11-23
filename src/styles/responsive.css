@@ -148,7 +148,7 @@
   #portal-view > .portal-nav {
     position: fixed;
     z-index: 50;
-    inset: 67px auto calc(68px + var(--safe-area-bottom)) 0;
+    inset: 0 0 0 0;
     display: flex;
     width: min(84vw, 320px);
     max-height: none;
@@ -158,7 +158,7 @@
     gap: 15px;
     overflow-y: auto;
     margin: 0;
-    padding: 15px 14px;
+    padding: calc(15px + var(--safe-area-top, 0px)) 14px calc(15px + var(--safe-area-bottom, 0px));
     border-top: 0;
     border-left: 0;
     border-radius: 0 var(--radius-panel) var(--radius-panel) 0;
@@ -168,7 +168,7 @@
     visibility: hidden;
     opacity: 0;
     pointer-events: none;
-    transition: transform var(--duration-standard) var(--ease-standard), opacity var(--duration-standard) var(--ease-standard), visibility 0s linear var(--duration-standard);
+    transition: transform 230ms cubic-bezier(0.2, 0.8, 0.25, 1), opacity 150ms linear, visibility 0s linear 230ms;
   }
 
   #portal-view > .portal-nav[data-open="true"] {
@@ -176,7 +176,7 @@
     visibility: visible;
     opacity: 1;
     pointer-events: auto;
-    transition: transform var(--duration-standard) var(--ease-standard), opacity var(--duration-standard) var(--ease-standard);
+    transition: transform 230ms cubic-bezier(0.2, 0.8, 0.25, 1), opacity 150ms linear;
   }
 
   .nav-group {
@@ -194,7 +194,7 @@
   #portal-view > .nav-backdrop:not([hidden]) {
     position: fixed;
     z-index: 40;
-    inset: 67px 0 calc(68px + var(--safe-area-bottom));
+    inset: 0 0 0 0;
     display: block;
     width: 100%;
     padding: 0;
@@ -405,6 +405,33 @@
 
   .footer {
     padding-bottom: calc(68px + var(--safe-area-bottom));
+  }
+
+  body.menu-open {
+    overflow: hidden;
+  }
+
+  .mobile-nav-more {
+    position: relative;
+  }
+
+  .mobile-nav-more.has-context::after {
+    position: absolute;
+    top: 6px;
+    right: calc(50% - 16px);
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--color-accent);
+    box-shadow: 0 0 0 3px var(--color-accent-soft);
+    content: "";
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    #portal-view > .portal-nav,
+    #portal-view > .portal-nav[data-open="true"] {
+      transition: none;
+    }
   }
 }
 
