@@ -1,6 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import AppFooter from './components/AppFooter.svelte';
+  import ConnectivityBanner from './components/ConnectivityBanner.svelte';
   import MobileBottomNavigation from './components/MobileBottomNavigation.svelte';
   import SideNavigation from './components/SideNavigation.svelte';
   import TopBar from './components/TopBar.svelte';
@@ -12,6 +13,40 @@
   import OverviewPage from './pages/OverviewPage.svelte';
   import ProfilePage from './pages/ProfilePage.svelte';
   import SavingsPage from './pages/SavingsPage.svelte';
+  import { pageFromUrl, urlWithPage } from './lib/page-routes.js';
+  import { readUiPrefs, rememberLastPage } from './lib/ui-prefs.js';
+
+  onMount(() => {
+    /* Resume the last visited page when arriving without an explicit route. */
+    try {
+      const url = new URL(window.location.href);
+      if (!url.searchParams.has('page')) {
+        const saved = readUiPrefs().lastPage;
+        if (saved && saved !== pageFromUrl(window.location.href)) {
+          window.history.replaceState({ page: saved }, '', urlWithPage(window.location.href, saved));
+        }
+      }
+    } catch {
+      /* Route resume is an enhancement. */
+    }
+    const remember = () => {
+      try {
+        rememberLastPage(pageFromUrl(window.location.href));
+      } catch {
+        /* Ignore */
+      }
+    };
+    remember();
+    window.addEventListener('popstate', remember);
+    document.addEventListener(
+      'click',
+      (event) => {
+        if (event.target?.closest?.('[data-portal-target]')) setTimeout(remember, 0);
+      },
+      true
+    );
+    return () => window.removeEventListener('popstate', remember);
+  });
 
   onMount(async () => {
     try {
@@ -29,6 +64,7 @@
 <div class="app-shell">
   <TopBar />
   <main class="wrap">
+    <ConnectivityBanner />
     <div class="status-box demo-banner" role="note">
       <strong>Solo testing mode · local data.</strong> This working app stores fictional sample members, balances, prices, trades, and ideas only in this browser. Nothing is shared or synced, and browser storage is not secure account storage. Do not enter personal or financial information.
     </div>
