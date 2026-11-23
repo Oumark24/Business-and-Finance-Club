@@ -37,6 +37,16 @@ import {
   simulateBusinessMonth,
   validateBusinessPlan
 } from './src/sim/small-business.js';
+import {
+  FICTIONAL_MARKET_ASSETS,
+  advanceFictionalMarket,
+  calculatePortfolioTotalsCents,
+  calculatePositionGainLossCents,
+  calculatePositionValueCents,
+  calculateRealizedGainLossCents,
+  createFictionalMarket,
+  normalizeFictionalMarket
+} from './src/sim/investing-economy.js';
 
 const STORAGE_KEY = 'mh-orbs-local-demo-v1';
 const roles = [
@@ -59,18 +69,6 @@ const economyPropertyHistoryFields = [
   'housingCostCents', 'mortgagePaymentCents', 'propertyInterestCents', 'propertyPrincipalPaidCents',
   'propertyTaxCents', 'maintenanceCents', 'openingLoanCents', 'closingLoanCents'
 ];
-const marketAssets = [
-  { symbol: 'ORB', name: 'Orbit Learning Co.', sector: 'Education', description: 'A made-up classroom learning company.' },
-  { symbol: 'NOVA', name: 'Nova Snacks', sector: 'Food', description: 'A made-up snack company.' },
-  { symbol: 'MAPL', name: 'Maple Mobility', sector: 'Transport', description: 'A made-up mobility company.' },
-  { symbol: 'SPRK', name: 'Spark Works', sector: 'Energy', description: 'A made-up classroom energy company.' }
-];
-const marketQuotes = [
-  { symbol: 'ORB', price_cents: 1200, scenario_label: 'Steady classroom growth', fixture_revision: 1 },
-  { symbol: 'NOVA', price_cents: 850, scenario_label: 'New product launch', fixture_revision: 1 },
-  { symbol: 'MAPL', price_cents: 1640, scenario_label: 'Transport expansion', fixture_revision: 1 },
-  { symbol: 'SPRK', price_cents: 2125, scenario_label: 'Research investment', fixture_revision: 1 }
-];
 const $ = (id) => document.getElementById(id);
 const createOption = (label, value) => {
   const option = document.createElement('option');
@@ -83,8 +81,9 @@ const state = {
   member: null,
   accounts: [],
   balances: new Map(),
-  marketAssets,
-  quoteBySymbol: new Map(marketQuotes.map((quote) => [quote.symbol, quote])),
+  market: createFictionalMarket(),
+  marketAssets: FICTIONAL_MARKET_ASSETS,
+  quoteBySymbol: new Map(),
   positions: [],
   recentTrades: [],
   tradeFeeBps: 50,
@@ -172,6 +171,7 @@ function freshDemoState() {
     goals: [],
     positions: [],
     trades: [],
+    realized_investment_pl_cents: 0,
     proposals: [],
     business: null,
     economy: freshEconomyProfile(),
@@ -183,7 +183,7 @@ function freshDemoState() {
       created_at: now
     }]
   }));
-  return { version: 1, active_member_id: 'test-student', members };
+  return { version: 1, active_member_id: 'test-student', members, market: createFictionalMarket() };
 }
 
 function setStorageNotice() {
@@ -224,6 +224,8 @@ function normalizeDemoState(value) {
     member.goals = Array.isArray(member.goals) ? member.goals : [];
     member.positions = Array.isArray(member.positions) ? member.positions : [];
     member.trades = Array.isArray(member.trades) ? member.trades : [];
+    member.realized_investment_pl_cents = Number.isSafeInteger(member.realized_investment_pl_cents)
+      ? member.realized_investment_pl_cents : 0;
     member.proposals = Array.isArray(member.proposals) ? member.proposals : [];
     member.activity = Array.isArray(member.activity) ? member.activity : [];
     member.economy = normalizeEconomyProfile(member.economy);
@@ -232,7 +234,12 @@ function normalizeDemoState(value) {
   const storedActiveId = value.active_member_id === 'demo-student' ? 'test-student'
     : value.active_member_id === 'demo-admin' ? 'test-admin' : value.active_member_id;
   const activeMemberId = members.some((member) => member.id === storedActiveId) ? storedActiveId : 'test-student';
-  return { version: 1, active_member_id: activeMemberId, members };
+  return {
+    version: 1,
+    active_member_id: activeMemberId,
+    members,
+    market: normalizeFictionalMarket(value.market)
+  };
 }
 
 function loadDemoState() {
@@ -271,6 +278,8 @@ function syncStateFromDemo() {
   state.proposals = state.member.proposals;
   state.positions = state.member.positions;
   state.recentTrades = state.member.trades;
+  state.market = state.demo.market;
+  state.quoteBySymbol = new Map(state.market.quotes.map((quote) => [quote.symbol, quote]));
   state.adminMembers = state.demo.members.map((member) => ({
     member_id: member.id,
     member_role: member.role,
@@ -296,6 +305,12 @@ function formatOrbs(value) {
 
 function formatSignedOrbs(value) {
   return `${value < 0 ? '−' : '+'}${formatOrbs(Math.abs(value))}`;
+}
+
+function formatSignedPercentBps(value) {
+  const sign = value < 0 ? '−' : value > 0 ? '+' : '';
+  const absolute = Math.abs(value);
+  return `${sign}${Math.floor(absolute / 100)}.${String(absolute % 100).padStart(2, '0')}%`;
 }
 
 function parseCents(value) {
@@ -856,6 +871,7 @@ function renderActivity() {
 function renderMarket() {
   const table = $('market-table');
   const fragment = document.createDocumentFragment();
+  $('market-month').textContent = `Fictional market month: ${formatGameMonth(state.market.currentMonthId)}. Prices move only when a game month successfully posts.`;
   for (const asset of state.marketAssets) {
     const quote = state.quoteBySymbol.get(asset.symbol);
     const row = document.createElement('tr');
@@ -863,7 +879,12 @@ function renderMarket() {
     const assetName = document.createElement('strong'); assetName.textContent = `${asset.name} (${asset.symbol})`;
     const sector = document.createElement('span'); sector.className = 'market-sector'; sector.textContent = `${asset.sector} · Fictional`;
     assetCell.append(assetName, sector);
-    const priceCell = document.createElement('td'); priceCell.className = 'market-price'; priceCell.textContent = formatOrbs(quote.price_cents);
+    const priceCell = document.createElement('td'); priceCell.className = 'market-price';
+    const price = document.createElement('strong'); price.textContent = formatOrbs(quote.price_cents);
+    const change = document.createElement('span');
+    change.className = `market-change${quote.change_bps > 0 ? ' positive' : quote.change_bps < 0 ? ' negative' : ''}`;
+    change.textContent = quote.change_bps === 0 ? 'No move this game month' : `${formatSignedPercentBps(quote.change_bps)} this game month`;
+    priceCell.append(price, change);
     const scenarioCell = document.createElement('td'); scenarioCell.className = 'market-scenario'; scenarioCell.textContent = quote.scenario_label;
     row.append(assetCell, priceCell, scenarioCell); fragment.append(row);
   }
@@ -872,11 +893,22 @@ function renderMarket() {
   const selected = select.value;
   select.replaceChildren(...state.marketAssets.map((asset) => createOption(`${asset.name} (${asset.symbol})`, asset.symbol)));
   if (state.marketAssets.some((asset) => asset.symbol === selected)) select.value = selected;
-  $('market-fee-note').textContent = 'Practice fee: 0.50% per trade. The amount is calculated locally from a fixed fictional price.';
+  $('market-fee-note').textContent = 'Practice fee: 0.50% per trade. The amount uses this browser’s current fictional price.';
 }
 
 function renderPositions() {
   const list = $('positions-list');
+  const summary = $('portfolio-summary');
+  try {
+    const totals = calculatePortfolioTotalsCents(
+      state.positions,
+      state.market.quotes,
+      state.member.realized_investment_pl_cents
+    );
+    summary.textContent = `Open value ${formatOrbs(totals.currentValueCents)} · Fee-inclusive cost basis ${formatOrbs(totals.costBasisCents)} · Unrealized ${formatSignedOrbs(totals.unrealizedGainLossCents)} · Realized ${formatSignedOrbs(totals.realizedGainLossCents)}`;
+  } catch {
+    summary.textContent = 'Portfolio totals are outside the supported local sample range.';
+  }
   if (!state.positions.length) {
     list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No sample classroom shares are recorded yet.' }));
     return;
@@ -887,10 +919,19 @@ function renderPositions() {
     const detail = document.createElement('div'); detail.className = 'position-detail';
     const asset = state.marketAssets.find((item) => item.symbol === position.symbol);
     const name = document.createElement('strong'); name.textContent = `${asset?.name || position.symbol} (${position.symbol})`;
-    const shares = document.createElement('span'); shares.textContent = `${Number(position.shares).toLocaleString('en-US')} ${Number(position.shares) === 1 ? 'share' : 'shares'} · local practice cost ${formatOrbs(position.cost_basis_cents)}`;
-    detail.append(name, shares);
     const quote = state.quoteBySymbol.get(position.symbol);
-    const value = document.createElement('strong'); value.textContent = formatOrbs(Number(position.shares) * Number(quote.price_cents));
+    let currentValueCents;
+    let gainLossCents;
+    try {
+      currentValueCents = calculatePositionValueCents(position, quote);
+      gainLossCents = calculatePositionGainLossCents(position, quote);
+    } catch { continue; }
+    const shares = document.createElement('span'); shares.textContent = `${Number(position.shares).toLocaleString('en-US')} ${Number(position.shares) === 1 ? 'share' : 'shares'} · fee-inclusive cost basis ${formatOrbs(position.cost_basis_cents)}`;
+    const gainLoss = document.createElement('span');
+    gainLoss.className = gainLossCents > 0 ? 'positive' : gainLossCents < 0 ? 'negative' : '';
+    gainLoss.textContent = `Open gain/loss ${formatSignedOrbs(gainLossCents)}`;
+    detail.append(name, shares, gainLoss);
+    const value = document.createElement('strong'); value.textContent = formatOrbs(currentValueCents);
     row.append(detail, value); fragment.append(row);
   }
   list.replaceChildren(fragment);
@@ -909,7 +950,9 @@ function renderTrades() {
     const title = document.createElement('strong'); title.textContent = `${trade.side === 'buy' ? 'Bought' : 'Sold'} ${Number(trade.shares).toLocaleString('en-US')} ${trade.symbol}`;
     const meta = document.createElement('span');
     const date = new Date(trade.placed_at);
-    meta.textContent = `${formatOrbs(trade.price_cents)} fictional price · ${formatOrbs(trade.fee_cents)} practice fee · ${Number.isNaN(date.getTime()) ? '' : date.toLocaleString()}`;
+    const realized = Number.isSafeInteger(trade.realized_pl_cents)
+      ? ` · realized ${formatSignedOrbs(trade.realized_pl_cents)}` : '';
+    meta.textContent = `${formatOrbs(trade.price_cents)} fictional price · ${formatOrbs(trade.fee_cents)} practice fee${realized} · ${Number.isNaN(date.getTime()) ? '' : date.toLocaleString()}`;
     detail.append(title, meta); row.append(detail); fragment.append(row);
   }
   list.replaceChildren(fragment);
@@ -1271,6 +1314,7 @@ function onEconomyAdvance() {
   const economy = normalizeEconomyProfile(state.member.economy);
   let settlement;
   let businessResult = null;
+  let marketAdvance;
   const business = normalizeBusinessProfile(state.member.business);
   try {
     const targetMonthId = nextGameMonthId(economy.currentMonthId);
@@ -1316,6 +1360,7 @@ function onEconomyAdvance() {
       setMessage('economy-message', `${formatGameMonth(settlement.monthId)} was not advanced: the owner budget would make the wallet negative. No household, savings, property, or business record was posted.`, 'error');
       return;
     }
+    marketAdvance = advanceFictionalMarket(state.market, settlement.monthId);
   } catch (error) {
     setMessage('economy-message', error.message || 'This game month could not be posted.', 'error');
     return;
@@ -1356,6 +1401,9 @@ function onEconomyAdvance() {
     history: [summary, ...economy.history].slice(0, 12),
     property: settlement.property ?? economy.property
   };
+  state.demo.market = marketAdvance.market;
+  state.market = marketAdvance.market;
+  state.quoteBySymbol = new Map(state.market.quotes.map((quote) => [quote.symbol, quote]));
   const month = formatGameMonth(settlement.monthId);
   addActivity(state.member, 'paycheck', `${settlement.jobName} gross wages for ${month} · ${settlement.hoursPerMonth} hours at ${formatOrbs(settlement.hourlyRateCents)}/hour`, settlement.grossPayCents);
   addActivity(state.member, 'tax', `${month} in-app withholding · ${settlement.taxRateBps / 100}% of gross pay`, -settlement.taxWithheldCents);
@@ -1394,8 +1442,11 @@ function onEconomyAdvance() {
   const propertyNote = settlement.propertySettlement
     ? ` Owner housing cost ${formatOrbs(settlement.propertySettlement.totalHousingCostCents)}; principal reduced by ${formatOrbs(settlement.propertySettlement.principalPaidCents)}; remaining loan ${formatOrbs(settlement.propertySettlement.closingLoanCents)}.`
     : '';
-  renderLocalState(`Posted ${month} in-app paycheck, withholding, bills, and fictional savings interest to this browser.${propertyNote}${businessNote}${careerNote} No real payment was made.`);
-  setMessage('economy-message', `${month} posted locally. Net household cash flow: ${formatSignedOrbs(settlement.netCashFlowCents)}; fictional savings interest credited: ${formatSignedOrbs(settlement.interestCreditCents)}.${propertyNote}${businessNote}${careerNote}`, 'success');
+  const marketNote = marketAdvance.advanced
+    ? ' Fictional classroom prices also moved for this game month; portfolio gain/loss reflects the new local prices.'
+    : ' The shared fictional market was already at or beyond this game month, so it was not moved again.';
+  renderLocalState(`Posted ${month} in-app paycheck, withholding, bills, and fictional savings interest to this browser.${propertyNote}${businessNote}${careerNote}${marketNote} No real payment was made.`);
+  setMessage('economy-message', `${month} posted locally. Net household cash flow: ${formatSignedOrbs(settlement.netCashFlowCents)}; fictional savings interest credited: ${formatSignedOrbs(settlement.interestCreditCents)}.${propertyNote}${businessNote}${careerNote}${marketNote}`, 'success');
   if (settlement.completedCareerCourse) {
     setMessage('career-message', `${settlement.completedCareerCourse.name} completed. ${unlockedJob?.name ?? 'A new role'} is unlocked; select it before advancing a future month for its higher pay.`, 'success');
   } else if (settlement.career.activeCourseId) {
@@ -1456,13 +1507,28 @@ function onTrade(event) {
   const side = $('trade-side').value;
   const quote = state.quoteBySymbol.get(symbol);
   if (!quote) { setMessage('trade-message', 'Choose a fictional sample asset.', 'error'); return; }
-  const gross = quote.price_cents * shares;
-  const fee = Math.round(gross * state.tradeFeeBps / 10000);
+  if (!['buy', 'sell'].includes(side)) { setMessage('trade-message', 'Choose Buy or Sell for this fictional local trade.', 'error'); return; }
+  const grossBig = BigInt(quote.price_cents) * BigInt(shares);
+  if (grossBig > BigInt(Number.MAX_SAFE_INTEGER)) { setMessage('trade-message', 'This practice trade is outside the supported local balance range.', 'error'); return; }
+  const gross = Number(grossBig);
+  const feeBig = (grossBig * BigInt(state.tradeFeeBps) + 5000n) / 10000n;
+  const fee = Number(feeBig);
   const positionIndex = state.member.positions.findIndex((item) => item.symbol === symbol);
   const position = positionIndex >= 0 ? state.member.positions[positionIndex] : null;
+  let realizedGainLossCents;
+  let releasedCostBasisCents;
   if (side === 'buy') {
-    const total = gross + fee;
+    const totalBig = grossBig + feeBig;
+    if (totalBig > BigInt(Number.MAX_SAFE_INTEGER)) { setMessage('trade-message', 'This practice trade is outside the supported local balance range.', 'error'); return; }
+    const total = Number(totalBig);
     if (state.member.wallet_cents < total) { setMessage('trade-message', 'The local wallet does not have enough sample Orbs for this local practice trade.', 'error'); return; }
+    if (position && (!Number.isSafeInteger(position.shares) || position.shares < 1 || position.shares + shares > 1000000)) {
+      setMessage('trade-message', 'This local position is limited to 1,000,000 whole shares.', 'error'); return;
+    }
+    if (position && (!Number.isSafeInteger(position.cost_basis_cents) || position.cost_basis_cents < 0
+      || !Number.isSafeInteger(position.cost_basis_cents + total))) {
+      setMessage('trade-message', 'This practice position is outside the supported local balance range.', 'error'); return;
+    }
     state.member.wallet_cents -= total;
     if (position) { position.shares += shares; position.cost_basis_cents += total; }
     else state.member.positions.push({ symbol, shares, cost_basis_cents: total, updated_at: new Date().toISOString() });
@@ -1471,15 +1537,32 @@ function onTrade(event) {
     if (!position || position.shares < shares) { setMessage('trade-message', 'There are not enough sample shares in this local testing app.', 'error'); return; }
     const proceeds = gross - fee;
     if (proceeds <= 0) { setMessage('trade-message', 'This sample trade is too small after its practice fee.', 'error'); return; }
-    state.member.wallet_cents += proceeds;
+    if (!Number.isSafeInteger(position.shares) || position.shares < shares
+      || !Number.isSafeInteger(position.cost_basis_cents) || position.cost_basis_cents < 0) {
+      setMessage('trade-message', 'This local position is not valid for a practice sale.', 'error'); return;
+    }
     const oldShares = position.shares;
+    releasedCostBasisCents = Number((BigInt(position.cost_basis_cents) * BigInt(shares)) / BigInt(oldShares));
+    realizedGainLossCents = calculateRealizedGainLossCents(proceeds, releasedCostBasisCents);
+    const nextRealizedGainLoss = state.member.realized_investment_pl_cents + realizedGainLossCents;
+    const nextWalletCents = state.member.wallet_cents + proceeds;
+    if (!Number.isSafeInteger(nextRealizedGainLoss) || !Number.isSafeInteger(nextWalletCents)) {
+      setMessage('trade-message', 'This practice sale is outside the supported local balance range.', 'error'); return;
+    }
+    state.member.wallet_cents = nextWalletCents;
+    state.member.realized_investment_pl_cents = nextRealizedGainLoss;
     position.shares -= shares;
-    position.cost_basis_cents = Math.max(0, position.cost_basis_cents - Math.floor(position.cost_basis_cents * shares / oldShares));
+    position.cost_basis_cents -= releasedCostBasisCents;
     position.updated_at = new Date().toISOString();
     if (position.shares === 0) state.member.positions.splice(positionIndex, 1);
-    addActivity(state.member, 'trade', `Sold ${shares} fictional ${symbol} share${shares === 1 ? '' : 's'}`, proceeds);
+    addActivity(state.member, 'trade', `Sold ${shares} fictional ${symbol} share${shares === 1 ? '' : 's'} · realized ${formatSignedOrbs(realizedGainLossCents)}`, proceeds);
   }
-  const trade = { id: createId('trade'), symbol, side, shares, price_cents: quote.price_cents, gross_cents: gross, fee_cents: fee, placed_at: new Date().toISOString() };
+  const trade = {
+    id: createId('trade'), symbol, side, shares,
+    price_cents: quote.price_cents, gross_cents: gross, fee_cents: fee,
+    ...(side === 'sell' ? { released_cost_basis_cents: releasedCostBasisCents, realized_pl_cents: realizedGainLossCents } : {}),
+    placed_at: new Date().toISOString()
+  };
   state.member.trades.unshift(trade); state.member.trades = state.member.trades.slice(0, 20);
   $('trade-shares').value = '1';
   renderLocalState();
