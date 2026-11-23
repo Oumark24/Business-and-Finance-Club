@@ -26,6 +26,12 @@ test('service worker precaches every manifest icon and the entry shell', () => {
   assert.match(sw, /CACHE = 'mh-orbs-v\d+'/);
 });
 
+test('first service-worker control does not masquerade as an available update', () => {
+  const entry = readProjectFile('src/main.js');
+  assert.match(entry, /const hadControllerOnLoad = Boolean\(navigator\.serviceWorker\.controller\)/);
+  assert.match(entry, /if \(hadControllerOnLoad\) \{\s*window\.dispatchEvent\(new CustomEvent\('mh-orbs:sw-controller-changed'\)\);\s*\}/);
+});
+
 test('entry HTML links manifest, favicon, and iOS home screen icon', () => {
   const html = readProjectFile('index.html');
   assert.match(html, /<link rel="manifest" href="\/Business-and-Finance-Club\/manifest.webmanifest">/);
