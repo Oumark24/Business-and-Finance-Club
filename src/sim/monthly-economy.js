@@ -1,3 +1,5 @@
+import { calculatePropertyMonthlyCosts, simulatePropertyMonth } from './property-economy.js';
+
 export const DEFAULT_GAME_MONTH_ID = '2026-11';
 export const DEFAULT_BOROUGH_ID = 'bronx';
 export const DEFAULT_JOB_ID = 'cafe-assistant';
@@ -82,7 +84,8 @@ export function calculateMonthlySavingsInterestCents(savingsCents) {
 export function calculateMonthlyPolicy(
   boroughId = DEFAULT_BOROUGH_ID,
   jobId = DEFAULT_JOB_ID,
-  apartmentId = DEFAULT_APARTMENT_ID
+  apartmentId = DEFAULT_APARTMENT_ID,
+  property = null
 ) {
   const borough = boroughById.get(boroughId);
   const job = jobById.get(jobId);
@@ -94,8 +97,10 @@ export function calculateMonthlyPolicy(
   const grossPayCents = job.hoursPerMonth * job.hourlyRateCents;
   const taxWithheldCents = Math.round(grossPayCents * TAX_WITHHOLDING_BPS / 10000);
   const netPayCents = grossPayCents - taxWithheldCents;
-  const rentCents = Math.round(borough.roomRentCents * apartment.rentMultiplierBps / 10000);
-  const totalBillsCents = rentCents
+  const rentCents = property ? 0 : Math.round(borough.roomRentCents * apartment.rentMultiplierBps / 10000);
+  const propertyCosts = property ? calculatePropertyMonthlyCosts(property) : null;
+  const housingCostCents = propertyCosts?.totalHousingCostCents ?? rentCents;
+  const totalBillsCents = housingCostCents
     + MONTHLY_BILL_POLICY.transitCents
     + MONTHLY_BILL_POLICY.foodCents
     + MONTHLY_BILL_POLICY.utilitiesCents;
@@ -114,6 +119,12 @@ export function calculateMonthlyPolicy(
     taxWithheldCents,
     netPayCents,
     rentCents,
+    housingCostCents,
+    mortgagePaymentCents: propertyCosts?.mortgagePaymentCents ?? 0,
+    propertyInterestCents: propertyCosts?.interestCents ?? 0,
+    propertyPrincipalPaidCents: propertyCosts?.principalPaidCents ?? 0,
+    propertyTaxCents: propertyCosts?.propertyTaxCents ?? 0,
+    maintenanceCents: propertyCosts?.maintenanceCents ?? 0,
     transitCents: MONTHLY_BILL_POLICY.transitCents,
     foodCents: MONTHLY_BILL_POLICY.foodCents,
     utilitiesCents: MONTHLY_BILL_POLICY.utilitiesCents,
@@ -128,12 +139,18 @@ export function simulateNextMonth({
   jobId = DEFAULT_JOB_ID,
   apartmentId = DEFAULT_APARTMENT_ID,
   walletCents,
-  savingsCents = 0
+  savingsCents = 0,
+  property = null
 }) {
   if (!Number.isSafeInteger(walletCents)) throw new RangeError('The wallet balance must be stored as integer cents.');
   if (!Number.isSafeInteger(savingsCents) || savingsCents < 0) throw new RangeError('The savings balance must be a non-negative integer number of cents.');
   const monthId = nextGameMonthId(currentMonthId);
-  const policy = calculateMonthlyPolicy(boroughId, jobId, apartmentId);
+  const policy = calculateMonthlyPolicy(boroughId, jobId, apartmentId, property);
+  const propertyResult = property ? simulatePropertyMonth({ property, monthId }) : null;
+  if (propertyResult && !propertyResult.ok) {
+    if (propertyResult.reason === 'already-settled') throw new RangeError('This property month was already settled.');
+    throw new RangeError('The property month is not in the expected game-month sequence.');
+  }
   const closingWalletCents = walletCents + policy.netCashFlowCents;
   const interestCreditCents = calculateMonthlySavingsInterestCents(savingsCents);
   const closingSavingsCents = savingsCents + interestCreditCents;
@@ -147,6 +164,7 @@ export function simulateNextMonth({
     openingSavingsCents: savingsCents,
     interestCreditCents,
     closingSavingsCents,
-    ...policy
+    ...policy,
+    ...(propertyResult ? { property: propertyResult.property, propertySettlement: propertyResult.settlement } : {})
   };
 }
