@@ -17,6 +17,14 @@ import {
   SAVINGS_APR_BPS
 } from './src/sim/monthly-economy.js';
 import {
+  PROPERTY_POLICY,
+  calculatePropertyEquityCents,
+  calculatePropertyMonthlyCosts,
+  calculatePropertyProjection,
+  createPropertyProfile,
+  normalizePropertyProfile
+} from './src/sim/property-economy.js';
+import {
   DEFAULT_BUSINESS_PLAN,
   calculateBusinessMonthlyResult,
   createBusinessProfile,
@@ -42,6 +50,10 @@ const economyHistoryFields = [
   'openingWalletCents', 'closingWalletCents'
 ];
 const economySavingsHistoryFields = ['openingSavingsCents', 'interestCreditCents', 'closingSavingsCents'];
+const economyPropertyHistoryFields = [
+  'housingCostCents', 'mortgagePaymentCents', 'propertyInterestCents', 'propertyPrincipalPaidCents',
+  'propertyTaxCents', 'maintenanceCents', 'openingLoanCents', 'closingLoanCents'
+];
 const marketAssets = [
   { symbol: 'ORB', name: 'Orbit Learning Co.', sector: 'Education', description: 'A made-up classroom learning company.' },
   { symbol: 'NOVA', name: 'Nova Snacks', sector: 'Food', description: 'A made-up snack company.' },
@@ -98,7 +110,8 @@ function freshEconomyProfile() {
     apartmentId: DEFAULT_APARTMENT_ID,
     setupStatus: 'new',
     lastSettledMonthId: null,
-    history: []
+    history: [],
+    property: null
   };
 }
 
@@ -109,6 +122,11 @@ function normalizeEconomyProfile(value) {
   const apartmentId = apartmentIds.has(value?.apartmentId) ? value.apartmentId : DEFAULT_APARTMENT_ID;
   const setupStatus = ['complete', 'skipped'].includes(value?.setupStatus) ? value.setupStatus : 'new';
   const lastSettledMonthId = isValidGameMonthId(value?.lastSettledMonthId) ? value.lastSettledMonthId : null;
+  const candidateProperty = normalizePropertyProfile(value?.property);
+  const property = candidateProperty
+    && candidateProperty.boroughId === boroughId
+    && candidateProperty.apartmentId === apartmentId
+    ? candidateProperty : null;
   const history = Array.isArray(value?.history)
     ? value.history.filter((entry) => entry
       && isValidGameMonthId(entry.monthId)
@@ -123,11 +141,13 @@ function normalizeEconomyProfile(value) {
         ...Object.fromEntries(economyHistoryFields.map((field) => [field, entry[field]])),
         ...(economySavingsHistoryFields.every((field) => Number.isSafeInteger(entry[field]))
           ? Object.fromEntries(economySavingsHistoryFields.map((field) => [field, entry[field]])) : {}),
+        ...(economyPropertyHistoryFields.every((field) => Number.isSafeInteger(entry[field]) && entry[field] >= 0)
+          ? Object.fromEntries(economyPropertyHistoryFields.map((field) => [field, entry[field]])) : {}),
         processedAt: typeof entry.processedAt === 'string' && Number.isFinite(Date.parse(entry.processedAt))
           ? entry.processedAt : ''
       }))
     : [];
-  return { currentMonthId, boroughId, jobId, apartmentId, setupStatus, lastSettledMonthId, history };
+  return { currentMonthId, boroughId, jobId, apartmentId, setupStatus, lastSettledMonthId, history, property };
 }
 
 function freshDemoState() {
@@ -423,25 +443,43 @@ function renderBalances() {
 function renderEconomy() {
   const economy = normalizeEconomyProfile(state.member.economy);
   state.member.economy = economy;
-  const policy = calculateMonthlyPolicy(economy.boroughId, economy.jobId, economy.apartmentId);
+  const property = economy.property;
+  const boroughId = property?.boroughId ?? economy.boroughId;
+  const apartmentId = property?.apartmentId ?? economy.apartmentId;
+  const renterPolicy = calculateMonthlyPolicy(boroughId, economy.jobId, apartmentId);
+  const propertyPreview = property || createPropertyProfile({
+    id: 'property-preview', monthId: economy.currentMonthId, boroughId, apartmentId, monthlyRentCents: renterPolicy.rentCents
+  });
+  const policy = calculateMonthlyPolicy(boroughId, economy.jobId, apartmentId, property);
+  const ownerPolicy = calculateMonthlyPolicy(boroughId, economy.jobId, apartmentId, propertyPreview);
+  const ownerCosts = calculatePropertyMonthlyCosts(propertyPreview);
+  const projection = calculatePropertyProjection({ property: propertyPreview, months: PROPERTY_POLICY.comparisonMonths });
+  const projectedRentCents = renterPolicy.rentCents * projection.monthsProjected;
+  const currentEquityCents = calculatePropertyEquityCents(propertyPreview);
+  const requiredWalletCents = property ? 0 : propertyPreview.downPaymentCents + Math.max(0, -ownerPolicy.netCashFlowCents);
+  const purchaseShortfallCents = Math.max(0, requiredWalletCents - state.member.wallet_cents);
   const nextMonthId = economy.currentMonthId === '9999-12' ? null : nextGameMonthId(economy.currentMonthId);
-  const borough = BOROUGH_POLICIES.find((item) => item.id === economy.boroughId);
+  const borough = BOROUGH_POLICIES.find((item) => item.id === boroughId);
+  const apartment = APARTMENT_OPTIONS.find((item) => item.id === apartmentId);
   const showSetup = economySetupOpen || economy.setupStatus === 'new';
   $('economy-setup-panel').hidden = !showSetup;
   $('economy-setup-summary').hidden = showSetup;
   $('economy-setup-dismiss').textContent = economy.setupStatus === 'new' ? 'Skip for now' : 'Cancel';
-  $('economy-setup-borough').value = economy.boroughId;
+  $('economy-setup-borough').value = boroughId;
   $('economy-setup-job').value = economy.jobId;
-  $('economy-setup-apartment').value = economy.apartmentId;
-  $('economy-profile-summary').textContent = `${borough.name} · ${policy.jobName} · ${policy.apartmentName}`;
+  $('economy-setup-apartment').value = apartmentId;
+  $('economy-setup-borough').disabled = Boolean(property);
+  $('economy-setup-apartment').disabled = Boolean(property);
+  $('economy-profile-summary').textContent = `${borough.name} · ${policy.jobName} · ${property ? `Owner · ${policy.apartmentName}` : policy.apartmentName}`;
   $('economy-current-month').textContent = formatGameMonth(economy.currentMonthId);
   $('economy-next-month').textContent = nextMonthId ? formatGameMonth(nextMonthId) : 'Game month limit reached';
   $('economy-forecast-title').textContent = nextMonthId ? `${formatGameMonth(nextMonthId)} estimate` : 'Next-month estimate unavailable';
-  $('economy-forecast-borough').textContent = `${borough.name} · ${policy.apartmentName} · fictional policy`;
+  $('economy-forecast-borough').textContent = `${borough.name} · ${policy.apartmentName} · ${property ? 'owner' : 'renter'} · fictional policy`;
   $('economy-gross-pay').textContent = formatSignedOrbs(policy.grossPayCents);
   $('economy-tax-withheld').textContent = formatSignedOrbs(-policy.taxWithheldCents);
   $('economy-take-home').textContent = formatSignedOrbs(policy.netPayCents);
-  $('economy-rent').textContent = formatSignedOrbs(-policy.rentCents);
+  $('economy-housing-label').textContent = property ? 'Monthly owner housing cost' : 'Monthly housing rent';
+  $('economy-rent').textContent = formatSignedOrbs(-policy.housingCostCents);
   $('economy-transit').textContent = formatSignedOrbs(-policy.transitCents);
   $('economy-food').textContent = formatSignedOrbs(-policy.foodCents);
   $('economy-utilities').textContent = formatSignedOrbs(-policy.utilitiesCents);
@@ -451,10 +489,47 @@ function renderEconomy() {
   $('economy-net-metric').dataset.sign = policy.netCashFlowCents >= 0 ? 'positive' : 'negative';
   $('economy-advance-button').disabled = !nextMonthId;
   $('economy-advance-button').textContent = nextMonthId ? 'Advance one month' : 'Game month limit reached';
+  $('property-location').textContent = `${borough.name} · ${apartment.name} · fixed in-app example`;
+  $('property-status').textContent = property ? 'Owner · local' : 'Renter · local';
+  $('property-monthly-rent').textContent = formatOrbs(renterPolicy.rentCents);
+  $('property-rent-five-year').textContent = formatOrbs(projectedRentCents);
+  $('property-purchase-price').textContent = formatOrbs(propertyPreview.purchasePriceCents);
+  $('property-down-payment').textContent = formatOrbs(propertyPreview.downPaymentCents);
+  $('property-monthly-owner-cost').textContent = formatOrbs(ownerCosts.totalHousingCostCents);
+  $('property-owner-five-year-cost').textContent = formatOrbs(projection.totalHousingCostCents);
+  $('property-interest-five-year').textContent = formatOrbs(projection.interestPaidCents);
+  $('property-principal-five-year').textContent = formatOrbs(projection.principalPaidCents);
+  $('property-equity-five-year').textContent = formatOrbs(projection.equityCents);
+  $('property-current-loan').textContent = formatOrbs(property?.remainingLoanCents ?? propertyPreview.originalLoanCents);
+  $('property-current-equity').textContent = formatOrbs(currentEquityCents);
+  document.querySelector('.property-current-equity-row').hidden = !property;
+  $('property-buy-button').hidden = Boolean(property);
+  $('property-buy-button').disabled = Boolean(property) || !nextMonthId || purchaseShortfallCents > 0;
+  $('property-buy-button').textContent = `Buy in simulation · ${formatOrbs(propertyPreview.downPaymentCents)} down`;
+  $('property-sell-button').hidden = !property;
+  $('property-sell-button').textContent = `Sell at flat value · ${formatOrbs(currentEquityCents)} to wallet`;
+  const ownerNextWalletCents = state.member.wallet_cents + ownerPolicy.netCashFlowCents;
+  const ownerCashReserveCents = Math.max(0, -ownerPolicy.netCashFlowCents);
+  const ownerCashReserveLabel = ownerCashReserveCents > 0
+    ? `a one-month cash reserve of ${formatOrbs(ownerCashReserveCents)} for the projected owner-month shortfall`
+    : 'no additional reserve, because projected owner-month cash flow is positive';
+  const cashNote = property
+    ? ownerNextWalletCents < 0
+      ? `The next owner month is blocked: the wallet would be short by ${formatOrbs(Math.abs(ownerNextWalletCents))}. Restore enough local wallet funds first; savings is not used automatically.`
+      : `Owned in this browser only. Current estimated equity is ${formatOrbs(currentEquityCents)} at the fixed purchase value. Your next owner month is forecast to leave ${formatOrbs(ownerNextWalletCents)} in the wallet before any separate business settlement.`
+    : !nextMonthId
+      ? 'The game month limit has been reached, so a new property cannot be purchased.'
+      : purchaseShortfallCents > 0
+        ? `Not affordable yet: the wallet has ${formatOrbs(state.member.wallet_cents)}; purchase needs ${formatOrbs(propertyPreview.downPaymentCents)} down and ${ownerCashReserveLabel}. Short by ${formatOrbs(purchaseShortfallCents)}. Savings and business cash are excluded.`
+        : `Affordable from the local wallet: ${formatOrbs(propertyPreview.downPaymentCents)} down and ${ownerCashReserveLabel}. Savings and business cash stay separate.`;
+  $('property-cash-note').textContent = cashNote;
   const lastPosted = economy.history[0];
+  const ownerHousingThisMonth = Number.isSafeInteger(lastPosted?.housingCostCents) ? ` · owner housing ${formatOrbs(lastPosted.housingCostCents)}` : '';
+  const ownerLoanThisMonth = Number.isSafeInteger(lastPosted?.closingLoanCents) ? ` · remaining home loan ${formatOrbs(lastPosted.closingLoanCents)}` : '';
   $('economy-last-posted').textContent = lastPosted
-    ? `Last posted: ${formatGameMonth(lastPosted.monthId)} · net cash flow ${formatSignedOrbs(lastPosted.netCashFlowCents)} · savings interest ${formatSignedOrbs(lastPosted.interestCreditCents ?? 0)} · wallet ${formatOrbs(lastPosted.closingWalletCents)} · savings ${formatOrbs(state.member.savings_cents)}.`
+    ? `Last posted: ${formatGameMonth(lastPosted.monthId)} · net cash flow ${formatSignedOrbs(lastPosted.netCashFlowCents)}${ownerHousingThisMonth}${ownerLoanThisMonth} · savings interest ${formatSignedOrbs(lastPosted.interestCreditCents ?? 0)} · wallet ${formatOrbs(lastPosted.closingWalletCents)} · savings ${formatOrbs(state.member.savings_cents)}.`
     : 'No month posted yet. Your wallet, savings, and posted history stay unchanged until you advance the game clock.';
+  setMessage('property-message', property ? 'Property and monthly loan history are saved only in this browser. The simulated home value does not rise.' : 'This is a comparison only; no property or payment exists until you choose Buy in simulation.', property ? 'success' : '');
 }
 
 
@@ -520,7 +595,8 @@ function renderBusinessForecast(plan, business) {
         jobId: economy.jobId,
         apartmentId: economy.apartmentId,
         walletCents: state.member.wallet_cents,
-        savingsCents: state.member.savings_cents
+        savingsCents: state.member.savings_cents,
+        property: economy.property
       }).closingWalletCents;
     } catch { /* The advance handler displays the authoritative validation message. */ }
   }
@@ -663,7 +739,8 @@ function renderActivity() {
   const icons = {
     move: 'arrow-left-right', trade: 'chart-no-axes-combined', transfer: 'arrow-right-left', opening: 'arrow-right-left',
     paycheck: 'banknote', tax: 'receipt', rent: 'house', transit: 'train-front', food: 'shopping-basket', utilities: 'receipt',
-    'business-startup': 'banknote', 'business-settlement': 'banknote'
+    'business-startup': 'banknote', 'business-settlement': 'banknote',
+    'property-purchase': 'house', 'property-payment': 'house', 'property-sale': 'receipt'
   };
   const iconMap = { ArrowLeftRight, ArrowRightLeft, ChartNoAxesCombined, Banknote, Receipt, House, TrainFront, ShoppingBasket };
   const fragment = document.createDocumentFragment();
@@ -679,7 +756,9 @@ function renderActivity() {
       move: 'Local account move', trade: 'Fictional trade', transfer: 'Local testing transfer', opening: 'Sample starting balance',
       paycheck: 'Fictional game paycheck', tax: 'In-app tax withholding', rent: 'Simulated room-share rent',
       transit: 'Simulated transit bill', food: 'Simulated food bill', utilities: 'Simulated utilities bill',
-      'business-startup': 'Fictional business launch cost', 'business-settlement': 'Fictional monthly business P&L'
+      'business-startup': 'Fictional business launch cost', 'business-settlement': 'Fictional monthly business P&L',
+      'property-purchase': 'Fictional local property down payment', 'property-payment': 'Fictional monthly mortgage, tax, and upkeep',
+      'property-sale': 'Fictional local property sale'
     }[entry.kind] || 'Local activity';
     meta.textContent = `${kind} · ${Number.isNaN(date.getTime()) ? '' : date.toLocaleString()}`;
     const value = document.createElement('div');
@@ -980,16 +1059,17 @@ function renderLocalState(message = localSavedMessage()) {
 
 function onEconomySetupSubmit(event) {
   event.preventDefault();
-  const boroughId = $('economy-setup-borough').value;
+  const existingEconomy = normalizeEconomyProfile(state.member.economy);
+  const boroughId = existingEconomy.property?.boroughId ?? $('economy-setup-borough').value;
   const jobId = $('economy-setup-job').value;
-  const apartmentId = $('economy-setup-apartment').value;
+  const apartmentId = existingEconomy.property?.apartmentId ?? $('economy-setup-apartment').value;
   if (!boroughIds.has(boroughId) || !jobIds.has(jobId) || !apartmentIds.has(apartmentId)) {
     setMessage('economy-message', 'Choose a listed borough, in-app job, and apartment type.', 'error');
     return;
   }
 
   state.member.economy = {
-    ...normalizeEconomyProfile(state.member.economy),
+    ...existingEconomy,
     boroughId,
     jobId,
     apartmentId,
@@ -1018,7 +1098,69 @@ function onEconomySetupDismiss() {
 function onEconomySetupEdit() {
   economySetupOpen = true;
   renderEconomy();
-  $('economy-setup-borough').focus();
+  $(normalizeEconomyProfile(state.member.economy).property ? 'economy-setup-job' : 'economy-setup-borough').focus();
+}
+
+function onPropertyPurchase() {
+  const economy = normalizeEconomyProfile(state.member.economy);
+  if (economy.property) { setMessage('property-message', 'This local profile already owns the simulated home.', 'error'); return; }
+  if (economy.currentMonthId === '9999-12') { setMessage('property-message', 'The game month limit has been reached, so no property can be purchased.', 'error'); return; }
+  try {
+    const rentPolicy = calculateMonthlyPolicy(economy.boroughId, economy.jobId, economy.apartmentId);
+    const property = createPropertyProfile({
+      id: createId('property'),
+      monthId: economy.currentMonthId,
+      boroughId: economy.boroughId,
+      apartmentId: economy.apartmentId,
+      monthlyRentCents: rentPolicy.rentCents
+    });
+    const ownerPolicy = calculateMonthlyPolicy(economy.boroughId, economy.jobId, economy.apartmentId, property);
+    const cashBufferCents = Math.max(0, -ownerPolicy.netCashFlowCents);
+    const requiredWalletCents = property.downPaymentCents + cashBufferCents;
+    if (state.member.wallet_cents < requiredWalletCents) {
+      setMessage('property-message', `Not enough local wallet funds. Buy needs ${formatOrbs(property.downPaymentCents)} down plus ${formatOrbs(cashBufferCents)} for a one-month household buffer; the shortfall is ${formatOrbs(requiredWalletCents - state.member.wallet_cents)}. Savings and business cash are not used.`, 'error');
+      return;
+    }
+    const openingWalletCents = state.member.wallet_cents - property.downPaymentCents;
+    const preview = simulateNextMonth({
+      currentMonthId: economy.currentMonthId,
+      boroughId: economy.boroughId,
+      jobId: economy.jobId,
+      apartmentId: economy.apartmentId,
+      walletCents: openingWalletCents,
+      savingsCents: state.member.savings_cents,
+      property
+    });
+    if (preview.closingWalletCents < 0) {
+      setMessage('property-message', `The next owner month would need another ${formatOrbs(Math.abs(preview.closingWalletCents))} in the local wallet. No purchase was made.`, 'error');
+      return;
+    }
+    state.member.wallet_cents = openingWalletCents;
+    state.member.economy = { ...economy, property, setupStatus: 'complete' };
+    economySetupOpen = false;
+    addActivity(state.member, 'property-purchase', `Bought the fixed fictional ${economy.boroughId} home for ${formatOrbs(property.purchasePriceCents)} · wallet down payment ${formatOrbs(property.downPaymentCents)} · loan ${formatOrbs(property.originalLoanCents)}`, -property.downPaymentCents);
+    renderLocalState('Bought a fictional property in this browser only. The down payment came from the local wallet; no real payment was made.');
+    setMessage('property-message', `Local simulation purchase complete. The ${formatOrbs(property.downPaymentCents)} down payment came from the wallet; monthly mortgage, tax, upkeep, and loan reduction will post with the next household month.`, 'success');
+  } catch (error) {
+    setMessage('property-message', error.message || 'This fictional property scenario could not be started.', 'error');
+  }
+}
+
+function onPropertySale() {
+  const economy = normalizeEconomyProfile(state.member.economy);
+  if (!economy.property) { setMessage('property-message', 'There is no simulated property to sell.', 'error'); return; }
+  try {
+    const equityCents = calculatePropertyEquityCents(economy.property);
+    const walletCents = state.member.wallet_cents + equityCents;
+    if (!Number.isSafeInteger(walletCents)) throw new RangeError('The local wallet would exceed the supported range.');
+    state.member.wallet_cents = walletCents;
+    state.member.economy = { ...economy, property: null };
+    addActivity(state.member, 'property-sale', `Sold the fictional home at its unchanged purchase value · remaining loan ${formatOrbs(economy.property.remainingLoanCents)} · proceeds after loan ${formatOrbs(equityCents)}`, equityCents);
+    renderLocalState('Sold the fictional home at its unchanged in-app value. Proceeds stayed in this browser; no real property or payment was involved.');
+    setMessage('property-message', `Local sale complete. ${formatOrbs(equityCents)} estimated equity was returned to the wallet; no appreciation or selling fees were included.`, 'success');
+  } catch (error) {
+    setMessage('property-message', error.message || 'This fictional property could not be sold.', 'error');
+  }
 }
 
 
@@ -1039,8 +1181,13 @@ function onEconomyAdvance() {
       jobId: economy.jobId,
       apartmentId: economy.apartmentId,
       walletCents: state.member.wallet_cents,
-      savingsCents: state.member.savings_cents
+      savingsCents: state.member.savings_cents,
+      property: economy.property
     });
+    if (economy.property && settlement.closingWalletCents < 0) {
+      setMessage('economy-message', `${formatGameMonth(settlement.monthId)} was not advanced: the owner household budget would leave the wallet short by ${formatOrbs(Math.abs(settlement.closingWalletCents))}. Restore enough local wallet funds first; savings, property, business, and household records were not posted.`, 'error');
+      return;
+    }
     if (business) {
       businessResult = simulateBusinessMonth({
         business,
@@ -1060,6 +1207,11 @@ function onEconomyAdvance() {
         return;
       }
     }
+    const finalWalletCents = businessResult?.closingWalletCents ?? settlement.closingWalletCents;
+    if (economy.property && finalWalletCents < 0) {
+      setMessage('economy-message', `${formatGameMonth(settlement.monthId)} was not advanced: the owner budget would make the wallet negative. No household, savings, property, or business record was posted.`, 'error');
+      return;
+    }
   } catch (error) {
     setMessage('economy-message', error.message || 'This game month could not be posted.', 'error');
     return;
@@ -1075,6 +1227,19 @@ function onEconomyAdvance() {
     ...Object.fromEntries(economyHistoryFields.map((field) => [field, settlement[field]])),
     closingWalletCents,
     ...Object.fromEntries(economySavingsHistoryFields.map((field) => [field, settlement[field]])),
+    ...(settlement.propertySettlement ? Object.fromEntries(economyPropertyHistoryFields.map((field) => [
+      field,
+      ({
+        housingCostCents: settlement.housingCostCents,
+        mortgagePaymentCents: settlement.propertySettlement.mortgagePaymentCents,
+        propertyInterestCents: settlement.propertySettlement.interestCents,
+        propertyPrincipalPaidCents: settlement.propertySettlement.principalPaidCents,
+        propertyTaxCents: settlement.propertySettlement.propertyTaxCents,
+        maintenanceCents: settlement.propertySettlement.maintenanceCents,
+        openingLoanCents: settlement.propertySettlement.openingLoanCents,
+        closingLoanCents: settlement.propertySettlement.closingLoanCents
+      })[field]
+    ])) : {}),
     processedAt: postedAt
   };
   state.member.wallet_cents = closingWalletCents;
@@ -1083,12 +1248,18 @@ function onEconomyAdvance() {
     ...economy,
     currentMonthId: settlement.monthId,
     lastSettledMonthId: settlement.monthId,
-    history: [summary, ...economy.history].slice(0, 12)
+    history: [summary, ...economy.history].slice(0, 12),
+    property: settlement.property ?? economy.property
   };
   const month = formatGameMonth(settlement.monthId);
   addActivity(state.member, 'paycheck', `${settlement.jobName} gross wages for ${month} · ${settlement.hoursPerMonth} hours at ${formatOrbs(settlement.hourlyRateCents)}/hour`, settlement.grossPayCents);
   addActivity(state.member, 'tax', `${month} in-app withholding · ${settlement.taxRateBps / 100}% of gross pay`, -settlement.taxWithheldCents);
-  addActivity(state.member, 'rent', `${month} ${settlement.boroughName} ${settlement.apartmentName} rent`, -settlement.rentCents);
+  if (settlement.propertySettlement) {
+    const propertyMonth = settlement.propertySettlement;
+    addActivity(state.member, 'property-payment', `${month} owner housing · mortgage ${formatOrbs(propertyMonth.mortgagePaymentCents)} (principal ${formatOrbs(propertyMonth.principalPaidCents)}, interest ${formatOrbs(propertyMonth.interestCents)}) · tax ${formatOrbs(propertyMonth.propertyTaxCents)} · upkeep ${formatOrbs(propertyMonth.maintenanceCents)}`, -propertyMonth.totalHousingCostCents);
+  } else {
+    addActivity(state.member, 'rent', `${month} ${settlement.boroughName} ${settlement.apartmentName} rent`, -settlement.rentCents);
+  }
   addActivity(state.member, 'transit', `${month} transit bill`, -settlement.transitCents);
   addActivity(state.member, 'food', `${month} food bill`, -settlement.foodCents);
   addActivity(state.member, 'utilities', `${month} utilities bill`, -settlement.utilitiesCents);
@@ -1109,8 +1280,11 @@ function onEconomyAdvance() {
   const businessNote = businessResult
     ? ` Business P&L also posted: revenue ${formatOrbs(businessResult.settlement.revenueCents)}, costs ${formatOrbs(businessResult.settlement.operatingCostsCents)}, profit/loss ${formatSignedOrbs(businessResult.settlement.netProfitCents)}.`
     : '';
-  renderLocalState(`Posted ${month} in-app paycheck, withholding, bills, and fictional savings interest to this browser.${businessNote} No real payment was made.`);
-  setMessage('economy-message', `${month} posted locally. Net household cash flow: ${formatSignedOrbs(settlement.netCashFlowCents)}; fictional savings interest credited: ${formatSignedOrbs(settlement.interestCreditCents)}.${businessNote}`, 'success');
+  const propertyNote = settlement.propertySettlement
+    ? ` Owner housing cost ${formatOrbs(settlement.propertySettlement.totalHousingCostCents)}; principal reduced by ${formatOrbs(settlement.propertySettlement.principalPaidCents)}; remaining loan ${formatOrbs(settlement.propertySettlement.closingLoanCents)}.`
+    : '';
+  renderLocalState(`Posted ${month} in-app paycheck, withholding, bills, and fictional savings interest to this browser.${propertyNote}${businessNote} No real payment was made.`);
+  setMessage('economy-message', `${month} posted locally. Net household cash flow: ${formatSignedOrbs(settlement.netCashFlowCents)}; fictional savings interest credited: ${formatSignedOrbs(settlement.interestCreditCents)}.${propertyNote}${businessNote}`, 'success');
 }
 
 function onTransfer(event) {
@@ -1372,6 +1546,8 @@ function initialize() {
   $('economy-setup-dismiss').addEventListener('click', onEconomySetupDismiss);
   $('economy-setup-edit').addEventListener('click', onEconomySetupEdit);
   $('economy-advance-button').addEventListener('click', onEconomyAdvance);
+  $('property-buy-button').addEventListener('click', onPropertyPurchase);
+  $('property-sell-button').addEventListener('click', onPropertySale);
   $('trade-form').addEventListener('submit', onTrade);
   $('savings-goal-form').addEventListener('submit', onGoalSubmit);
   $('savings-goal-cancel').addEventListener('click', resetGoalForm);
