@@ -17,6 +17,7 @@ import {
   nextGameMonthId,
   simulateNextMonth
 } from '../src/sim/monthly-economy.js';
+import { createPropertyProfile } from '../src/sim/property-economy.js';
 
 test('Bronx starter policy uses integer Orbs, transparent withholding, and fixed monthly bills', () => {
   const budget = calculateMonthlyPolicy(DEFAULT_BOROUGH_ID);
@@ -107,6 +108,33 @@ test('monthly settlement is deterministic and changes the wallet only by net pay
   assert.equal(first.openingWalletCents, 150000);
   assert.equal(first.netCashFlowCents, 41500);
   assert.equal(first.closingWalletCents, 191500);
+});
+
+test('optional property ownership replaces rent with mortgage, tax, and upkeep in one household settlement', () => {
+  const property = createPropertyProfile({
+    id: 'property-economy-test', monthId: '2026-11', boroughId: 'bronx', apartmentId: 'shared-room', monthlyRentCents: 60000
+  });
+  const renter = calculateMonthlyPolicy('bronx', 'cafe-assistant', 'shared-room');
+  const owner = calculateMonthlyPolicy('bronx', 'cafe-assistant', 'shared-room', property);
+  assert.equal(renter.rentCents, 60000, 'omitting a property keeps the existing renter policy');
+  assert.equal(owner.rentCents, 0);
+  assert.equal(owner.housingCostCents, 37876);
+  assert.equal(owner.mortgagePaymentCents, 32376);
+  assert.equal(owner.propertyInterestCents, 27000);
+  assert.equal(owner.propertyPrincipalPaidCents, 5376);
+  assert.equal(owner.propertyTaxCents, 3000);
+  assert.equal(owner.maintenanceCents, 2500);
+  assert.equal(owner.totalBillsCents, 80376);
+  assert.equal(owner.netCashFlowCents, 63624);
+
+  const settlement = simulateNextMonth({
+    currentMonthId: '2026-11', boroughId: 'bronx', jobId: 'cafe-assistant', apartmentId: 'shared-room',
+    walletCents: 150000, savingsCents: 100000, property
+  });
+  assert.equal(settlement.closingWalletCents, 213624);
+  assert.equal(settlement.closingSavingsCents, 100167);
+  assert.equal(settlement.propertySettlement.monthId, '2026-12');
+  assert.equal(settlement.property.remainingLoanCents, 5394624);
 });
 
 test('fictional savings interest uses 2% APR, monthly integer cents, and half-up rounding', () => {
