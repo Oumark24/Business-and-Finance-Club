@@ -93,6 +93,9 @@ test('the mobile bottom bar has four destinations and no More button', async () 
   const css = await readFile(fileURLToPath(new URL('../src/styles/responsive.css', import.meta.url)), 'utf8');
   assert.match(css, /repeat\(4, minmax\(0, 1fr\)\)/, 'bottom bar uses four columns');
   assert.match(css, /app-shell::before/, 'the left-edge swipe affordance is present');
+  const affordance = css.match(/\.app-shell::before\s*\{([^}]*)\}/)?.[1] ?? '';
+  assert.match(affordance, /left:\s*48px/, 'the swipe cue sits in the inboard gesture band');
+  assert.match(affordance, /pointer-events:\s*none/, 'the swipe cue is passive, not a menu button');
   assert.doesNotMatch(css, /mobile-nav-more/);
 });
 
@@ -124,9 +127,9 @@ test('the open event, edge swipe, drawer swipe, and vertical drag update the rea
   assert.equal(bottomNav.hasAttribute('inert'), false);
   assert.equal(page.hasAttribute('aria-hidden'), false);
 
-  const edgeStart = touch(2, 0, 100);
+  const edgeStart = touch(2, 48, 100);
   dispatchTouch(document, 'touchstart', edgeStart);
-  const edgeMove = touch(2, 150, 100);
+  const edgeMove = touch(2, 198, 100);
   const edgeMoveEvent = dispatchTouch(document, 'touchmove', edgeMove);
   assert.equal(edgeMoveEvent.defaultPrevented, true, 'a left-edge horizontal swipe is handled');
   assert.equal(backdrop.hidden, false, 'the backdrop appears during the opening preview');
@@ -145,9 +148,25 @@ test('the open event, edge swipe, drawer swipe, and vertical drag update the rea
   document.dispatchEvent(new browserWindow.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   assert.equal(nav.dataset.open, 'false', 'Escape returns the drawer to its closed state');
 
-  const verticalStart = touch(3, 0, 100);
+  const bezelStart = touch(5, 20, 100);
+  dispatchTouch(document, 'touchstart', bezelStart);
+  const bezelMove = touch(5, 180, 100);
+  const bezelMoveEvent = dispatchTouch(document, 'touchmove', bezelMove);
+  assert.equal(bezelMoveEvent.defaultPrevented, false, 'the bezel/back-gesture zone is left untouched');
+  dispatchTouch(document, 'touchend', bezelMove, []);
+  assert.equal(nav.dataset.open, 'false', 'a swipe from the bezel zone does not open the drawer');
+
+  const outsideStart = touch(6, 80, 100);
+  dispatchTouch(document, 'touchstart', outsideStart);
+  const outsideMove = touch(6, 180, 100);
+  const outsideMoveEvent = dispatchTouch(document, 'touchmove', outsideMove);
+  assert.equal(outsideMoveEvent.defaultPrevented, false, 'a swipe beyond the inboard band is ignored');
+  dispatchTouch(document, 'touchend', outsideMove, []);
+  assert.equal(nav.dataset.open, 'false', 'a swipe beyond the band leaves the drawer closed');
+
+  const verticalStart = touch(3, 48, 100);
   dispatchTouch(document, 'touchstart', verticalStart);
-  const verticalMove = touch(3, 8, 160);
+  const verticalMove = touch(3, 56, 160);
   const verticalMoveEvent = dispatchTouch(document, 'touchmove', verticalMove);
   assert.equal(verticalMoveEvent.defaultPrevented, false, 'a vertical page gesture is not hijacked');
   dispatchTouch(document, 'touchend', verticalMove, []);
