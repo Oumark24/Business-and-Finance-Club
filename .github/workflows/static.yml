@@ -6,11 +6,10 @@ on:
   push:
     branches: ["main"]
 
-  # Manual runs are supported on main only; the job guard below prevents branch deployments.
+  # Manual runs are supported on main only; the job guards below prevent branch deployments.
   workflow_dispatch:
 
 permissions:
-  actions: read
   contents: read
   pages: write
   id-token: write
@@ -20,11 +19,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     if: ${{ github.ref == 'refs/heads/main' }}
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -53,22 +49,14 @@ jobs:
         with:
           path: dist/
 
-      - name: Wait for Pages artifact metadata
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          for attempt in $(seq 1 15); do
-            count=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts" --jq '[.artifacts[]? | select(.name == "github-pages" and .expired == false)] | length')
-            if [ "$count" -gt 0 ]; then
-              echo "Pages artifact is available."
-              exit 0
-            fi
-            echo "Waiting for the Pages artifact to appear in the Actions API ($attempt/15)..."
-            sleep 2
-          done
-          echo "::error::The Pages artifact did not become visible to the deploy action."
-          exit 1
-
+  deploy:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
