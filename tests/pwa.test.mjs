@@ -1,0 +1,50 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+const readProjectFile = (p) => readFileSync(fileURLToPath(new URL(`../${p}`, import.meta.url)), 'utf8');
+
+test('PWA manifest is valid JSON with required installability fields', () => {
+  const manifest = JSON.parse(readProjectFile('public/manifest.webmanifest'));
+  assert.equal(manifest.name, 'MH Orbs');
+  assert.equal(manifest.short_name, 'MH Orbs');
+  assert.equal(manifest.display, 'standalone');
+  assert.ok(Array.isArray(manifest.icons) && manifest.icons.length >= 2);
+  const srcs = manifest.icons.map((icon) => icon.src);
+  assert.ok(srcs.includes('icons/icon-192.png'));
+  assert.ok(srcs.includes('icons/icon-512.png'));
+  assert.ok(srcs.filter((icon) => manifest.icons.find((i) => i.src === icon)?.purpose === 'maskable').length >= 2);
+  assert.equal(new Set(srcs).size, srcs.length, 'manifest icon srcs must be unique');
+});
+
+test('service worker precaches every manifest icon and the entry shell', () => {
+  const manifest = JSON.parse(readProjectFile('public/manifest.webmanifest'));
+  const sw = readProjectFile('public/sw.js');
+  for (const icon of manifest.icons) assert.ok(sw.includes(`./${icon.src}`), `precache missing: ${icon.src}`);
+  assert.ok(sw.includes("'./'") && sw.includes("'./index.html'"));
+  assert.match(sw, /CACHE = 'mh-orbs-v\d+'/);
+});
+
+test('entry HTML links manifest, favicon, and iOS home screen icon', () => {
+  const html = readProjectFile('index.html');
+  assert.match(html, /<link rel="manifest" href="\/Business-and-Finance-Club\/manifest.webmanifest">/);
+  assert.match(html, /<link rel="icon"[^>]+icons\/favicon-32\.png">/);
+  assert.match(html, /<link rel="apple-touch-icon"[^>]+icons\/apple-touch-icon\.png">/);
+  assert.match(html, /apple-mobile-web-app-capable/);
+});
+
+test('icon generator emits every icon referenced by manifest, SW, and entry HTML', () => {
+  const generator = readProjectFile('scripts/generate-icons.mjs');
+  const referenced = new Set([
+    'favicon-32.png',
+    'apple-touch-icon.png',
+    ...JSON.parse(readProjectFile('public/manifest.webmanifest')).icons.map((icon) => icon.src.replace('icons/', ''))
+  ]);
+  for (const name of referenced) {
+    assert.ok(generator.includes(`['${name}',`), `generator is missing variant: ${name}`);
+  }
+  assert.ok(readProjectFile('tests/pwa.test.mjs', { encoding: 'utf8' }).length > 0);
+  assert.ok(readFileSync(fileURLToPath(new URL('../.gitignore', import.meta.url)), 'utf8').includes('public/icons/'));
+});
