@@ -392,17 +392,19 @@ function setPortalNavigation() {
 
 function setMobileNav(open, { restoreFocus = false } = {}) {
   const nav = $('portal-nav');
-  const toggle = $('nav-toggle');
+  const toggle = document.getElementById('nav-toggle');
   const bottomNav = $('mobile-bottom-nav');
-  if (!nav || !toggle || !bottomNav) return;
+  if (!nav || !bottomNav) return;
   const wasOpen = nav.dataset.open === 'true';
   const isMobile = window.matchMedia?.('(max-width: 760px)')?.matches ?? false;
   const isOpen = Boolean(open && isMobile);
   nav.dataset.open = String(isOpen);
   nav.style.transform = '';
   nav.style.opacity = '';
-  toggle.setAttribute('aria-expanded', String(isOpen));
-  toggle.setAttribute('aria-label', isOpen ? 'Close navigation' : 'Open navigation');
+  if (toggle) {
+    toggle.setAttribute('aria-expanded', String(isOpen));
+    toggle.setAttribute('aria-label', isOpen ? 'Close navigation' : 'Open navigation');
+  }
   $('nav-backdrop').hidden = !isOpen;
   document.body.classList.toggle('menu-open', isOpen);
   if (isOpen) {
@@ -420,7 +422,7 @@ function setMobileNav(open, { restoreFocus = false } = {}) {
   else nav.removeAttribute('inert');
   if (isOpen && !wasOpen) {
     window.requestAnimationFrame?.(() => nav.querySelector('button[data-portal-target]:not([hidden])')?.focus({ preventScroll: true }));
-  } else if (!isOpen && wasOpen && restoreFocus) toggle.focus({ preventScroll: true });
+  } else if (!isOpen && wasOpen && restoreFocus) (toggle || document.querySelector('.mobile-nav-tab'))?.focus({ preventScroll: true });
 }
 
 function showPortalPage(page = 'overview') {
@@ -434,8 +436,6 @@ function showPortalPage(page = 'overview') {
     else button.removeAttribute('aria-current');
   });
   document.documentElement.dataset.currentPage = target;
-  const moreTab = document.getElementById('nav-toggle');
-  if (moreTab) moreTab.classList.toggle('has-context', !['overview', 'savings', 'investing', 'activity'].includes(target));
   const targetUrl = urlWithPage(window.location.href, target);
   if (targetUrl !== window.location.href) window.history.replaceState({ page: target }, '', targetUrl);
   window.dispatchEvent(new window.CustomEvent('mh-orbs:page-change', { detail: { page: target } }));
@@ -1109,7 +1109,6 @@ function renderAll() {
   syncStateFromDemo();
   $('portal-view').hidden = false;
   $('user-area').hidden = false;
-  $('nav-toggle').hidden = false;
   $('admin-tools-view').hidden = state.member.role !== 'admin';
   $('investing-view').hidden = false;
   $('proposals-view').hidden = false;
@@ -1735,7 +1734,6 @@ function initialize() {
   syncStateFromDemo();
   $('portal-view').hidden = false;
   $('user-area').hidden = false;
-  $('nav-toggle').hidden = false;
   document.querySelectorAll('[data-member-only]').forEach((button) => { button.hidden = false; });
   document.querySelectorAll('[data-member-nav-group]').forEach((group) => { group.hidden = false; });
   $('demo-persona-select').value = state.member.id;
@@ -1811,7 +1809,7 @@ function initialize() {
     renderAdminSummary(); renderAdminMemberList();
     setMessage('admin-role-message', 'Sample roster redrawn from this browser’s local testing state; no server was contacted.', 'success');
   });
-  $('nav-toggle').addEventListener('click', () => setMobileNav($('portal-nav').dataset.open !== 'true', { restoreFocus: $('portal-nav').dataset.open === 'true' }));
+  document.addEventListener('mh-orbs:open-nav', () => setMobileNav(true));
   $('nav-backdrop').addEventListener('click', () => setMobileNav(false, { restoreFocus: true }));
   const navNav = $('portal-nav');
   let swipeTouchId = null;
