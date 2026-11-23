@@ -3,7 +3,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const expectedDistEntries = ['assets', 'index.html'];
+const expectedDistEntries = ['assets', 'index.html', 'manifest.webmanifest', 'sw.js', 'icons'];
 const defaultBasePath = '/Business-and-Finance-Club/';
 
 function fail(message) {
