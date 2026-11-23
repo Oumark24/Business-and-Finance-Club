@@ -421,7 +421,7 @@ function setMobileNav(open, { restoreFocus = false } = {}) {
   if (isMobile && !isOpen) nav.setAttribute('inert', '');
   else nav.removeAttribute('inert');
   if (isOpen && !wasOpen) {
-    window.requestAnimationFrame?.(() => nav.querySelector('button[data-portal-target]:not([hidden])')?.focus({ preventScroll: true }));
+    window.requestAnimationFrame?.(() => window.setTimeout(() => nav.querySelector('button[data-portal-target]:not([hidden])')?.focus({ preventScroll: true }), 0));
   } else if (!isOpen && wasOpen && restoreFocus) (toggle || document.querySelector('.mobile-nav-tab'))?.focus({ preventScroll: true });
 }
 
