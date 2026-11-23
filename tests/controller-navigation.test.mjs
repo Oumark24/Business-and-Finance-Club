@@ -427,6 +427,95 @@ test('saved non-default job and apartment drive payroll, rent and settlement his
   assert.equal(networkCalls, 0);
 });
 
+test('legacy economy profiles gain career defaults without losing their saved job or balances', async () => {
+  updateStoredDemo((demo) => {
+    const student = demo.members.find((member) => member.id === 'test-student');
+    student.economy.jobId = 'grocery-clerk';
+    delete student.economy.career;
+  });
+  await reloadAppWithCurrentStorage();
+
+  let student = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(student.wallet_cents, 150000);
+  assert.equal(student.economy.jobId, 'grocery-clerk');
+  assert.equal(student.economy.career, undefined, 'reading a legacy save does not rewrite it before an edit');
+  assert.equal(browserWindow.document.getElementById('economy-setup-job').value, 'grocery-clerk');
+  assert.equal(browserWindow.document.querySelector('option[value="operations-coordinator"]').disabled, true);
+  assert.equal(browserWindow.document.querySelector('[data-career-course="business-foundations"]').disabled, false);
+
+  browserWindow.document.getElementById('economy-setup-borough').value = 'queens';
+  submit('economy-setup-form');
+  student = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(student.economy.jobId, 'grocery-clerk');
+  assert.deepEqual(student.economy.career, { activeCourseId: null, activeMonths: 0, completedCourseIds: [] });
+  assert.equal(networkCalls, 0);
+});
+
+test('career training advances only with posted payroll, persists on reload, and unlocks future higher-paying jobs', async () => {
+  const initial = storedDemo().members.find((member) => member.id === 'test-student');
+  browserWindow.document.querySelector('[data-career-course="business-foundations"]').click();
+  let student = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.deepEqual(student.economy.career, { activeCourseId: 'business-foundations', activeMonths: 0, completedCourseIds: [] });
+  assert.equal(student.wallet_cents, initial.wallet_cents, 'in-app training is free');
+  assert.match(browserWindow.document.getElementById('career-message').textContent, /progress advances only/i);
+
+  browserWindow.document.getElementById('economy-advance-button').click();
+  student = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(student.economy.career.activeMonths, 1);
+  assert.equal(student.economy.history[0].jobId, 'cafe-assistant');
+  assert.equal(student.economy.history[0].grossPayCents, 160000);
+  assert.equal(browserWindow.document.querySelector('option[value="operations-coordinator"]').disabled, true);
+
+  await reloadAppWithCurrentStorage();
+  student = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(student.economy.career.activeCourseId, 'business-foundations');
+  assert.equal(student.economy.career.activeMonths, 1);
+  browserWindow.document.getElementById('economy-advance-button').click();
+  student = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(student.economy.career.activeCourseId, null);
+  assert.deepEqual(student.economy.career.completedCourseIds, ['business-foundations']);
+  assert.equal(student.economy.history[0].grossPayCents, 160000, 'the completion month keeps the old job wage');
+  assert.equal(browserWindow.document.querySelector('option[value="operations-coordinator"]').disabled, false);
+  assert.equal(browserWindow.document.querySelector('option[value="finance-assistant"]').disabled, true);
+  assert.equal(browserWindow.document.querySelector('[data-career-course="applied-finance"]').disabled, false);
+  assert.match(browserWindow.document.getElementById('career-message').textContent, /unlocked/i);
+
+  const jobSelect = browserWindow.document.getElementById('economy-setup-job');
+  jobSelect.value = 'operations-coordinator';
+  submit('economy-setup-form');
+  assert.equal(browserWindow.document.getElementById('economy-gross-pay').textContent, '+◈2,240.00');
+  assert.equal(storedDemo().members.find((member) => member.id === 'test-student').economy.history.length, 2);
+
+  browserWindow.document.getElementById('economy-advance-button').click();
+  student = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(student.economy.history[0].jobId, 'operations-coordinator');
+  assert.equal(student.economy.history[0].grossPayCents, 224000);
+  assert.equal(student.economy.history[1].jobId, 'cafe-assistant');
+  assert.equal(networkCalls, 0);
+});
+
+test('locked jobs are rejected and duplicate months award no career progress', () => {
+  browserWindow.document.querySelector('[data-career-course="business-foundations"]').click();
+  const before = storedDemo().members.find((member) => member.id === 'test-student');
+  browserWindow.document.getElementById('economy-setup-job').value = 'finance-assistant';
+  submit('economy-setup-form');
+  assert.equal(storedDemo().members.find((member) => member.id === 'test-student').economy.jobId, 'cafe-assistant');
+  assert.match(browserWindow.document.getElementById('economy-message').textContent, /listed borough|training/i);
+
+  updateStoredDemo((demo) => {
+    demo.members.find((member) => member.id === 'test-student').economy.lastSettledMonthId = '2026-12';
+  });
+  browserWindow.document.getElementById('economy-advance-button').click();
+  const after = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(after.wallet_cents, before.wallet_cents);
+  assert.equal(after.economy.currentMonthId, '2026-11');
+  assert.equal(after.economy.career.activeCourseId, 'business-foundations');
+  assert.equal(after.economy.career.activeMonths, 0);
+  assert.equal(after.economy.history.length, 0);
+  assert.match(browserWindow.document.getElementById('economy-message').textContent, /already posted locally/i);
+  assert.equal(networkCalls, 0);
+});
+
 test('demo transfers mutate both fictional local balances and persist without contacting a server', () => {
   const recipient = browserWindow.document.getElementById('recipient-id');
   recipient.value = 'sample-jordan';
@@ -741,7 +830,7 @@ test('monthly business P&L settles exactly once with household cash flow and per
   assert.equal(networkCalls, 0);
 });
 
-test('an unaffordable business operating loss blocks the whole month before any household or business entry posts', () => {
+test('an unaffordable business loss blocks the month and awards no career progress', () => {
   submit('business-setup-form');
   const walletAfterLaunch = storedDemo().members.find((member) => member.id === 'test-student').wallet_cents;
   browserWindow.document.getElementById('business-monthly-rent').value = '2000.00';
@@ -750,6 +839,7 @@ test('an unaffordable business operating loss blocks the whole month before any 
   browserWindow.document.getElementById('business-staff-count').value = '0';
   submit('business-setup-form');
   assert.equal(storedDemo().members.find((member) => member.id === 'test-student').business.monthlyRentCents, 200000);
+  browserWindow.document.querySelector('[data-career-course="business-foundations"]').click();
   browserWindow.document.getElementById('economy-advance-button').click();
   const saved = storedDemo().members.find((member) => member.id === 'test-student');
   assert.equal(saved.wallet_cents, walletAfterLaunch);
@@ -758,6 +848,8 @@ test('an unaffordable business operating loss blocks the whole month before any 
   assert.equal(saved.economy.history.length, 0);
   assert.equal(saved.business.cashCents, 0);
   assert.equal(saved.business.settlements.length, 0);
+  assert.equal(saved.economy.career.activeCourseId, 'business-foundations');
+  assert.equal(saved.economy.career.activeMonths, 0);
   assert.equal(saved.activity.filter((entry) => entry.kind === 'paycheck').length, 0);
   assert.equal(saved.activity.filter((entry) => entry.kind === 'business-settlement').length, 0);
   assert.match(browserWindow.document.getElementById('economy-message').textContent, /shortfall/i);
