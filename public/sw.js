@@ -1,11 +1,9 @@
 /* MH Orbs service worker: offline-first caching for app shell, fonts, and icons. */
-const CACHE = 'mh-orbs-v1';
+const CACHE = 'mh-orbs-v2';
 const PRECACHE = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './assets/fonts/dm-sans-latin.woff2',
-  './assets/fonts/dm-sans-latin-ext.woff2',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png'
