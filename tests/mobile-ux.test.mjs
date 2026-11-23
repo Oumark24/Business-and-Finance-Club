@@ -60,3 +60,8 @@ test('entry script dispatches service worker update events and resumes last page
   assert.ok(shell.includes('rememberLastPage'), 'shell remembers the last page');
   assert.ok(shell.includes('replaceState'), 'shell can resume the saved page without pushing history');
 });
+
+test('brand home link explicitly opens Overview instead of restoring the previous page', () => {
+  const topBar = readProjectFile('src/components/TopBar.svelte');
+  assert.ok(topBar.includes('const homeUrl = `${import.meta.env.BASE_URL}?page=overview`;'));
+});
