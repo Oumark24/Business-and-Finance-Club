@@ -1,12 +1,15 @@
-/* MH Orbs service worker: offline-first caching for app shell, fonts, and icons. */
-const CACHE = 'mh-orbs-v2';
+/* MH Orbs service worker: offline-first caching for app shell, and icons. */
+const CACHE = 'mh-orbs-v3';
 const PRECACHE = [
   './',
   './index.html',
   './manifest.webmanifest',
+  './icons/favicon-32.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
-  './icons/icon-maskable-512.png'
+  './icons/icon-192-maskable.png',
+  './icons/icon-maskable-512.png',
+  './icons/apple-touch-icon.png'
 ];
 
 self.addEventListener('install', (event) => {
