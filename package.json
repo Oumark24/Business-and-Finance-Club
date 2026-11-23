@@ -7,7 +7,7 @@
     "node": "^22.12.0 || >=24"
   },
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/generate-icons.mjs && vite",
     "build": "node scripts/generate-icons.mjs && vite build",
     "check:artifact": "node scripts/check-build-artifact.mjs",
     "verify:build": "npm run build && npm run check:artifact",
