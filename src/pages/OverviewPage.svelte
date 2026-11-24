@@ -486,7 +486,7 @@
     <div class="economy-heading shared-scenario-heading">
       <div>
         <h2 id="shared-scenario-title">One scenario, your plan</h2>
-        <p class="card-intro">Everyone gets the same prompt, but each profile saves its own plan. The opportunity and repeatable day-of twist depend on the profile, so outcomes can differ.</p>
+        <p class="card-intro">Everyone gets the same prompt, but each profile saves its own plan. You choose the first step and whether to use the opportunity. A repeatable, profile-specific day-of twist adds a luck factor.</p>
       </div>
       <span class="pill economy-policy-label">Fictional · no real money</span>
     </div>

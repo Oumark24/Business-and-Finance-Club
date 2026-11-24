@@ -30,7 +30,7 @@ after(async () => {
   browserWindow?.close();
 });
 
-test('Overview presents one fictional prompt with labeled choices and distinct trade-offs', () => {
+test('Overview explains the shared prompt, separate plans, and choice-versus-luck distinction', () => {
   const card = renderedDocument.getElementById('shared-scenario-card');
   assert.ok(card, 'the shared scenario card is rendered on Overview');
   assert.equal(renderedDocument.getElementById('shared-scenario-title').textContent.trim(), 'One scenario, your plan');
@@ -39,7 +39,8 @@ test('Overview presents one fictional prompt with labeled choices and distinct t
   const intro = card.querySelector('.shared-scenario-heading .card-intro')?.textContent ?? '';
   assert.match(intro, /same prompt/i);
   assert.match(intro, /each profile saves its own plan/i);
-  assert.match(intro, /opportunity and repeatable day-of twist depend on the profile, so outcomes can differ/i);
+  assert.match(intro, /you choose the first step and whether to use the opportunity/i);
+  assert.match(intro, /profile-specific day-of twist adds a luck factor/i);
   assert.doesNotMatch(intro, /each local profile receives a different opportunity/i);
 
   const choices = [...card.querySelectorAll('input[type="radio"][name="scenario-choice"]')];
