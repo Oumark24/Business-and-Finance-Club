@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { calculateMonthlyPolicy } from '../src/sim/monthly-economy.js';
 import { createPropertyProfile } from '../src/sim/property-economy.js';
+import { SHARED_SCENARIO_STORAGE_KEY, saveStudentScenarioProgress } from '../src/sim/shared-scenarios.js';
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url));
 const configFile = fileURLToPath(new URL('../vite.config.js', import.meta.url));
@@ -782,8 +783,11 @@ test('desktop sidebar remains interactive while a closed mobile sidebar stays in
   assert.equal(nav.hasAttribute('inert'), true);
 });
 
-test('admin roster edits are local-only, and demo reset restores samples without deleting Look Studio settings', () => {
+test('resetting app demo data restores samples, preserves scenario progress, and explains the reset scope', () => {
   browserWindow.localStorage.setItem(LOOK_KEY, '{"keep":"look"}');
+  const scenarioSave = saveStudentScenarioProgress(browserWindow.localStorage, 'test-student', 'small-test', true);
+  assert.equal(scenarioSave.ok, true);
+  const savedScenarioBeforeReset = browserWindow.localStorage.getItem(SHARED_SCENARIO_STORAGE_KEY);
   const persona = browserWindow.document.getElementById('demo-persona-select');
   persona.value = 'test-admin';
   persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
@@ -798,11 +802,22 @@ test('admin roster edits are local-only, and demo reset restores samples without
   assert.equal(storedDemo().members.find((member) => member.id === 'sample-jordan').role, 'officer');
   assert.equal(networkCalls, 0);
 
-  browserWindow.document.getElementById('reset-demo-button').click();
+  const resetButton = browserWindow.document.getElementById('reset-demo-button');
+  assert.match(resetButton.getAttribute('aria-label'), /app demo data/i);
+  assert.match(resetButton.textContent, /app demo data/i);
+  let confirmation = '';
+  browserWindow.confirm = (message) => { confirmation = message; return true; };
+  resetButton.click();
+  assert.match(confirmation, /app demo data/i);
+  assert.match(confirmation, /scenario plans.*(?:kept|preserved)/i);
   assert.equal(browserWindow.document.getElementById('wallet-balance').textContent, '◈1,500.00');
   assert.equal(storedDemo().members.find((member) => member.id === 'sample-jordan').role, 'member');
   assert.equal(browserWindow.localStorage.getItem(LOOK_KEY), '{"keep":"look"}');
+  assert.equal(browserWindow.localStorage.getItem(SHARED_SCENARIO_STORAGE_KEY), savedScenarioBeforeReset);
+  assert.match(browserWindow.document.getElementById('portal-status').textContent, /app demo data/i);
+  assert.match(browserWindow.document.getElementById('portal-status').textContent, /scenario plans.*(?:kept|preserved)/i);
   assert.equal(networkCalls, 0);
+  browserWindow.localStorage.removeItem(SHARED_SCENARIO_STORAGE_KEY);
 });
 
 test('business startup and permit affordability are checked before launch while legacy ideas and economy data survive', async () => {

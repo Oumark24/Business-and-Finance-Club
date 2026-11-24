@@ -1812,12 +1812,12 @@ function setDemoPersona(memberId) {
 }
 
 function resetLocalDemo() {
-  if (!window.confirm('Reset this browser’s MH Orbs local test data to its original state? Saved Look Studio settings will not be changed.')) return;
+  if (!window.confirm('Reset this browser’s MH Orbs app demo data to its original state? Saved scenario plans for each profile and Look Studio settings will be kept.')) return;
   try { window.localStorage.removeItem(STORAGE_KEY); state.storageAvailable = true; }
   catch { state.storageAvailable = false; }
   state.demo = freshDemoState();
   state.adminActivePanel = 'overview';
-  renderLocalState('This browser’s local test data has been reset. Saved Look Studio settings were left alone.');
+  renderLocalState('This browser’s app demo data has been reset. Saved scenario plans for each profile and Look Studio settings were kept.');
   showPortalPage('overview');
 }
 

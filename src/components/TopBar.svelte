@@ -27,9 +27,9 @@
             <option value="test-admin">Local Admin · Admin</option>
           </select>
         </label>
-        <button class="btn btn-secondary" id="reset-demo-button" type="button" aria-label="Reset this browser’s local test data">
+        <button class="btn btn-secondary" id="reset-demo-button" type="button" aria-label="Reset this browser’s app demo data">
           <Icon name="RefreshCw" size={16} />
-          <span>Reset local data</span>
+          <span>Reset app demo data</span>
         </button>
       </div>
     </div>
