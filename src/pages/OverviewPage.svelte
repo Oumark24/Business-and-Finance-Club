@@ -1,7 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { BUDGET_STRESS_POLICY_NOTE, simulateMonthlyBudgetStress } from '../sim/budget-stress.js';
-  import { getStudentOpportunity, loadStudentScenarioProgress, resolveStudentTwist, saveStudentScenarioProgress, SHARED_SCENARIO } from '../sim/shared-scenarios.js';
+  import { buildScenarioReflectionPrompt, getStudentOpportunity, loadStudentScenarioProgress, resolveStudentTwist, saveStudentScenarioProgress, SHARED_SCENARIO } from '../sim/shared-scenarios.js';
 
   let currentBudget = null;
   let activeScenarioStudentId = '';
@@ -205,6 +205,9 @@
   $: savedScenarioChoice = SHARED_SCENARIO.choices.find(({ id }) => id === scenarioProgress?.choiceId) ?? null;
   $: scenarioTwist = scenarioProgress && activeScenarioStudentId
     ? resolveStudentTwist(activeScenarioStudentId, scenarioProgress.choiceId, scenarioProgress.opportunityAccepted)
+    : null;
+  $: scenarioReflectionPrompt = scenarioProgress && scenarioTwist
+    ? buildScenarioReflectionPrompt(scenarioProgress.choiceId, scenarioProgress.opportunityAccepted, scenarioTwist.id)
     : null;
 </script>
 
@@ -596,6 +599,7 @@
           <strong>{scenarioTwist.title}</strong>
           <p>{scenarioTwist.description}</p>
         </div>
+        <p class="shared-scenario-reflection">{scenarioReflectionPrompt}</p>
         <p class="shared-scenario-outcome-note">This repeatable twist belongs to the selected profile, choice, and opportunity response. Save a different plan to try another path.</p>
       </section>
     {/if}
@@ -893,6 +897,12 @@
     margin: 4px 0 0;
     color: var(--color-text-muted);
     line-height: 1.5;
+  }
+
+  .shared-scenario-reflection {
+    max-width: 72ch;
+    margin: 0;
+    line-height: 1.55;
   }
 
   .shared-scenario-outcome-note {

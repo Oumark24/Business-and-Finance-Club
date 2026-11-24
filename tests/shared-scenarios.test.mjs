@@ -55,6 +55,27 @@ test('student opportunities and outcome twists are repeatable but vary by studen
   assert.notEqual(firstTwist.id, resolveStudentTwist('student-0', 'survey-first', false).id);
 });
 
+test('outcome reflection connects the saved choice and opportunity response to the twist', async () => {
+  const { buildScenarioReflectionPrompt } = await loadSharedScenarios();
+
+  assert.equal(
+    buildScenarioReflectionPrompt?.('budget-first', false, 'early-demand'),
+    'You chose “Check the costs first” and skipped the opportunity. How would you adjust after “One item becomes popular early” while staying within the fictional $75 practice budget?'
+  );
+  assert.equal(
+    buildScenarioReflectionPrompt?.('survey-first', true, 'rainy-location'),
+    'You chose “Ask classmates first” and used the opportunity. How would you adjust after “The table moves indoors” while staying within the fictional $75 practice budget?'
+  );
+});
+
+test('outcome reflection is unavailable when the saved choice, response, or twist is invalid', async () => {
+  const { buildScenarioReflectionPrompt } = await loadSharedScenarios();
+
+  assert.equal(buildScenarioReflectionPrompt?.('not-a-choice', false, 'early-demand'), null);
+  assert.equal(buildScenarioReflectionPrompt?.('budget-first', 'skip', 'early-demand'), null);
+  assert.equal(buildScenarioReflectionPrompt?.('budget-first', false, 'not-a-twist'), null);
+});
+
 test('the built-in local profiles receive a spread across the available opportunities', async () => {
   const { getStudentOpportunity } = await loadSharedScenarios();
   const profileIds = ['test-student', 'test-admin', 'sample-jordan', 'sample-riley', 'sample-casey'];

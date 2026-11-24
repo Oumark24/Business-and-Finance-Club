@@ -126,6 +126,16 @@ export function resolveStudentTwist(studentId, choiceId, opportunityAccepted) {
   return TWISTS[(studentIndex + choiceIndex + opportunityShift) % TWISTS.length];
 }
 
+export function buildScenarioReflectionPrompt(choiceId, opportunityAccepted, twistId) {
+  const choiceIndex = getChoiceIndex(choiceId);
+  const twist = TWISTS.find(({ id }) => id === twistId);
+  if (choiceIndex < 0 || typeof opportunityAccepted !== 'boolean' || !twist) return null;
+
+  const choice = SHARED_SCENARIO.choices[choiceIndex];
+  const opportunityResponse = opportunityAccepted ? 'used' : 'skipped';
+  return `You chose “${choice.label}” and ${opportunityResponse} the opportunity. How would you adjust after “${twist.title}” while staying within the fictional $75 practice budget?`;
+}
+
 export function loadStudentScenarioProgress(storage, studentId) {
   if (!isValidStudentId(studentId)) return null;
 
