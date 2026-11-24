@@ -11,17 +11,20 @@ export const SHARED_SCENARIO = Object.freeze({
     {
       id: 'survey-first',
       label: 'Ask classmates first',
-      description: 'Collect a few quick preferences before choosing what to prepare.'
+      description: 'Collect a few quick preferences before choosing what to prepare.',
+      tradeoff: 'A quick poll can reveal likely demand, but classmates may not buy what they say they want.'
     },
     {
       id: 'budget-first',
       label: 'Check the costs first',
-      description: 'Estimate supplies and the number of sales needed to cover them.'
+      description: 'Estimate supplies and the number of sales needed to cover them.',
+      tradeoff: 'Checking costs protects the budget, but unclear demand can still leave you with leftovers.'
     },
     {
       id: 'small-test',
       label: 'Try a small test batch',
-      description: 'Start with a limited sample, then adjust using what you learn.'
+      description: 'Start with a limited sample, then adjust using what you learn.',
+      tradeoff: 'A small batch limits what you spend, but it may sell out before everyone gets a chance.'
     }
   ])
 });

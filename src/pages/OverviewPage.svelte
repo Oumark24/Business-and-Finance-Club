@@ -530,6 +530,7 @@
                 <span class="shared-scenario-choice-copy">
                   <strong>{choice.label}</strong>
                   <small>{choice.description}</small>
+                  <small class="shared-scenario-choice-tradeoff"><strong>Trade-off:</strong> {choice.tradeoff}</small>
                 </span>
               </label>
             {/each}

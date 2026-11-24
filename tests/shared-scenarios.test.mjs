@@ -32,6 +32,14 @@ test('the common scenario has a stable prompt and three distinct planning choice
   assert.equal(new Set(SHARED_SCENARIO.choices.map(({ id }) => id)).size, 3);
 });
 
+test('each student plan choice has a distinct non-empty trade-off', async () => {
+  const { SHARED_SCENARIO } = await loadSharedScenarios();
+
+  const tradeoffs = SHARED_SCENARIO.choices.map(({ tradeoff }) => tradeoff);
+  assert.ok(tradeoffs.every((tradeoff) => typeof tradeoff === 'string' && tradeoff.trim().length > 0));
+  assert.equal(new Set(tradeoffs).size, SHARED_SCENARIO.choices.length);
+});
+
 test('student opportunities and outcome twists are repeatable but vary by student and choice', async () => {
   const { getStudentOpportunity, resolveStudentTwist } = await loadSharedScenarios();
 

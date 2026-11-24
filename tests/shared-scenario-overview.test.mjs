@@ -30,7 +30,7 @@ after(async () => {
   browserWindow?.close();
 });
 
-test('Overview presents one fictional prompt with three labeled student choices', () => {
+test('Overview presents one fictional prompt with labeled choices and distinct trade-offs', () => {
   const card = renderedDocument.getElementById('shared-scenario-card');
   assert.ok(card, 'the shared scenario card is rendered on Overview');
   assert.equal(renderedDocument.getElementById('shared-scenario-title').textContent.trim(), 'One scenario, your plan');
@@ -45,6 +45,9 @@ test('Overview presents one fictional prompt with three labeled student choices'
   const choices = [...card.querySelectorAll('input[type="radio"][name="scenario-choice"]')];
   assert.equal(choices.length, 3);
   assert.ok(choices.every((choice) => choice.closest('label')?.textContent.trim().length > 0));
+  const tradeoffs = choices.map((choice) => choice.closest('label')?.querySelector('.shared-scenario-choice-tradeoff')?.textContent.trim());
+  assert.ok(tradeoffs.every((text) => text?.startsWith('Trade-off:')));
+  assert.equal(new Set(tradeoffs).size, choices.length);
   assert.ok(choices.every((choice) => choice.required));
 });
 
