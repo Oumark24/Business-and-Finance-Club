@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { Window } from 'happy-dom';
+import { createServer } from 'vite';
+
+const projectRoot = fileURLToPath(new URL('..', import.meta.url));
+const configFile = fileURLToPath(new URL('../vite.config.js', import.meta.url));
+let vite;
+let browserWindow;
+let renderedDocument;
+
+before(async () => {
+  browserWindow = new Window({ url: 'https://club.test/Business-and-Finance-Club/' });
+  vite = await createServer({
+    configFile,
+    root: projectRoot,
+    server: { middlewareMode: true },
+    appType: 'custom',
+    logLevel: 'silent'
+  });
+  const { render } = await vite.ssrLoadModule('svelte/server');
+  const { default: ProductApp } = await vite.ssrLoadModule('/src/AuthenticatedApp.svelte');
+  browserWindow.document.body.innerHTML = render(ProductApp).body;
+  renderedDocument = browserWindow.document;
+});
+
+after(async () => {
+  await vite?.close();
+  browserWindow?.close();
+});
+
+test('Overview presents one fictional prompt with three labeled student choices', () => {
+  const card = renderedDocument.getElementById('shared-scenario-card');
+  assert.ok(card, 'the shared scenario card is rendered on Overview');
+  assert.equal(renderedDocument.getElementById('shared-scenario-title').textContent.trim(), 'One scenario, your plan');
+  assert.match(renderedDocument.getElementById('shared-scenario-prompt').textContent, /fictional \$75 practice budget/i);
+  assert.match(renderedDocument.getElementById('shared-scenario-prompt').textContent, /no real money is involved/i);
+  const intro = card.querySelector('.shared-scenario-heading .card-intro')?.textContent ?? '';
+  assert.match(intro, /same prompt/i);
+  assert.match(intro, /each profile saves its own plan/i);
+  assert.match(intro, /opportunity and repeatable day-of twist depend on the profile, so outcomes can differ/i);
+  assert.doesNotMatch(intro, /each local profile receives a different opportunity/i);
+
+  const choices = [...card.querySelectorAll('input[type="radio"][name="scenario-choice"]')];
+  assert.equal(choices.length, 3);
+  assert.ok(choices.every((choice) => choice.closest('label')?.textContent.trim().length > 0));
+  assert.ok(choices.every((choice) => choice.required));
+});
+
+test('the opportunity decision and local-only save feedback are clearly labeled', () => {
+  const card = renderedDocument.getElementById('shared-scenario-card');
+  assert.ok(card, 'the shared scenario card is rendered on Overview');
+
+  const opportunityChoices = [...card.querySelectorAll('input[type="radio"][name="scenario-opportunity"]')];
+  assert.equal(opportunityChoices.length, 2);
+  assert.ok(opportunityChoices.every((choice) => choice.closest('label')?.textContent.trim().length > 0));
+  assert.ok(opportunityChoices.every((choice) => choice.required));
+  const opportunityHelp = card.querySelector('.shared-scenario-field-help')?.textContent ?? '';
+  assert.match(opportunityHelp, /must record .*decision to see an outcome/i);
+  assert.doesNotMatch(opportunityHelp, /optional/i);
+
+  const save = renderedDocument.getElementById('shared-scenario-save');
+  assert.equal(save?.textContent.trim(), 'Save and see outcome');
+  const status = renderedDocument.getElementById('shared-scenario-message');
+  assert.equal(status?.getAttribute('role'), 'status');
+  assert.equal(status?.getAttribute('aria-live'), 'polite');
+  assert.equal(status?.getAttribute('aria-atomic'), 'true');
+  assert.match(card.textContent, /saved only for this profile in this browser/i);
+  assert.match(card.textContent, /wallet, savings, and activity stay unchanged/i);
+});

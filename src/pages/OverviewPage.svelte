@@ -1,8 +1,16 @@
 <script>
   import { onMount } from 'svelte';
   import { BUDGET_STRESS_POLICY_NOTE, simulateMonthlyBudgetStress } from '../sim/budget-stress.js';
+  import { getStudentOpportunity, loadStudentScenarioProgress, resolveStudentTwist, saveStudentScenarioProgress, SHARED_SCENARIO } from '../sim/shared-scenarios.js';
 
   let currentBudget = null;
+  let activeScenarioStudentId = '';
+  let scenarioProgress = null;
+  let scenarioChoiceId = '';
+  let scenarioOpportunityResponse = '';
+  let scenarioMessage = '';
+  let scenarioMessageIsError = false;
+  let scenarioSaving = false;
   let incomeReductionPercent = 20;
   let billIncreasePercent = 20;
   const budgetStressPresets = [
@@ -75,6 +83,71 @@
     return `Stressed income still exceeds bills by ${formatOrbCents(result.monthlyCashFlowCents)} per month; this scenario does not draw on the reserve.`;
   }
 
+  function getScenarioStorage() {
+    try {
+      return window.localStorage;
+    } catch {
+      return null;
+    }
+  }
+
+  function refreshScenarioProfile() {
+    const nextStudentId = document.getElementById('profile-id')?.textContent?.trim() ?? '';
+    if (nextStudentId === activeScenarioStudentId) return;
+
+    activeScenarioStudentId = nextStudentId;
+    scenarioProgress = nextStudentId
+      ? loadStudentScenarioProgress(getScenarioStorage(), nextStudentId)
+      : null;
+    scenarioChoiceId = scenarioProgress?.choiceId ?? '';
+    scenarioOpportunityResponse = scenarioProgress
+      ? (scenarioProgress.opportunityAccepted ? 'accept' : 'skip')
+      : '';
+    scenarioMessage = '';
+    scenarioMessageIsError = false;
+  }
+
+  function clearScenarioMessage() {
+    scenarioMessage = '';
+    scenarioMessageIsError = false;
+  }
+
+  function saveScenario(event) {
+    event.preventDefault();
+    if (!activeScenarioStudentId) {
+      scenarioMessage = 'No active local profile was found. Choose a profile, then try again.';
+      scenarioMessageIsError = true;
+      return;
+    }
+
+    if (!scenarioChoiceId || !['accept', 'skip'].includes(scenarioOpportunityResponse)) {
+      scenarioMessage = 'Choose a first step and decide whether to use the opportunity before saving.';
+      scenarioMessageIsError = true;
+      return;
+    }
+
+    scenarioSaving = true;
+    const result = saveStudentScenarioProgress(
+      getScenarioStorage(),
+      activeScenarioStudentId,
+      scenarioChoiceId,
+      scenarioOpportunityResponse === 'accept'
+    );
+    scenarioSaving = false;
+
+    if (!result.ok) {
+      scenarioMessage = result.error === 'Browser storage is not available.'
+        ? 'This browser does not allow local saving. Enable browser storage and try again; no financial records were changed.'
+        : `${result.error} Refresh the page and try again. If it continues, the saved scenario data may need repair.`;
+      scenarioMessageIsError = true;
+      return;
+    }
+
+    scenarioProgress = result.progress;
+    scenarioMessage = 'Saved for this profile in this browser. Your wallet, savings, and activity are unchanged.';
+    scenarioMessageIsError = false;
+  }
+
   onMount(() => {
     const root = document.getElementById('overview-page');
     if (!root) return;
@@ -84,9 +157,11 @@
     const refresh = () => {
       animationFrame = 0;
       const latest = readCurrentBudget(root);
-      if (!latest || latest.signature === lastSignature) return;
-      lastSignature = latest.signature;
-      currentBudget = latest;
+      if (latest && latest.signature !== lastSignature) {
+        lastSignature = latest.signature;
+        currentBudget = latest;
+      }
+      refreshScenarioProfile();
     };
     const queueRefresh = () => {
       if (!animationFrame) animationFrame = requestAnimationFrame(refresh);
@@ -95,15 +170,20 @@
       const element = target.nodeType === Node.ELEMENT_NODE ? target : target.parentElement;
       return Boolean(element?.closest('#economy-take-home, #economy-net-flow, [data-cash-cushion-value]'));
     };
+    // The local persona controller owns financial state; observe only its displayed profile ID.
+    const profileIdElement = document.getElementById('profile-id');
     const observer = new MutationObserver((records) => {
       const valueChanged = records.some((record) => isBudgetSource(record.target));
       const cushionAdded = records.some((record) => [...record.addedNodes].some((node) =>
         node.nodeType === Node.ELEMENT_NODE
           && (node.matches('.cash-cushion-card') || node.querySelector('.cash-cushion-card'))
       ));
-      if (valueChanged || cushionAdded) queueRefresh();
+      const profileChanged = records.some((record) => profileIdElement
+        && (record.target === profileIdElement || profileIdElement.contains(record.target)));
+      if (valueChanged || cushionAdded || profileChanged) queueRefresh();
     });
     observer.observe(root, { subtree: true, childList: true, characterData: true });
+    if (profileIdElement) observer.observe(profileIdElement, { subtree: true, childList: true, characterData: true });
     queueRefresh();
 
     return () => {
@@ -121,6 +201,11 @@
     })
     : null;
   $: budgetStressSummary = budgetStressResult ? describeScenario(budgetStressResult) : '';
+  $: scenarioOpportunity = getStudentOpportunity(activeScenarioStudentId);
+  $: savedScenarioChoice = SHARED_SCENARIO.choices.find(({ id }) => id === scenarioProgress?.choiceId) ?? null;
+  $: scenarioTwist = scenarioProgress && activeScenarioStudentId
+    ? resolveStudentTwist(activeScenarioStudentId, scenarioProgress.choiceId, scenarioProgress.opportunityAccepted)
+    : null;
 </script>
 
 <section class="portal-page" id="overview-page" data-portal-page="overview" aria-label="Overview">
@@ -397,6 +482,124 @@
     <p class="economy-policy-note">The reserve uses the Overview’s available wallet and savings not assigned to goals. The scenario repeats the same monthly shock; it excludes future income changes, business cash, and investments. Sliders are temporary and change no balances or saved state. {BUDGET_STRESS_POLICY_NOTE}</p>
   </section>
 
+  <section class="panel economy-card shared-scenario-card" id="shared-scenario-card" aria-labelledby="shared-scenario-title">
+    <div class="economy-heading shared-scenario-heading">
+      <div>
+        <h2 id="shared-scenario-title">One scenario, your plan</h2>
+        <p class="card-intro">Everyone gets the same prompt, but each profile saves its own plan. The opportunity and repeatable day-of twist depend on the profile, so outcomes can differ.</p>
+      </div>
+      <span class="pill economy-policy-label">Fictional · no real money</span>
+    </div>
+
+    <div class="shared-scenario-context">
+      <div class="shared-scenario-prompt-copy">
+        <h3>{SHARED_SCENARIO.title}</h3>
+        <p class="shared-scenario-prompt" id="shared-scenario-prompt">{SHARED_SCENARIO.prompt}</p>
+        <p class="shared-scenario-lesson">{SHARED_SCENARIO.lesson}</p>
+      </div>
+      {#if scenarioOpportunity}
+        <section class="shared-scenario-opportunity" aria-labelledby="shared-scenario-opportunity-title">
+          <h3 id="shared-scenario-opportunity-title">Your profile’s opportunity</h3>
+          <p><strong>{scenarioOpportunity.title}</strong></p>
+          <p>{scenarioOpportunity.description}</p>
+        </section>
+      {:else}
+        <section class="shared-scenario-opportunity" aria-labelledby="shared-scenario-opportunity-title">
+          <h3 id="shared-scenario-opportunity-title">Your profile’s opportunity</h3>
+          <p>Waiting for an active local profile. Choose a profile in the Profile area to begin.</p>
+        </section>
+      {/if}
+    </div>
+
+    <form class="shared-scenario-form" id="shared-scenario-form" onsubmit={saveScenario}>
+      <div class="shared-scenario-form-grid">
+        <fieldset class="shared-scenario-fieldset">
+          <legend>Choose your first step</legend>
+          <div class="shared-scenario-choice-list">
+            {#each SHARED_SCENARIO.choices as choice}
+              <label class="shared-scenario-choice" class:shared-scenario-choice--selected={scenarioChoiceId === choice.id}>
+                <input
+                  id={`shared-scenario-choice-${choice.id}`}
+                  type="radio"
+                  name="scenario-choice"
+                  value={choice.id}
+                  bind:group={scenarioChoiceId}
+                  required
+                  onchange={clearScenarioMessage}
+                >
+                <span class="shared-scenario-choice-copy">
+                  <strong>{choice.label}</strong>
+                  <small>{choice.description}</small>
+                </span>
+              </label>
+            {/each}
+          </div>
+        </fieldset>
+
+        <fieldset class="shared-scenario-fieldset">
+          <legend>Use the opportunity?</legend>
+          <p class="shared-scenario-field-help">Choose Yes or No. Skipping the opportunity is fine, but you must record that decision to see an outcome.</p>
+          <div class="shared-scenario-choice-list">
+            <label class="shared-scenario-choice" class:shared-scenario-choice--selected={scenarioOpportunityResponse === 'accept'}>
+              <input
+                id="shared-scenario-opportunity-accept"
+                type="radio"
+                name="scenario-opportunity"
+                value="accept"
+                bind:group={scenarioOpportunityResponse}
+                required
+                onchange={clearScenarioMessage}
+              >
+              <span class="shared-scenario-choice-copy">
+                <strong>Yes, use it</strong>
+                <small>Work the opportunity into your plan.</small>
+              </span>
+            </label>
+            <label class="shared-scenario-choice" class:shared-scenario-choice--selected={scenarioOpportunityResponse === 'skip'}>
+              <input
+                id="shared-scenario-opportunity-skip"
+                type="radio"
+                name="scenario-opportunity"
+                value="skip"
+                bind:group={scenarioOpportunityResponse}
+                required
+                onchange={clearScenarioMessage}
+              >
+              <span class="shared-scenario-choice-copy">
+                <strong>No, keep my plan as is</strong>
+                <small>Skip the offer and see how your current approach plays out.</small>
+              </span>
+            </label>
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="shared-scenario-actions">
+        <button class="btn btn-primary" id="shared-scenario-save" type="submit" disabled={!activeScenarioStudentId || scenarioSaving}>
+          {scenarioSaving ? 'Saving…' : 'Save and see outcome'}
+        </button>
+        <p class="shared-scenario-local-note" id="shared-scenario-local-note">Saved only for this profile in this browser. Your wallet, savings, and activity stay unchanged.</p>
+      </div>
+      <p class="form-message shared-scenario-message" id="shared-scenario-message" class:error={scenarioMessageIsError} class:success={!!scenarioMessage && !scenarioMessageIsError} role="status" aria-live="polite" aria-atomic="true">{scenarioMessage}</p>
+    </form>
+
+    {#if scenarioProgress && savedScenarioChoice && scenarioOpportunity && scenarioTwist}
+      <section class="shared-scenario-outcome" id="shared-scenario-outcome" aria-labelledby="shared-scenario-outcome-title">
+        <div class="shared-scenario-outcome-heading">
+          <h3 id="shared-scenario-outcome-title">Your saved outcome</h3>
+          <span class="pill">Profile-specific</span>
+        </div>
+        <p><strong>First step:</strong> {savedScenarioChoice.label}</p>
+        <p><strong>Opportunity:</strong> {scenarioProgress.opportunityAccepted ? 'Used' : 'Skipped'} · {scenarioOpportunity.title}</p>
+        <div class="shared-scenario-outcome-twist">
+          <strong>{scenarioTwist.title}</strong>
+          <p>{scenarioTwist.description}</p>
+        </div>
+        <p class="shared-scenario-outcome-note">This repeatable twist belongs to the selected profile, choice, and opportunity response. Save a different plan to try another path.</p>
+      </section>
+    {/if}
+  </section>
+
   <div class="section-title"><h2>Wallet actions</h2><span class="muted small" id="wallet-actions-help">Local actions change only browser-stored sample data.</span></div>
   <div class="grid cards-two">
     <form class="panel form-card" id="transfer-form">
@@ -495,9 +698,240 @@
     line-height: 1.5;
   }
 
+  .shared-scenario-card {
+    display: grid;
+    gap: 18px;
+  }
+
+  .shared-scenario-heading {
+    align-items: flex-start;
+    gap: 16px;
+  }
+
+  .shared-scenario-heading > div {
+    min-width: 0;
+    max-width: 72ch;
+  }
+
+  .shared-scenario-heading h2 {
+    margin: 0;
+  }
+
+  .shared-scenario-heading .card-intro {
+    margin: 8px 0 0;
+  }
+
+  .shared-scenario-context,
+  .shared-scenario-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    align-items: start;
+  }
+
+  .shared-scenario-prompt-copy {
+    display: grid;
+    max-width: 68ch;
+    gap: 8px;
+  }
+
+  .shared-scenario-prompt-copy h3,
+  .shared-scenario-opportunity h3,
+  .shared-scenario-outcome h3 {
+    margin: 0;
+    font-size: var(--font-size-md);
+  }
+
+  .shared-scenario-prompt,
+  .shared-scenario-lesson,
+  .shared-scenario-opportunity p,
+  .shared-scenario-outcome > p {
+    margin: 0;
+    line-height: 1.55;
+  }
+
+  .shared-scenario-prompt {
+    color: var(--color-text);
+  }
+
+  .shared-scenario-lesson,
+  .shared-scenario-field-help,
+  .shared-scenario-local-note,
+  .shared-scenario-outcome-note {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+    line-height: 1.5;
+  }
+
+  .shared-scenario-opportunity {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    padding: 14px 16px;
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    background: var(--color-surface-raised);
+  }
+
+  .shared-scenario-form {
+    display: grid;
+    gap: 14px;
+  }
+
+  .shared-scenario-fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .shared-scenario-fieldset legend {
+    margin-bottom: 6px;
+    color: var(--color-text);
+    font-weight: 720;
+  }
+
+  .shared-scenario-field-help {
+    margin: 0 0 6px;
+  }
+
+  .shared-scenario-choice-list {
+    display: grid;
+  }
+
+  .shared-scenario-choice {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+    min-height: 50px;
+    padding: 12px 10px;
+    border-bottom: 1px solid var(--color-border);
+    color: var(--color-text);
+    cursor: pointer;
+  }
+
+  .shared-scenario-choice:hover {
+    background: var(--color-surface-raised);
+  }
+
+  .shared-scenario-choice:focus-within {
+    outline: 3px solid var(--color-focus-ring);
+    outline-offset: 3px;
+  }
+
+  .shared-scenario-choice--selected {
+    border-radius: 10px;
+    border-bottom-color: transparent;
+    background: var(--color-accent-soft);
+  }
+
+  .shared-scenario-choice input {
+    width: 20px;
+    height: 20px;
+    margin: 1px 0 0;
+    accent-color: var(--color-text-accent);
+  }
+
+  .shared-scenario-choice-copy {
+    display: grid;
+    gap: 4px;
+  }
+
+  .shared-scenario-choice-copy strong {
+    font-size: var(--font-size-sm);
+    font-weight: 720;
+  }
+
+  .shared-scenario-choice-copy small {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+    line-height: 1.45;
+  }
+
+  .shared-scenario-actions {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    margin-top: 2px;
+  }
+
+  .shared-scenario-local-note {
+    max-width: 70ch;
+    margin: 0;
+  }
+
+  .shared-scenario-message {
+    min-height: 22px;
+    margin: 0;
+  }
+
+  .shared-scenario-outcome {
+    display: grid;
+    gap: 10px;
+    margin: 0;
+    padding-top: 16px;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .shared-scenario-outcome-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .shared-scenario-outcome-twist {
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: var(--color-surface-raised);
+  }
+
+  .shared-scenario-outcome-twist p {
+    margin: 4px 0 0;
+    color: var(--color-text-muted);
+    line-height: 1.5;
+  }
+
+  .shared-scenario-outcome-note {
+    margin: 0;
+  }
+
+  .shared-scenario-message.error {
+    color: var(--color-negative);
+  }
+
+  .shared-scenario-message.success {
+    color: var(--color-positive);
+  }
+
+  @media (max-width: 760px) {
+    .shared-scenario-context,
+    .shared-scenario-form-grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 16px;
+    }
+  }
+
   @media (max-width: 560px) {
     .budget-stress-controls {
       grid-template-columns: minmax(0, 1fr);
+    }
+
+    .shared-scenario-heading {
+      align-items: flex-start;
+      flex-direction: column;
+    }
+
+    .shared-scenario-actions {
+      align-items: stretch;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .shared-scenario-actions .btn {
+      width: 100%;
     }
   }
 </style>
