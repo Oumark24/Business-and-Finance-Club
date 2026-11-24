@@ -62,7 +62,7 @@
         <article class="panel admin-setting-card"><h3>Storage is not secure</h3><span class="admin-module-copy">Local test data is stored in this browser and can be changed or cleared by anyone using this device.</span></article>
         <article class="panel admin-setting-card"><h3>No shared data or audit trail</h3><span class="admin-module-copy">Transfers, role labels, and ideas are not transmitted, audited, or visible to other people.</span></article>
         <article class="panel admin-setting-card"><h3>Fictional Orbs only</h3><span class="admin-module-copy">There is no cash, payment, live market, brokerage, tax, rent, or bank functionality.</span></article>
-        <article class="panel admin-setting-card"><h3>Reset is available</h3><span class="admin-module-copy">Use Reset local data in the header to restore the sample balances and roster. Look Studio settings are left unchanged.</span></article>
+        <article class="panel admin-setting-card"><h3>Reset is available</h3><span class="admin-module-copy">Use Reset app demo data in the header to restore the fictional sample app data. Saved scenario plans for each profile and Look Studio settings are kept.</span></article>
         <article class="panel admin-setting-card"><h3>No remote controls</h3><span class="admin-module-copy">This page does not configure or control any real club service or account.</span></article>
       </div>
     </div>
