@@ -47,6 +47,15 @@ test('student opportunities and outcome twists are repeatable but vary by studen
   assert.notEqual(firstTwist.id, resolveStudentTwist('student-0', 'survey-first', false).id);
 });
 
+test('the built-in local profiles receive a spread across the available opportunities', async () => {
+  const { getStudentOpportunity } = await loadSharedScenarios();
+  const profileIds = ['test-student', 'test-admin', 'sample-jordan', 'sample-riley', 'sample-casey'];
+  const assignments = profileIds.map((profileId) => getStudentOpportunity(profileId));
+
+  assert.ok(assignments.every(Boolean));
+  assert.equal(new Set(assignments.map(({ id }) => id)).size, 3);
+});
+
 test('scenario progress remains isolated by student and can be loaded again', async () => {
   const {
     SHARED_SCENARIO_STORAGE_KEY,

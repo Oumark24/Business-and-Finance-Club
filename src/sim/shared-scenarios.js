@@ -72,9 +72,11 @@ const isValidStudentId = (studentId) => (
 const getChoiceIndex = (choiceId) => SHARED_SCENARIO.choices.findIndex(({ id }) => id === choiceId);
 
 function stableIndex(value, length) {
-  let total = 0;
-  for (const character of value) total = (total + character.codePointAt(0)) % length;
-  return total;
+  let hash = 5381;
+  for (const character of value) {
+    hash = ((hash * 33) ^ character.codePointAt(0)) >>> 0;
+  }
+  return hash % length;
 }
 
 function readStore(storage) {
