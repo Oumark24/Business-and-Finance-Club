@@ -5,6 +5,16 @@
   let currentBudget = null;
   let incomeReductionPercent = 20;
   let billIncreasePercent = 20;
+  const budgetStressPresets = [
+    { name: 'Pay cut', label: 'Pay cut · 20%', incomeReductionPercent: 20, billIncreasePercent: 0 },
+    { name: 'Higher bills', label: 'Higher bills · 20%', incomeReductionPercent: 0, billIncreasePercent: 20 },
+    { name: 'Combined squeeze', label: 'Combined squeeze · 20% each', incomeReductionPercent: 20, billIncreasePercent: 20 }
+  ];
+
+  function applyBudgetStressPreset(preset) {
+    incomeReductionPercent = preset.incomeReductionPercent;
+    billIncreasePercent = preset.billIncreasePercent;
+  }
 
   function parseOrbCents(value) {
     const match = /^([+−-]?)◈([+−-]?)([\d,]+)\.(\d{2})$/.exec(String(value ?? '').trim());
@@ -310,6 +320,19 @@
         <p class="card-intro">Try a recurring income drop and higher bills to see how the current local reserve could cover a shortfall.</p>
       </div>
       <span class="pill economy-policy-label">Read-only estimate</span>
+    </div>
+
+    <p class="muted small">Quick fictional practice scenarios · temporary only; nothing is saved.</p>
+    <div class="economy-setup-actions" role="group" aria-label="Temporary fictional budget scenarios">
+      {#each budgetStressPresets as preset}
+        <button
+          class="btn btn-secondary"
+          type="button"
+          aria-label={`Apply ${preset.name}: ${preset.label}`}
+          aria-pressed={incomeReductionPercent === preset.incomeReductionPercent && billIncreasePercent === preset.billIncreasePercent}
+          onclick={() => applyBudgetStressPreset(preset)}
+        >{preset.label}</button>
+      {/each}
     </div>
 
     <div class="budget-stress-controls" aria-label="Adjust fictional budget stress assumptions">
