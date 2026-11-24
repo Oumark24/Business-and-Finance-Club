@@ -1,3 +1,118 @@
+<script>
+  import { onMount } from 'svelte';
+  import { BUDGET_STRESS_POLICY_NOTE, simulateMonthlyBudgetStress } from '../sim/budget-stress.js';
+
+  let currentBudget = null;
+  let incomeReductionPercent = 20;
+  let billIncreasePercent = 20;
+
+  function parseOrbCents(value) {
+    const match = /^([+−-]?)◈([+−-]?)([\d,]+)\.(\d{2})$/.exec(String(value ?? '').trim());
+    if (!match) return null;
+    const cents = Number(match[3].replace(/,/g, '')) * 100 + Number(match[4]);
+    if (!Number.isSafeInteger(cents)) return null;
+    return match[1] === '−' || match[1] === '-' || match[2] === '−' || match[2] === '-'
+      ? -cents
+      : cents;
+  }
+
+  function readCurrentBudget(root) {
+    const netPayCents = parseOrbCents(root.querySelector('#economy-take-home')?.textContent);
+    const netFlowCents = parseOrbCents(root.querySelector('#economy-net-flow')?.textContent);
+    const totalBillsCents = parseOrbCents(root.querySelector('[data-cash-cushion-value="bills"]')?.textContent);
+    const walletCents = parseOrbCents(root.querySelector('[data-cash-cushion-value="wallet"]')?.textContent);
+    const unassignedSavingsCents = parseOrbCents(root.querySelector('[data-cash-cushion-value="savings"]')?.textContent);
+    const values = [netPayCents, netFlowCents, totalBillsCents, walletCents, unassignedSavingsCents];
+    if ([netPayCents, totalBillsCents, walletCents, unassignedSavingsCents]
+      .some((value) => value === null || value < 0)
+      || netFlowCents === null
+      || totalBillsCents === 0
+      || netPayCents - totalBillsCents !== netFlowCents) return null;
+
+    const reserveCents = walletCents + unassignedSavingsCents;
+    if (!Number.isSafeInteger(reserveCents)) return null;
+
+    return {
+      monthlyPolicy: { netPayCents, totalBillsCents },
+      reserveCents,
+      signature: values.join(':')
+    };
+  }
+
+  function formatOrbCents(cents) {
+    if (!Number.isSafeInteger(cents)) return '—';
+    const absolute = Math.abs(cents);
+    const sign = cents < 0 ? '−' : '';
+    return `◈${sign}${Math.floor(absolute / 100).toLocaleString('en-US')}.${String(absolute % 100).padStart(2, '0')}`;
+  }
+
+  function formatSignedOrbCents(cents) {
+    return `${cents < 0 ? '−' : '+'}${formatOrbCents(Math.abs(cents))}`;
+  }
+
+  function formatRunway(result) {
+    if (result.status !== 'shortfall') return 'Reserve stays intact';
+    const months = result.fullShortfallMonthsCovered;
+    return `${months} full ${months === 1 ? 'month' : 'months'} + ${formatOrbCents(result.reserveAfterFullShortfallMonthsCents)} left`;
+  }
+
+  function describeScenario(result) {
+    if (result.status === 'shortfall') {
+      const months = result.fullShortfallMonthsCovered;
+      return `This scenario leaves ${formatOrbCents(result.monthlyShortfallCents)} short each month. The available reserve covers ${months} full ${months === 1 ? 'month' : 'months'}, with ${formatOrbCents(result.reserveAfterFullShortfallMonthsCents)} left.`;
+    }
+    if (result.status === 'balanced') return 'Stressed take-home pay exactly matches monthly bills, so this scenario does not draw on the reserve.';
+    return `Stressed income still exceeds bills by ${formatOrbCents(result.monthlyCashFlowCents)} per month; this scenario does not draw on the reserve.`;
+  }
+
+  onMount(() => {
+    const root = document.getElementById('overview-page');
+    if (!root) return;
+
+    let animationFrame = 0;
+    let lastSignature = '';
+    const refresh = () => {
+      animationFrame = 0;
+      const latest = readCurrentBudget(root);
+      if (!latest || latest.signature === lastSignature) return;
+      lastSignature = latest.signature;
+      currentBudget = latest;
+    };
+    const queueRefresh = () => {
+      if (!animationFrame) animationFrame = requestAnimationFrame(refresh);
+    };
+    const isBudgetSource = (target) => {
+      const element = target.nodeType === Node.ELEMENT_NODE ? target : target.parentElement;
+      return Boolean(element?.closest('#economy-take-home, #economy-net-flow, [data-cash-cushion-value]'));
+    };
+    const observer = new MutationObserver((records) => {
+      const valueChanged = records.some((record) => isBudgetSource(record.target));
+      const cushionAdded = records.some((record) => [...record.addedNodes].some((node) =>
+        node.nodeType === Node.ELEMENT_NODE
+          && (node.matches('.cash-cushion-card') || node.querySelector('.cash-cushion-card'))
+      ));
+      if (valueChanged || cushionAdded) queueRefresh();
+    });
+    observer.observe(root, { subtree: true, childList: true, characterData: true });
+    queueRefresh();
+
+    return () => {
+      observer.disconnect();
+      if (animationFrame) cancelAnimationFrame(animationFrame);
+    };
+  });
+
+  $: budgetStressResult = currentBudget
+    ? simulateMonthlyBudgetStress({
+      monthlyPolicy: currentBudget.monthlyPolicy,
+      incomeReductionBps: incomeReductionPercent * 100,
+      billIncreaseBps: billIncreasePercent * 100,
+      reserveCents: currentBudget.reserveCents
+    })
+    : null;
+  $: budgetStressSummary = budgetStressResult ? describeScenario(budgetStressResult) : '';
+</script>
+
 <section class="portal-page" id="overview-page" data-portal-page="overview" aria-label="Overview">
   <div class="dashboard-head">
     <div>
@@ -187,6 +302,78 @@
     <div class="form-message" id="economy-message" role="status" aria-live="polite"></div>
   </section>
 
+  <section class="panel economy-card budget-stress-card" aria-labelledby="budget-stress-title">
+    <div class="economy-heading">
+      <div>
+        <p class="economy-kicker">HOUSEHOLD BUDGET · FICTIONAL SCENARIO</p>
+        <h2 id="budget-stress-title">Stress-test your monthly budget</h2>
+        <p class="card-intro">Try a recurring income drop and higher bills to see how the current local reserve could cover a shortfall.</p>
+      </div>
+      <span class="pill economy-policy-label">Read-only estimate</span>
+    </div>
+
+    <div class="budget-stress-controls" aria-label="Adjust fictional budget stress assumptions">
+      <div class="property-case budget-stress-control">
+        <div class="budget-stress-control-heading">
+          <label for="budget-stress-income">Take-home pay reduction</label>
+          <output for="budget-stress-income">{incomeReductionPercent}%</output>
+        </div>
+        <input class="budget-stress-range" id="budget-stress-income" type="range" min="0" max="100" step="5" bind:value={incomeReductionPercent}>
+        <p class="muted small">Applied to the current monthly take-home amount.</p>
+      </div>
+      <div class="property-case budget-stress-control">
+        <div class="budget-stress-control-heading">
+          <label for="budget-stress-bills">Monthly bills increase</label>
+          <output for="budget-stress-bills">{billIncreasePercent}%</output>
+        </div>
+        <input class="budget-stress-range" id="budget-stress-bills" type="range" min="0" max="200" step="5" bind:value={billIncreasePercent}>
+        <p class="muted small">Applied to current monthly household bills.</p>
+      </div>
+    </div>
+
+    {#if budgetStressResult}
+      <div class="economy-forecast-heading">
+        <h3 id="budget-stress-results-title">Projected month under this scenario</h3>
+        <span class="muted small">{incomeReductionPercent}% less pay · {billIncreasePercent}% higher bills</span>
+      </div>
+      <dl class="economy-metrics" aria-labelledby="budget-stress-results-title">
+        <div class="economy-metric">
+          <dt>Current take-home pay</dt>
+          <dd>{formatOrbCents(budgetStressResult.baselineNetPayCents)}</dd>
+        </div>
+        <div class="economy-metric">
+          <dt>Current monthly bills</dt>
+          <dd>{formatOrbCents(budgetStressResult.baselineBillsCents)}</dd>
+        </div>
+        <div class="economy-metric">
+          <dt>Available reserve</dt>
+          <dd>{formatOrbCents(budgetStressResult.reserveCents)}</dd>
+        </div>
+        <div class="economy-metric">
+          <dt>Stressed take-home pay</dt>
+          <dd>{formatOrbCents(budgetStressResult.stressedNetPayCents)}</dd>
+        </div>
+        <div class="economy-metric">
+          <dt>Stressed monthly bills</dt>
+          <dd>{formatOrbCents(budgetStressResult.stressedBillsCents)}</dd>
+        </div>
+        <div class="economy-metric economy-net-metric" data-sign={budgetStressResult.status === 'shortfall' ? 'negative' : 'positive'}>
+          <dt>Stressed monthly cash flow</dt>
+          <dd>{formatSignedOrbCents(budgetStressResult.monthlyCashFlowCents)}</dd>
+        </div>
+        <div class="economy-metric">
+          <dt>Reserve runway</dt>
+          <dd>{formatRunway(budgetStressResult)}</dd>
+        </div>
+      </dl>
+      <p class="status-box budget-stress-summary" role="status" aria-live="polite">{budgetStressSummary}</p>
+    {:else}
+      <p class="status-box budget-stress-summary" role="status">Waiting for the current fictional monthly estimate and cash cushion to load.</p>
+    {/if}
+
+    <p class="economy-policy-note">The reserve uses the Overview’s available wallet and savings not assigned to goals. The scenario repeats the same monthly shock; it excludes future income changes, business cash, and investments. Sliders are temporary and change no balances or saved state. {BUDGET_STRESS_POLICY_NOTE}</p>
+  </section>
+
   <div class="section-title"><h2>Wallet actions</h2><span class="muted small" id="wallet-actions-help">Local actions change only browser-stored sample data.</span></div>
   <div class="grid cards-two">
     <form class="panel form-card" id="transfer-form">
@@ -234,3 +421,60 @@
     </form>
   </div>
 </section>
+
+<style>
+  .budget-stress-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 16px;
+  }
+
+  .budget-stress-control {
+    display: grid;
+    align-content: start;
+    gap: 8px;
+  }
+
+  .budget-stress-control-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .budget-stress-control-heading label {
+    color: var(--color-text);
+    font-size: var(--font-size-sm);
+    font-weight: 720;
+  }
+
+  .budget-stress-control-heading output {
+    color: var(--color-text-accent);
+    font-variant-numeric: tabular-nums;
+    font-weight: 760;
+  }
+
+  .budget-stress-range {
+    width: 100%;
+    min-height: 36px;
+    margin: 0;
+    accent-color: var(--color-text-accent);
+  }
+
+  .budget-stress-control p {
+    margin: 0;
+  }
+
+  .budget-stress-summary {
+    margin: 12px 0 0;
+    font-size: var(--font-size-sm);
+    line-height: 1.5;
+  }
+
+  @media (max-width: 560px) {
+    .budget-stress-controls {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>
