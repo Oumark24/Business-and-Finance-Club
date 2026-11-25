@@ -70,6 +70,25 @@ test('all shared scenarios have accessible picker buttons and a clear initial se
   assert.equal(card?.querySelector('.shared-scenario-prompt-copy h3')?.textContent.trim(), 'Plan a school pop-up');
 });
 
+test('shared scenarios lead the Overview content and section-jump navigation', () => {
+  const sharedScenarios = renderedDocument.getElementById('shared-scenario-card');
+  const monthlyCashFlow = renderedDocument.getElementById('economy-title')?.closest('section');
+  const budgetStress = renderedDocument.getElementById('budget-stress-title')?.closest('section');
+  const sectionNavigation = renderedDocument.querySelector('.overview-section-nav');
+
+  assert.ok(sharedScenarios, 'the shared learning flow is present');
+  assert.ok(monthlyCashFlow, 'the monthly cash-flow tool is present');
+  assert.ok(budgetStress, 'the budget stress tool is present');
+  const following = renderedDocument.defaultView.Node.DOCUMENT_POSITION_FOLLOWING;
+  assert.ok(sharedScenarios.compareDocumentPosition(monthlyCashFlow) & following);
+  assert.ok(sharedScenarios.compareDocumentPosition(budgetStress) & following);
+  assert.deepEqual([...sectionNavigation.querySelectorAll('a')].map((link) => link.getAttribute('href')), [
+    '#shared-scenario-title',
+    '#economy-title',
+    '#budget-stress-title'
+  ]);
+});
+
 test('Admin settings explain that app demo reset preserves scenario plans and Look Studio settings', () => {
   const resetCard = [...renderedDocument.querySelectorAll('.admin-setting-card')]
     .find((card) => card.querySelector('h3')?.textContent.trim() === 'Reset is available');

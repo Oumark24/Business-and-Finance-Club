@@ -254,10 +254,146 @@
   </div>
 
   <nav class="overview-section-nav" aria-label="Overview sections">
+    <a class="btn btn-secondary" href="#shared-scenario-title">Shared scenarios</a>
     <a class="btn btn-secondary" href="#economy-title">Monthly cash flow</a>
     <a class="btn btn-secondary" href="#budget-stress-title">Budget stress test</a>
-    <a class="btn btn-secondary" href="#shared-scenario-title">Shared scenarios</a>
   </nav>
+
+  <section class="panel economy-card shared-scenario-card" id="shared-scenario-card" aria-labelledby="shared-scenario-title">
+    <div class="economy-heading shared-scenario-heading">
+      <div>
+        <h2 id="shared-scenario-title">Shared scenarios, separate plans</h2>
+        <p class="card-intro">Everyone gets the same prompt, but each profile saves its own plan. You choose the first step and whether to use the opportunity. A repeatable, profile-specific day-of twist adds a luck factor.</p>
+      </div>
+      <span class="pill economy-policy-label">Fictional · no real money</span>
+    </div>
+
+    <div class="shared-scenario-picker" role="group" aria-label="Choose a shared finance scenario">
+      {#each SHARED_SCENARIOS as scenario (scenario.id)}
+        <button
+          class="shared-scenario-option"
+          class:shared-scenario-option--active={activeScenarioId === scenario.id}
+          data-scenario-select={scenario.id}
+          type="button"
+          aria-pressed={activeScenarioId === scenario.id}
+          onclick={() => selectScenario(scenario.id)}
+        >
+          <span>{scenario.title}</span>
+          {#if savedScenarioIds.includes(scenario.id)}<span class="shared-scenario-saved">Saved</span>{/if}
+        </button>
+      {/each}
+    </div>
+
+    <div class="shared-scenario-context">
+      <div class="shared-scenario-prompt-copy">
+        <h3>{activeScenario.title}</h3>
+        <p class="shared-scenario-prompt" id="shared-scenario-prompt">{activeScenario.prompt}</p>
+        <p class="shared-scenario-lesson">{activeScenario.lesson}</p>
+      </div>
+      {#if scenarioOpportunity}
+        <section class="shared-scenario-opportunity" aria-labelledby="shared-scenario-opportunity-title">
+          <h3 id="shared-scenario-opportunity-title">Your profile’s opportunity</h3>
+          <p><strong>{scenarioOpportunity.title}</strong></p>
+          <p>{scenarioOpportunity.description}</p>
+        </section>
+      {:else}
+        <section class="shared-scenario-opportunity" aria-labelledby="shared-scenario-opportunity-title">
+          <h3 id="shared-scenario-opportunity-title">Your profile’s opportunity</h3>
+          <p>Waiting for an active local profile. Choose a profile in the Profile area to begin.</p>
+        </section>
+      {/if}
+    </div>
+
+    <form class="shared-scenario-form" id="shared-scenario-form" onsubmit={saveScenario}>
+      <div class="shared-scenario-form-grid">
+        <fieldset class="shared-scenario-fieldset">
+          <legend>Choose your first step</legend>
+          <div class="shared-scenario-choice-list">
+            {#each activeScenario.choices as choice}
+              <label class="shared-scenario-choice" class:shared-scenario-choice--selected={scenarioChoiceId === choice.id}>
+                <input
+                  id={`shared-scenario-choice-${choice.id}`}
+                  type="radio"
+                  name="scenario-choice"
+                  value={choice.id}
+                  bind:group={scenarioChoiceId}
+                  required
+                  onchange={clearScenarioMessage}
+                >
+                <span class="shared-scenario-choice-copy">
+                  <strong>{choice.label}</strong>
+                  <small>{choice.description}</small>
+                  <small class="shared-scenario-choice-tradeoff"><strong>Trade-off:</strong> {choice.tradeoff}</small>
+                </span>
+              </label>
+            {/each}
+          </div>
+        </fieldset>
+
+        <fieldset class="shared-scenario-fieldset">
+          <legend>Use the opportunity?</legend>
+          <p class="shared-scenario-field-help">Choose Yes or No. Skipping the opportunity is fine, but you must record that decision to see an outcome.</p>
+          <div class="shared-scenario-choice-list">
+            <label class="shared-scenario-choice" class:shared-scenario-choice--selected={scenarioOpportunityResponse === 'accept'}>
+              <input
+                id="shared-scenario-opportunity-accept"
+                type="radio"
+                name="scenario-opportunity"
+                value="accept"
+                bind:group={scenarioOpportunityResponse}
+                required
+                onchange={clearScenarioMessage}
+              >
+              <span class="shared-scenario-choice-copy">
+                <strong>Yes, use it</strong>
+                <small>Work the opportunity into your plan.</small>
+              </span>
+            </label>
+            <label class="shared-scenario-choice" class:shared-scenario-choice--selected={scenarioOpportunityResponse === 'skip'}>
+              <input
+                id="shared-scenario-opportunity-skip"
+                type="radio"
+                name="scenario-opportunity"
+                value="skip"
+                bind:group={scenarioOpportunityResponse}
+                required
+                onchange={clearScenarioMessage}
+              >
+              <span class="shared-scenario-choice-copy">
+                <strong>No, keep my plan as is</strong>
+                <small>Skip the offer and see how your current approach plays out.</small>
+              </span>
+            </label>
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="shared-scenario-actions">
+        <button class="btn btn-primary" id="shared-scenario-save" type="submit" disabled={!activeScenarioStudentId || scenarioSaving}>
+          {scenarioSaving ? 'Saving…' : 'Save and see outcome'}
+        </button>
+        <p class="shared-scenario-local-note" id="shared-scenario-local-note">Saved only for this profile in this browser. Your wallet, savings, and activity stay unchanged.</p>
+      </div>
+      <p class="form-message shared-scenario-message" id="shared-scenario-message" class:error={scenarioMessageIsError} class:success={!!scenarioMessage && !scenarioMessageIsError} role="status" aria-live="polite" aria-atomic="true">{scenarioMessage}</p>
+    </form>
+
+    {#if scenarioProgress && savedScenarioChoice && scenarioOpportunity && scenarioTwist}
+      <section class="shared-scenario-outcome" id="shared-scenario-outcome" aria-labelledby="shared-scenario-outcome-title">
+        <div class="shared-scenario-outcome-heading">
+          <h3 id="shared-scenario-outcome-title">Your saved outcome</h3>
+          <span class="pill">Profile-specific</span>
+        </div>
+        <p><strong>First step:</strong> {savedScenarioChoice.label}</p>
+        <p><strong>Opportunity:</strong> {scenarioProgress.opportunityAccepted ? 'Used' : 'Skipped'} · {scenarioOpportunity.title}</p>
+        <div class="shared-scenario-outcome-twist">
+          <strong>{scenarioTwist.title}</strong>
+          <p>{scenarioTwist.description}</p>
+        </div>
+        <p class="shared-scenario-reflection">{scenarioReflectionPrompt}</p>
+        <p class="shared-scenario-outcome-note">This repeatable twist belongs to the selected profile, choice, and opportunity response. Save a different plan to try another path.</p>
+      </section>
+    {/if}
+  </section>
 
   <section class="panel economy-card" aria-labelledby="economy-title">
     <div class="economy-heading">
@@ -510,142 +646,6 @@
     {/if}
 
     <p class="economy-policy-note">The reserve uses the Overview’s available wallet and savings not assigned to goals. The scenario repeats the same monthly shock; it excludes future income changes, business cash, and investments. Sliders are temporary and change no balances or saved state. {BUDGET_STRESS_POLICY_NOTE}</p>
-  </section>
-
-  <section class="panel economy-card shared-scenario-card" id="shared-scenario-card" aria-labelledby="shared-scenario-title">
-    <div class="economy-heading shared-scenario-heading">
-      <div>
-        <h2 id="shared-scenario-title">Shared scenarios, separate plans</h2>
-        <p class="card-intro">Everyone gets the same prompt, but each profile saves its own plan. You choose the first step and whether to use the opportunity. A repeatable, profile-specific day-of twist adds a luck factor.</p>
-      </div>
-      <span class="pill economy-policy-label">Fictional · no real money</span>
-    </div>
-
-    <div class="shared-scenario-picker" role="group" aria-label="Choose a shared finance scenario">
-      {#each SHARED_SCENARIOS as scenario (scenario.id)}
-        <button
-          class="shared-scenario-option"
-          class:shared-scenario-option--active={activeScenarioId === scenario.id}
-          data-scenario-select={scenario.id}
-          type="button"
-          aria-pressed={activeScenarioId === scenario.id}
-          onclick={() => selectScenario(scenario.id)}
-        >
-          <span>{scenario.title}</span>
-          {#if savedScenarioIds.includes(scenario.id)}<span class="shared-scenario-saved">Saved</span>{/if}
-        </button>
-      {/each}
-    </div>
-
-    <div class="shared-scenario-context">
-      <div class="shared-scenario-prompt-copy">
-        <h3>{activeScenario.title}</h3>
-        <p class="shared-scenario-prompt" id="shared-scenario-prompt">{activeScenario.prompt}</p>
-        <p class="shared-scenario-lesson">{activeScenario.lesson}</p>
-      </div>
-      {#if scenarioOpportunity}
-        <section class="shared-scenario-opportunity" aria-labelledby="shared-scenario-opportunity-title">
-          <h3 id="shared-scenario-opportunity-title">Your profile’s opportunity</h3>
-          <p><strong>{scenarioOpportunity.title}</strong></p>
-          <p>{scenarioOpportunity.description}</p>
-        </section>
-      {:else}
-        <section class="shared-scenario-opportunity" aria-labelledby="shared-scenario-opportunity-title">
-          <h3 id="shared-scenario-opportunity-title">Your profile’s opportunity</h3>
-          <p>Waiting for an active local profile. Choose a profile in the Profile area to begin.</p>
-        </section>
-      {/if}
-    </div>
-
-    <form class="shared-scenario-form" id="shared-scenario-form" onsubmit={saveScenario}>
-      <div class="shared-scenario-form-grid">
-        <fieldset class="shared-scenario-fieldset">
-          <legend>Choose your first step</legend>
-          <div class="shared-scenario-choice-list">
-            {#each activeScenario.choices as choice}
-              <label class="shared-scenario-choice" class:shared-scenario-choice--selected={scenarioChoiceId === choice.id}>
-                <input
-                  id={`shared-scenario-choice-${choice.id}`}
-                  type="radio"
-                  name="scenario-choice"
-                  value={choice.id}
-                  bind:group={scenarioChoiceId}
-                  required
-                  onchange={clearScenarioMessage}
-                >
-                <span class="shared-scenario-choice-copy">
-                  <strong>{choice.label}</strong>
-                  <small>{choice.description}</small>
-                  <small class="shared-scenario-choice-tradeoff"><strong>Trade-off:</strong> {choice.tradeoff}</small>
-                </span>
-              </label>
-            {/each}
-          </div>
-        </fieldset>
-
-        <fieldset class="shared-scenario-fieldset">
-          <legend>Use the opportunity?</legend>
-          <p class="shared-scenario-field-help">Choose Yes or No. Skipping the opportunity is fine, but you must record that decision to see an outcome.</p>
-          <div class="shared-scenario-choice-list">
-            <label class="shared-scenario-choice" class:shared-scenario-choice--selected={scenarioOpportunityResponse === 'accept'}>
-              <input
-                id="shared-scenario-opportunity-accept"
-                type="radio"
-                name="scenario-opportunity"
-                value="accept"
-                bind:group={scenarioOpportunityResponse}
-                required
-                onchange={clearScenarioMessage}
-              >
-              <span class="shared-scenario-choice-copy">
-                <strong>Yes, use it</strong>
-                <small>Work the opportunity into your plan.</small>
-              </span>
-            </label>
-            <label class="shared-scenario-choice" class:shared-scenario-choice--selected={scenarioOpportunityResponse === 'skip'}>
-              <input
-                id="shared-scenario-opportunity-skip"
-                type="radio"
-                name="scenario-opportunity"
-                value="skip"
-                bind:group={scenarioOpportunityResponse}
-                required
-                onchange={clearScenarioMessage}
-              >
-              <span class="shared-scenario-choice-copy">
-                <strong>No, keep my plan as is</strong>
-                <small>Skip the offer and see how your current approach plays out.</small>
-              </span>
-            </label>
-          </div>
-        </fieldset>
-      </div>
-
-      <div class="shared-scenario-actions">
-        <button class="btn btn-primary" id="shared-scenario-save" type="submit" disabled={!activeScenarioStudentId || scenarioSaving}>
-          {scenarioSaving ? 'Saving…' : 'Save and see outcome'}
-        </button>
-        <p class="shared-scenario-local-note" id="shared-scenario-local-note">Saved only for this profile in this browser. Your wallet, savings, and activity stay unchanged.</p>
-      </div>
-      <p class="form-message shared-scenario-message" id="shared-scenario-message" class:error={scenarioMessageIsError} class:success={!!scenarioMessage && !scenarioMessageIsError} role="status" aria-live="polite" aria-atomic="true">{scenarioMessage}</p>
-    </form>
-
-    {#if scenarioProgress && savedScenarioChoice && scenarioOpportunity && scenarioTwist}
-      <section class="shared-scenario-outcome" id="shared-scenario-outcome" aria-labelledby="shared-scenario-outcome-title">
-        <div class="shared-scenario-outcome-heading">
-          <h3 id="shared-scenario-outcome-title">Your saved outcome</h3>
-          <span class="pill">Profile-specific</span>
-        </div>
-        <p><strong>First step:</strong> {savedScenarioChoice.label}</p>
-        <p><strong>Opportunity:</strong> {scenarioProgress.opportunityAccepted ? 'Used' : 'Skipped'} · {scenarioOpportunity.title}</p>
-        <div class="shared-scenario-outcome-twist">
-          <strong>{scenarioTwist.title}</strong>
-          <p>{scenarioTwist.description}</p>
-        </div>
-        <p class="shared-scenario-reflection">{scenarioReflectionPrompt}</p>
-        <p class="shared-scenario-outcome-note">This repeatable twist belongs to the selected profile, choice, and opportunity response. Save a different plan to try another path.</p>
-      </section>
-    {/if}
   </section>
 
   <div class="section-title"><h2>Wallet actions</h2><span class="muted small" id="wallet-actions-help">Local actions change only browser-stored sample data.</span></div>

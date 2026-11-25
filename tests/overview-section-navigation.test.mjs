@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { Window } from 'happy-dom';
 import { createServer } from 'vite';
 
-test('Overview provides named in-page links to its cash flow, budget practice, and shared scenarios', async () => {
+test('Overview provides named in-page links in shared-scenario-first order', async () => {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const vite = await createServer({ root, configFile: fileURLToPath(new URL('../vite.config.js', import.meta.url)), server: { middlewareMode: true }, appType: 'custom', logLevel: 'silent' });
   const window = new Window({ url: 'https://club.test/Business-and-Finance-Club/?page=overview' });
@@ -15,8 +15,8 @@ test('Overview provides named in-page links to its cash flow, budget practice, a
     const nav = window.document.querySelector('nav[aria-label="Overview sections"]');
     assert.ok(nav, 'Overview has an accessible section navigation');
     const links = [...nav.querySelectorAll('a[href^="#"]')];
-    assert.deepEqual(links.map(link => link.textContent.trim()), ['Monthly cash flow', 'Budget stress test', 'Shared scenarios']);
-    assert.deepEqual(links.map(link => link.getAttribute('href')), ['#economy-title', '#budget-stress-title', '#shared-scenario-title']);
+    assert.deepEqual(links.map(link => link.textContent.trim()), ['Shared scenarios', 'Monthly cash flow', 'Budget stress test']);
+    assert.deepEqual(links.map(link => link.getAttribute('href')), ['#shared-scenario-title', '#economy-title', '#budget-stress-title']);
     for (const link of links) {
       assert.ok(window.document.getElementById(link.getAttribute('href').slice(1)), `${link.textContent.trim()} points to a real section heading`);
     }
