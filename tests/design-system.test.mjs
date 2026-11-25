@@ -180,6 +180,30 @@ test('sidebar navigation group labels use the readable 12px metadata size', () =
   window.happyDOM.abort();
 });
 
+test('mobile bottom-navigation labels retain the 12px text floor at phone widths', () => {
+  const css = ['src/styles/tokens.css', 'src/styles/base.css', 'src/styles/responsive.css']
+    .map(readProjectFile)
+    .join('\n');
+
+  for (const width of [320, 480]) {
+    const window = new Window({ width, height: 844 });
+    const style = window.document.createElement('style');
+    style.textContent = css;
+    window.document.head.append(style);
+
+    const tab = window.document.createElement('button');
+    tab.className = 'mobile-nav-tab';
+    const label = window.document.createElement('span');
+    label.textContent = 'Activity';
+    tab.append(label);
+    window.document.body.append(tab);
+
+    const fontSize = Number.parseFloat(window.getComputedStyle(tab).fontSize);
+    assert.ok(fontSize >= 12, `mobile nav labels should be at least 12px at ${width}px; got ${fontSize}px`);
+    window.happyDOM.abort();
+  }
+});
+
 test('portal sidebar spans only its active page and status row', () => {
   const css = readProjectFile('src/styles/shell.css');
   assert.match(css, /#portal-view\s*>\s*\.portal-nav\s*\{[^}]*grid-row:\s*1\s*\/\s*span\s*2\s*;/s);

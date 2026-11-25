@@ -272,7 +272,7 @@
     border-radius: 10px;
     color: var(--color-text-muted);
     background: transparent;
-    font-size: 0.68rem;
+    font-size: var(--font-size-xs);
     font-weight: 700;
     line-height: 1.1;
     text-align: center;
@@ -551,6 +551,6 @@
 
   .mobile-nav-tab {
     min-height: 48px;
-    font-size: 0.62rem;
+    font-size: var(--font-size-xs);
   }
 }
