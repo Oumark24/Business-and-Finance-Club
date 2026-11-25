@@ -33,7 +33,7 @@ after(async () => {
 test('Overview explains the shared prompt, separate plans, and choice-versus-luck distinction', () => {
   const card = renderedDocument.getElementById('shared-scenario-card');
   assert.ok(card, 'the shared scenario card is rendered on Overview');
-  assert.equal(renderedDocument.getElementById('shared-scenario-title').textContent.trim(), 'One scenario, your plan');
+  assert.equal(renderedDocument.getElementById('shared-scenario-title').textContent.trim(), 'Shared scenarios, separate plans');
   assert.match(renderedDocument.getElementById('shared-scenario-prompt').textContent, /fictional \$75 practice budget/i);
   assert.match(renderedDocument.getElementById('shared-scenario-prompt').textContent, /no real money is involved/i);
   const intro = card.querySelector('.shared-scenario-heading .card-intro')?.textContent ?? '';
@@ -50,6 +50,22 @@ test('Overview explains the shared prompt, separate plans, and choice-versus-luc
   assert.ok(tradeoffs.every((text) => text?.startsWith('Trade-off:')));
   assert.equal(new Set(tradeoffs).size, choices.length);
   assert.ok(choices.every((choice) => choice.required));
+});
+
+test('both shared scenarios have accessible picker buttons and a clear initial selection', () => {
+  const card = renderedDocument.getElementById('shared-scenario-card');
+  const group = card?.querySelector('[role="group"][aria-label="Choose a shared finance scenario"]');
+  const buttons = [...(group?.querySelectorAll('button[data-scenario-select]') ?? [])];
+
+  assert.equal(buttons.length, 2);
+  assert.deepEqual(buttons.map((button) => button.textContent.trim()), [
+    'Plan a school pop-up',
+    'Plan a first paycheck in NYC'
+  ]);
+  assert.ok(buttons.every((button) => button.type === 'button' && button.getAttribute('aria-pressed') !== null));
+  assert.equal(buttons[0].getAttribute('aria-pressed'), 'true');
+  assert.equal(buttons[1].getAttribute('aria-pressed'), 'false');
+  assert.equal(card?.querySelector('.shared-scenario-prompt-copy h3')?.textContent.trim(), 'Plan a school pop-up');
 });
 
 test('Admin settings explain that app demo reset preserves scenario plans and Look Studio settings', () => {

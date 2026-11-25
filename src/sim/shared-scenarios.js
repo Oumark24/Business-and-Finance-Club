@@ -2,11 +2,12 @@ const freezeRecords = (records) => Object.freeze(records.map((record) => Object.
 
 export const SHARED_SCENARIO_STORAGE_KEY = 'mh-orbs-shared-scenario-progress:v1';
 
-export const SHARED_SCENARIO = Object.freeze({
+const SCHOOL_POP_UP_SCENARIO = Object.freeze({
   id: 'school-pop-up-planning',
   title: 'Plan a school pop-up',
   prompt: 'Your student club is planning a one-day snack pop-up with a fictional $75 practice budget. Choose a first step that helps the team meet likely demand, cover costs, and leave room for a surprise. This is a learning simulation; no real money is involved.',
   lesson: 'Compare demand, costs, and a backup plan before deciding how to use a limited budget.',
+  reflectionConstraint: 'the fictional $75 practice budget',
   choices: freezeRecords([
     {
       id: 'survey-first',
@@ -26,44 +27,107 @@ export const SHARED_SCENARIO = Object.freeze({
       description: 'Start with a limited sample, then adjust using what you learn.',
       tradeoff: 'A small batch limits what you spend, but it may sell out before everyone gets a chance.'
     }
+  ]),
+  opportunities: freezeRecords([
+    {
+      id: 'shared-flyer',
+      title: 'A partner club offers to share your flyer',
+      description: 'A school club can help reach more classmates if your team includes one lower-cost option.'
+    },
+    {
+      id: 'bulk-window',
+      title: 'A short bulk-price window opens',
+      description: 'A fictional supplier offers a small discount today, but the extra supplies would need storage.'
+    },
+    {
+      id: 'community-match',
+      title: 'A community group offers a match',
+      description: 'A school group can match a small part of your fictional proceeds if you share a simple plan for leftovers.'
+    }
+  ]),
+  twists: freezeRecords([
+    {
+      id: 'rainy-location',
+      title: 'The table moves indoors',
+      description: 'Rain changes the setup: there is less space, but more people pass by between classes.'
+    },
+    {
+      id: 'early-demand',
+      title: 'One item becomes popular early',
+      description: 'Your first pick sells faster than expected, so the team must decide whether to use its backup option.'
+    },
+    {
+      id: 'late-supplies',
+      title: 'A supply arrives late',
+      description: 'One planned item is delayed. A smaller menu keeps the plan moving without assuming extra funds.'
+    }
   ])
 });
 
-const OPPORTUNITIES = freezeRecords([
-  {
-    id: 'shared-flyer',
-    title: 'A partner club offers to share your flyer',
-    description: 'A school club can help reach more classmates if your team includes one lower-cost option.'
-  },
-  {
-    id: 'bulk-window',
-    title: 'A short bulk-price window opens',
-    description: 'A fictional supplier offers a small discount today, but the extra supplies would need storage.'
-  },
-  {
-    id: 'community-match',
-    title: 'A community group offers a match',
-    description: 'A school group can match a small part of your fictional proceeds if you share a simple plan for leftovers.'
-  }
-]);
+const FIRST_PAYCHECK_SCENARIO = Object.freeze({
+  id: 'first-paycheck-plan',
+  title: 'Plan a first paycheck in NYC',
+  prompt: 'You earn a fictional $180 paycheck from a weekend job in NYC. Before the next payday, you need to cover travel between home, school, and work, save toward a goal, and keep some flexible money. Choose a plan. This is a learning simulation; no real money is involved.',
+  lesson: 'Give upcoming needs first claim on income, then compare savings and flexible spending. A plan may need to change when life does.',
+  reflectionConstraint: 'the fictional $180 paycheck',
+  choices: freezeRecords([
+    {
+      id: 'cover-the-commute',
+      label: 'Set aside travel and essentials first',
+      description: 'Protect the costs you expect before deciding what is left for savings or flexible spending.',
+      tradeoff: 'You protect must-pay costs, but you may have less room to save or respond to a surprise.'
+    },
+    {
+      id: 'save-first',
+      label: 'Save $25 toward one goal',
+      description: 'Move a small fixed amount toward a goal before using the rest of the paycheck.',
+      tradeoff: 'Your goal gets a clear head start, but less cash stays flexible until the next payday.'
+    },
+    {
+      id: 'split-the-pay',
+      label: 'Split the paycheck across needs, saving, and spending',
+      description: 'Make a simple plan for travel and essentials, a goal, and some flexible money.',
+      tradeoff: 'You make room for each priority, but every part of the plan has a tighter limit.'
+    }
+  ]),
+  opportunities: freezeRecords([
+    {
+      id: 'extra-shift',
+      title: 'Your manager offers an extra shift',
+      description: 'It could add fictional pay, but it also takes time from rest or schoolwork.'
+    },
+    {
+      id: 'shared-ride',
+      title: 'A family member offers one ride this week',
+      description: 'It could free up some travel money for one trip, but you still need a backup commute plan.'
+    },
+    {
+      id: 'free-lunch',
+      title: 'A school event offers lunch one weekday',
+      description: 'It can ease one food cost if the event fits your schedule, but it will not cover every meal.'
+    }
+  ]),
+  twists: freezeRecords([
+    {
+      id: 'shift-cancelled',
+      title: 'One weekend shift is canceled',
+      description: 'Your next paycheck will be smaller than expected, so choose what to protect and what can wait.'
+    },
+    {
+      id: 'school-supplies',
+      title: 'A class project needs supplies before payday',
+      description: 'An unplanned school cost arrives. Revisit flexible spending or savings without assuming extra money.'
+    },
+    {
+      id: 'transit-delay',
+      title: 'A train disruption lengthens one trip',
+      description: 'Your commute takes longer and a backup ride may cost more. Decide which part of your plan can adjust.'
+    }
+  ])
+});
 
-const TWISTS = freezeRecords([
-  {
-    id: 'rainy-location',
-    title: 'The table moves indoors',
-    description: 'Rain changes the setup: there is less space, but more people pass by between classes.'
-  },
-  {
-    id: 'early-demand',
-    title: 'One item becomes popular early',
-    description: 'Your first pick sells faster than expected, so the team must decide whether to use its backup option.'
-  },
-  {
-    id: 'late-supplies',
-    title: 'A supply arrives late',
-    description: 'One planned item is delayed. A smaller menu keeps the plan moving without assuming extra funds.'
-  }
-]);
+export const SHARED_SCENARIOS = Object.freeze([SCHOOL_POP_UP_SCENARIO, FIRST_PAYCHECK_SCENARIO]);
+export const SHARED_SCENARIO = SHARED_SCENARIOS[0];
 
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const hasOwn = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
@@ -72,7 +136,12 @@ const isValidStudentId = (studentId) => (
   && studentId.trim().length > 0
   && studentId.length <= 128
 );
-const getChoiceIndex = (choiceId) => SHARED_SCENARIO.choices.findIndex(({ id }) => id === choiceId);
+const getScenario = (scenarioId = SHARED_SCENARIO.id) => (
+  SHARED_SCENARIOS.find(({ id }) => id === scenarioId) ?? null
+);
+const getChoiceIndex = (choiceId, scenario = SHARED_SCENARIO) => (
+  scenario.choices.findIndex(({ id }) => id === choiceId)
+);
 
 function stableIndex(value, length) {
   let hash = 5381;
@@ -102,42 +171,52 @@ function readStore(storage) {
   }
 }
 
-function buildProgress(studentId, choiceId, opportunityAccepted) {
+function buildProgress(studentId, scenario, choiceId, opportunityAccepted) {
   return {
-    scenarioId: SHARED_SCENARIO.id,
+    scenarioId: scenario.id,
     choiceId,
     opportunityAccepted,
-    opportunityId: getStudentOpportunity(studentId).id,
-    twistId: resolveStudentTwist(studentId, choiceId, opportunityAccepted).id
+    opportunityId: getStudentOpportunity(studentId, scenario.id).id,
+    twistId: resolveStudentTwist(studentId, choiceId, opportunityAccepted, scenario.id).id
   };
 }
 
-export function getStudentOpportunity(studentId) {
-  if (!isValidStudentId(studentId)) return null;
-  return OPPORTUNITIES[stableIndex(studentId, OPPORTUNITIES.length)];
+export function getStudentOpportunity(studentId, scenarioId = SHARED_SCENARIO.id) {
+  const scenario = getScenario(scenarioId);
+  if (!isValidStudentId(studentId) || !scenario) return null;
+
+  const assignmentKey = scenario.id === SHARED_SCENARIO.id
+    ? studentId
+    : `${studentId}:${scenario.id}`;
+  return scenario.opportunities[stableIndex(assignmentKey, scenario.opportunities.length)];
 }
 
-export function resolveStudentTwist(studentId, choiceId, opportunityAccepted) {
-  const choiceIndex = getChoiceIndex(choiceId);
-  if (!isValidStudentId(studentId) || choiceIndex < 0 || typeof opportunityAccepted !== 'boolean') return null;
+export function resolveStudentTwist(studentId, choiceId, opportunityAccepted, scenarioId = SHARED_SCENARIO.id) {
+  const scenario = getScenario(scenarioId);
+  if (!scenario || !isValidStudentId(studentId) || getChoiceIndex(choiceId, scenario) < 0 || typeof opportunityAccepted !== 'boolean') {
+    return null;
+  }
 
-  const studentIndex = stableIndex(`${studentId}:${SHARED_SCENARIO.id}`, TWISTS.length);
+  const studentIndex = stableIndex(`${studentId}:${scenario.id}`, scenario.twists.length);
   const opportunityShift = opportunityAccepted ? 1 : 0;
-  return TWISTS[(studentIndex + choiceIndex + opportunityShift) % TWISTS.length];
+  return scenario.twists[(studentIndex + getChoiceIndex(choiceId, scenario) + opportunityShift) % scenario.twists.length];
 }
 
-export function buildScenarioReflectionPrompt(choiceId, opportunityAccepted, twistId) {
-  const choiceIndex = getChoiceIndex(choiceId);
-  const twist = TWISTS.find(({ id }) => id === twistId);
-  if (choiceIndex < 0 || typeof opportunityAccepted !== 'boolean' || !twist) return null;
+export function buildScenarioReflectionPrompt(choiceId, opportunityAccepted, twistId, scenarioId = SHARED_SCENARIO.id) {
+  const scenario = getScenario(scenarioId);
+  if (!scenario || getChoiceIndex(choiceId, scenario) < 0 || typeof opportunityAccepted !== 'boolean') return null;
 
-  const choice = SHARED_SCENARIO.choices[choiceIndex];
+  const twist = scenario.twists.find(({ id }) => id === twistId);
+  if (!twist) return null;
+
+  const choice = scenario.choices[getChoiceIndex(choiceId, scenario)];
   const opportunityResponse = opportunityAccepted ? 'used' : 'skipped';
-  return `You chose “${choice.label}” and ${opportunityResponse} the opportunity. How would you adjust after “${twist.title}” while staying within the fictional $75 practice budget?`;
+  return `You chose “${choice.label}” and ${opportunityResponse} the opportunity. How would you adjust after “${twist.title}” while staying within ${scenario.reflectionConstraint}?`;
 }
 
-export function loadStudentScenarioProgress(storage, studentId) {
-  if (!isValidStudentId(studentId)) return null;
+export function loadStudentScenarioProgress(storage, studentId, scenarioId = SHARED_SCENARIO.id) {
+  const scenario = getScenario(scenarioId);
+  if (!isValidStudentId(studentId) || !scenario) return null;
 
   const result = readStore(storage);
   if (!result.ok) return null;
@@ -145,15 +224,16 @@ export function loadStudentScenarioProgress(storage, studentId) {
   if (!hasOwn(students, studentId) || !isRecord(students[studentId])) return null;
 
   const scenarios = students[studentId];
-  if (!hasOwn(scenarios, SHARED_SCENARIO.id)) return null;
-  const saved = scenarios[SHARED_SCENARIO.id];
-  if (!isRecord(saved) || getChoiceIndex(saved.choiceId) < 0 || typeof saved.opportunityAccepted !== 'boolean') return null;
+  if (!hasOwn(scenarios, scenario.id)) return null;
+  const saved = scenarios[scenario.id];
+  if (!isRecord(saved) || getChoiceIndex(saved.choiceId, scenario) < 0 || typeof saved.opportunityAccepted !== 'boolean') return null;
 
-  return buildProgress(studentId, saved.choiceId, saved.opportunityAccepted);
+  return buildProgress(studentId, scenario, saved.choiceId, saved.opportunityAccepted);
 }
 
-export function saveStudentScenarioProgress(storage, studentId, choiceId, opportunityAccepted) {
-  if (!isValidStudentId(studentId) || getChoiceIndex(choiceId) < 0 || typeof opportunityAccepted !== 'boolean') {
+export function saveStudentScenarioProgress(storage, studentId, choiceId, opportunityAccepted, scenarioId = SHARED_SCENARIO.id) {
+  const scenario = getScenario(scenarioId);
+  if (!scenario || !isValidStudentId(studentId) || getChoiceIndex(choiceId, scenario) < 0 || typeof opportunityAccepted !== 'boolean') {
     return { ok: false, error: 'Choose a valid student profile, scenario choice, and opportunity response.' };
   }
   if (!storage || typeof storage.setItem !== 'function') {
@@ -170,18 +250,18 @@ export function saveStudentScenarioProgress(storage, studentId, choiceId, opport
   }
 
   const scenarios = Object.assign(Object.create(null), previousProfile);
-  if (hasOwn(scenarios, SHARED_SCENARIO.id)) {
-    const previousScenario = scenarios[SHARED_SCENARIO.id];
+  if (hasOwn(scenarios, scenario.id)) {
+    const previousScenario = scenarios[scenario.id];
     if (
       !isRecord(previousScenario)
-      || getChoiceIndex(previousScenario.choiceId) < 0
+      || getChoiceIndex(previousScenario.choiceId, scenario) < 0
       || typeof previousScenario.opportunityAccepted !== 'boolean'
     ) {
       return { ok: false, error: 'Saved progress for this scenario could not be read; it was left unchanged.' };
     }
   }
 
-  scenarios[SHARED_SCENARIO.id] = { choiceId, opportunityAccepted };
+  scenarios[scenario.id] = { choiceId, opportunityAccepted };
   students[studentId] = scenarios;
 
   try {
@@ -190,5 +270,5 @@ export function saveStudentScenarioProgress(storage, studentId, choiceId, opport
     return { ok: false, error: 'Scenario progress could not be saved in this browser.' };
   }
 
-  return { ok: true, progress: buildProgress(studentId, choiceId, opportunityAccepted) };
+  return { ok: true, progress: buildProgress(studentId, scenario, choiceId, opportunityAccepted) };
 }

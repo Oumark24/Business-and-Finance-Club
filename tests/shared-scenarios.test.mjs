@@ -32,12 +32,48 @@ test('the common scenario has a stable prompt and three distinct planning choice
   assert.equal(new Set(SHARED_SCENARIO.choices.map(({ id }) => id)).size, 3);
 });
 
+test('the shared scenario catalog adds a distinct NYC first-paycheck life path', async () => {
+  const { SHARED_SCENARIOS } = await loadSharedScenarios();
+
+  assert.deepEqual(
+    SHARED_SCENARIOS.map(({ id }) => id),
+    ['school-pop-up-planning', 'first-paycheck-plan']
+  );
+  const paycheckScenario = SHARED_SCENARIOS[1];
+  assert.match(paycheckScenario.title, /NYC/i);
+  assert.match(paycheckScenario.prompt, /fictional \$180 paycheck/i);
+  assert.deepEqual(
+    paycheckScenario.choices.map(({ id }) => id),
+    ['cover-the-commute', 'save-first', 'split-the-pay']
+  );
+  assert.equal(new Set(paycheckScenario.choices.map(({ tradeoff }) => tradeoff)).size, 3);
+  assert.equal(paycheckScenario.opportunities.length, 3);
+  assert.equal(paycheckScenario.twists.length, 3);
+});
+
 test('each student plan choice has a distinct non-empty trade-off', async () => {
   const { SHARED_SCENARIO } = await loadSharedScenarios();
 
   const tradeoffs = SHARED_SCENARIO.choices.map(({ tradeoff }) => tradeoff);
   assert.ok(tradeoffs.every((tradeoff) => typeof tradeoff === 'string' && tradeoff.trim().length > 0));
   assert.equal(new Set(tradeoffs).size, SHARED_SCENARIO.choices.length);
+});
+
+test('scenario opportunities and luck are repeatable and remain varied by student', async () => {
+  const { getStudentOpportunity, resolveStudentTwist } = await loadSharedScenarios();
+  const profileIds = Array.from({ length: 9 }, (_, index) => `student-${index}`);
+  const paycheckOpportunities = profileIds.map((id) => getStudentOpportunity(id, 'first-paycheck-plan'));
+
+  assert.deepEqual(paycheckOpportunities[0], getStudentOpportunity(profileIds[0], 'first-paycheck-plan'));
+  assert.equal(new Set(paycheckOpportunities.map(({ id }) => id)).size, 3);
+  assert.deepEqual(
+    resolveStudentTwist('student-0', 'cover-the-commute', true, 'first-paycheck-plan'),
+    resolveStudentTwist('student-0', 'cover-the-commute', true, 'first-paycheck-plan')
+  );
+  assert.notEqual(
+    resolveStudentTwist('student-0', 'cover-the-commute', true, 'first-paycheck-plan').id,
+    resolveStudentTwist('student-1', 'cover-the-commute', true, 'first-paycheck-plan').id
+  );
 });
 
 test('student opportunities and outcome twists are repeatable but vary by student and choice', async () => {
@@ -65,6 +101,10 @@ test('outcome reflection connects the saved choice and opportunity response to t
   assert.equal(
     buildScenarioReflectionPrompt?.('survey-first', true, 'rainy-location'),
     'You chose “Ask classmates first” and used the opportunity. How would you adjust after “The table moves indoors” while staying within the fictional $75 practice budget?'
+  );
+  assert.equal(
+    buildScenarioReflectionPrompt?.('cover-the-commute', true, 'school-supplies', 'first-paycheck-plan'),
+    'You chose “Set aside travel and essentials first” and used the opportunity. How would you adjust after “A class project needs supplies before payday” while staying within the fictional $180 paycheck?'
   );
 });
 
@@ -109,6 +149,31 @@ test('scenario progress remains isolated by student and can be loaded again', as
   assert.equal(loadStudentScenarioProgress(reloadedStorage, 'student-1').twistId, second.progress.twistId);
 });
 
+test('one student can save two shared scenarios without overwriting either plan', async () => {
+  const {
+    loadStudentScenarioProgress,
+    saveStudentScenarioProgress
+  } = await loadSharedScenarios();
+  const storage = createStorage();
+
+  const popUp = saveStudentScenarioProgress(storage, 'student-0', 'survey-first', true);
+  const paycheck = saveStudentScenarioProgress(
+    storage,
+    'student-0',
+    'cover-the-commute',
+    false,
+    'first-paycheck-plan'
+  );
+
+  assert.equal(popUp.ok, true);
+  assert.equal(paycheck.ok, true);
+  assert.equal(loadStudentScenarioProgress(storage, 'student-0').scenarioId, 'school-pop-up-planning');
+  assert.equal(loadStudentScenarioProgress(storage, 'student-0').choiceId, 'survey-first');
+  assert.equal(loadStudentScenarioProgress(storage, 'student-0', 'first-paycheck-plan').scenarioId, 'first-paycheck-plan');
+  assert.equal(loadStudentScenarioProgress(storage, 'student-0', 'first-paycheck-plan').choiceId, 'cover-the-commute');
+  assert.equal(loadStudentScenarioProgress(storage, 'student-0', 'first-paycheck-plan').opportunityAccepted, false);
+});
+
 test('malformed saved progress is ignored and not silently overwritten', async () => {
   const {
     SHARED_SCENARIO_STORAGE_KEY,
@@ -122,6 +187,80 @@ test('malformed saved progress is ignored and not silently overwritten', async (
   const result = saveStudentScenarioProgress(storage, 'student-0', 'survey-first', true);
   assert.equal(result.ok, false);
   assert.equal(storage.getItem(SHARED_SCENARIO_STORAGE_KEY), malformed);
+});
+
+test('a seeded version 1 plan remains loadable after saving another scenario', async () => {
+  const {
+    SHARED_SCENARIO_STORAGE_KEY,
+    loadStudentScenarioProgress,
+    saveStudentScenarioProgress
+  } = await loadSharedScenarios();
+  const legacyPlan = { choiceId: 'survey-first', opportunityAccepted: true };
+  const storage = createStorage([[
+    SHARED_SCENARIO_STORAGE_KEY,
+    JSON.stringify({
+      version: 1,
+      students: { 'student-0': { 'school-pop-up-planning': legacyPlan } }
+    })
+  ]]);
+
+  assert.equal(loadStudentScenarioProgress(storage, 'student-0').choiceId, 'survey-first');
+  assert.equal(loadStudentScenarioProgress(storage, 'student-0').opportunityAccepted, true);
+
+  const paycheck = saveStudentScenarioProgress(
+    storage,
+    'student-0',
+    'cover-the-commute',
+    false,
+    'first-paycheck-plan'
+  );
+
+  assert.equal(paycheck.ok, true);
+  const persisted = JSON.parse(storage.getItem(SHARED_SCENARIO_STORAGE_KEY));
+  assert.deepEqual(persisted.students['student-0']['school-pop-up-planning'], legacyPlan);
+  assert.deepEqual(persisted.students['student-0']['first-paycheck-plan'], {
+    choiceId: 'cover-the-commute',
+    opportunityAccepted: false
+  });
+  assert.equal(loadStudentScenarioProgress(storage, 'student-0').choiceId, 'survey-first');
+  assert.equal(loadStudentScenarioProgress(storage, 'student-0', 'first-paycheck-plan').choiceId, 'cover-the-commute');
+});
+
+test('an atomic storage write failure leaves existing serialized progress unchanged', async () => {
+  const {
+    SHARED_SCENARIO_STORAGE_KEY,
+    loadStudentScenarioProgress,
+    saveStudentScenarioProgress
+  } = await loadSharedScenarios();
+  const existing = JSON.stringify({
+    version: 1,
+    students: { 'student-0': { 'school-pop-up-planning': { choiceId: 'survey-first', opportunityAccepted: true } } }
+  });
+  let writeAttempts = 0;
+  const storage = {
+    getItem(key) {
+      assert.equal(key, SHARED_SCENARIO_STORAGE_KEY);
+      return existing;
+    },
+    setItem(key) {
+      assert.equal(key, SHARED_SCENARIO_STORAGE_KEY);
+      writeAttempts += 1;
+      throw new Error('quota exceeded');
+    }
+  };
+
+  const result = saveStudentScenarioProgress(
+    storage,
+    'student-0',
+    'cover-the-commute',
+    false,
+    'first-paycheck-plan'
+  );
+
+  assert.equal(writeAttempts, 1);
+  assert.equal(result.ok, false);
+  assert.equal(storage.getItem(SHARED_SCENARIO_STORAGE_KEY), existing);
+  assert.equal(loadStudentScenarioProgress(storage, 'student-0').choiceId, 'survey-first');
 });
 
 test('invalid choices do not overwrite an existing student decision', async () => {

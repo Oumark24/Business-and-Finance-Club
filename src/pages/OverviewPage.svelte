@@ -1,10 +1,11 @@
 <script>
   import { onMount } from 'svelte';
   import { BUDGET_STRESS_POLICY_NOTE, simulateMonthlyBudgetStress } from '../sim/budget-stress.js';
-  import { buildScenarioReflectionPrompt, getStudentOpportunity, loadStudentScenarioProgress, resolveStudentTwist, saveStudentScenarioProgress, SHARED_SCENARIO } from '../sim/shared-scenarios.js';
+  import { buildScenarioReflectionPrompt, getStudentOpportunity, loadStudentScenarioProgress, resolveStudentTwist, saveStudentScenarioProgress, SHARED_SCENARIO, SHARED_SCENARIOS } from '../sim/shared-scenarios.js';
 
   let currentBudget = null;
   let activeScenarioStudentId = '';
+  let activeScenarioId = SHARED_SCENARIO.id;
   let scenarioProgress = null;
   let scenarioChoiceId = '';
   let scenarioOpportunityResponse = '';
@@ -97,7 +98,7 @@
 
     activeScenarioStudentId = nextStudentId;
     scenarioProgress = nextStudentId
-      ? loadStudentScenarioProgress(getScenarioStorage(), nextStudentId)
+      ? loadStudentScenarioProgress(getScenarioStorage(), nextStudentId, activeScenarioId)
       : null;
     scenarioChoiceId = scenarioProgress?.choiceId ?? '';
     scenarioOpportunityResponse = scenarioProgress
@@ -110,6 +111,20 @@
   function clearScenarioMessage() {
     scenarioMessage = '';
     scenarioMessageIsError = false;
+  }
+
+  function selectScenario(scenarioId) {
+    if (!SHARED_SCENARIOS.some(({ id }) => id === scenarioId) || scenarioId === activeScenarioId) return;
+
+    activeScenarioId = scenarioId;
+    scenarioProgress = activeScenarioStudentId
+      ? loadStudentScenarioProgress(getScenarioStorage(), activeScenarioStudentId, activeScenarioId)
+      : null;
+    scenarioChoiceId = scenarioProgress?.choiceId ?? '';
+    scenarioOpportunityResponse = scenarioProgress
+      ? (scenarioProgress.opportunityAccepted ? 'accept' : 'skip')
+      : '';
+    clearScenarioMessage();
   }
 
   function saveScenario(event) {
@@ -131,7 +146,8 @@
       getScenarioStorage(),
       activeScenarioStudentId,
       scenarioChoiceId,
-      scenarioOpportunityResponse === 'accept'
+      scenarioOpportunityResponse === 'accept',
+      activeScenarioId
     );
     scenarioSaving = false;
 
@@ -201,13 +217,14 @@
     })
     : null;
   $: budgetStressSummary = budgetStressResult ? describeScenario(budgetStressResult) : '';
-  $: scenarioOpportunity = getStudentOpportunity(activeScenarioStudentId);
-  $: savedScenarioChoice = SHARED_SCENARIO.choices.find(({ id }) => id === scenarioProgress?.choiceId) ?? null;
+  $: activeScenario = SHARED_SCENARIOS.find(({ id }) => id === activeScenarioId) ?? SHARED_SCENARIO;
+  $: scenarioOpportunity = getStudentOpportunity(activeScenarioStudentId, activeScenario.id);
+  $: savedScenarioChoice = activeScenario.choices.find(({ id }) => id === scenarioProgress?.choiceId) ?? null;
   $: scenarioTwist = scenarioProgress && activeScenarioStudentId
-    ? resolveStudentTwist(activeScenarioStudentId, scenarioProgress.choiceId, scenarioProgress.opportunityAccepted)
+    ? resolveStudentTwist(activeScenarioStudentId, scenarioProgress.choiceId, scenarioProgress.opportunityAccepted, activeScenario.id)
     : null;
   $: scenarioReflectionPrompt = scenarioProgress && scenarioTwist
-    ? buildScenarioReflectionPrompt(scenarioProgress.choiceId, scenarioProgress.opportunityAccepted, scenarioTwist.id)
+    ? buildScenarioReflectionPrompt(scenarioProgress.choiceId, scenarioProgress.opportunityAccepted, scenarioTwist.id, activeScenario.id)
     : null;
 </script>
 
@@ -488,17 +505,30 @@
   <section class="panel economy-card shared-scenario-card" id="shared-scenario-card" aria-labelledby="shared-scenario-title">
     <div class="economy-heading shared-scenario-heading">
       <div>
-        <h2 id="shared-scenario-title">One scenario, your plan</h2>
+        <h2 id="shared-scenario-title">Shared scenarios, separate plans</h2>
         <p class="card-intro">Everyone gets the same prompt, but each profile saves its own plan. You choose the first step and whether to use the opportunity. A repeatable, profile-specific day-of twist adds a luck factor.</p>
       </div>
       <span class="pill economy-policy-label">Fictional · no real money</span>
     </div>
 
+    <div class="shared-scenario-picker" role="group" aria-label="Choose a shared finance scenario">
+      {#each SHARED_SCENARIOS as scenario (scenario.id)}
+        <button
+          class="shared-scenario-option"
+          class:shared-scenario-option--active={activeScenarioId === scenario.id}
+          data-scenario-select={scenario.id}
+          type="button"
+          aria-pressed={activeScenarioId === scenario.id}
+          onclick={() => selectScenario(scenario.id)}
+        >{scenario.title}</button>
+      {/each}
+    </div>
+
     <div class="shared-scenario-context">
       <div class="shared-scenario-prompt-copy">
-        <h3>{SHARED_SCENARIO.title}</h3>
-        <p class="shared-scenario-prompt" id="shared-scenario-prompt">{SHARED_SCENARIO.prompt}</p>
-        <p class="shared-scenario-lesson">{SHARED_SCENARIO.lesson}</p>
+        <h3>{activeScenario.title}</h3>
+        <p class="shared-scenario-prompt" id="shared-scenario-prompt">{activeScenario.prompt}</p>
+        <p class="shared-scenario-lesson">{activeScenario.lesson}</p>
       </div>
       {#if scenarioOpportunity}
         <section class="shared-scenario-opportunity" aria-labelledby="shared-scenario-opportunity-title">
@@ -519,7 +549,7 @@
         <fieldset class="shared-scenario-fieldset">
           <legend>Choose your first step</legend>
           <div class="shared-scenario-choice-list">
-            {#each SHARED_SCENARIO.choices as choice}
+            {#each activeScenario.choices as choice}
               <label class="shared-scenario-choice" class:shared-scenario-choice--selected={scenarioChoiceId === choice.id}>
                 <input
                   id={`shared-scenario-choice-${choice.id}`}
@@ -724,6 +754,45 @@
 
   .shared-scenario-heading .card-intro {
     margin: 8px 0 0;
+  }
+
+  .shared-scenario-picker {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .shared-scenario-option {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 10px 14px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 10px;
+    background: var(--color-surface-raised);
+    color: var(--color-text);
+    font: inherit;
+    font-weight: 700;
+    line-height: 1.3;
+    text-align: center;
+    cursor: pointer;
+    transition: background-color 180ms cubic-bezier(.2, .75, .25, 1), border-color 180ms cubic-bezier(.2, .75, .25, 1), color 180ms cubic-bezier(.2, .75, .25, 1), transform 120ms cubic-bezier(.2, .75, .25, 1);
+  }
+
+  .shared-scenario-option:hover {
+    background: var(--color-surface-raised);
+    border-color: var(--color-text-accent);
+  }
+
+  .shared-scenario-option[aria-pressed="true"] {
+    background: var(--color-accent-soft);
+    border-color: var(--color-accent-line);
+    color: var(--color-text-accent);
+  }
+
+  .shared-scenario-option:active {
+    transform: translateY(1px);
   }
 
   .shared-scenario-context,
@@ -933,6 +1002,16 @@
     .shared-scenario-heading {
       align-items: flex-start;
       flex-direction: column;
+    }
+
+    .shared-scenario-picker {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .shared-scenario-option {
+      justify-content: flex-start;
+      text-align: left;
     }
 
     .shared-scenario-actions {
