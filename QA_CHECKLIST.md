@@ -1,34 +1,29 @@
 # MH Orbs QA Checklist
 
-## What this build is
+## Current operating mode
 
-The repository-root Svelte app is a working local-first solo-testing foundation. It uses fictional sample members, balances, assets, trades, and ideas stored in the current browser. It has no sign-in, shared database, server synchronization, real club workflow, live prices, or real-money activity. Browser storage is not secure account storage or a backup; do not enter personal or financial information.
+MH Orbs is a public, no-login frontend that combines student and club tools with a browser-local finance-learning simulation. Fictional profiles, balances, prices, and activity are separate from the club roster. The club roster starts blank in each browser and accepts public aliases and club roles only; its entries are stored in that browser and are not shared or synced. Browser storage is not secure account storage, and local profile selection is not authentication or access control. Do not enter personal or financial information.
 
-GitHub Pages uses the project base path `/Business-and-Finance-Club/` and primary URL `https://oumark24.github.io/Business-and-Finance-Club/`.
+## Verified release
 
-## Automated verification
+- [x] Deployed commit: `99e356817f6e512ea9fa606baa3f2d12737188f6` (`Clarify browser-local roster documentation`), following `3ad78cc` (`Separate local simulation profiles from club roster`).
+- [x] GitHub Actions Pages workflow `45554565193` completed successfully: build/tests, curated artifact verification, upload, and deployment jobs all passed.
+- [x] Public Pages URL returned HTTP 200: <https://oumark24.github.io/Business-and-Finance-Club/>.
+- [x] `npm test` — 192 tests passed, 0 failed.
+- [x] `npm run verify:build` — production build and artifact validation passed; the output uses `/Business-and-Finance-Club/` and contains no backend connectors.
+- [x] `git diff --check` — clean before the release and after the QA document update.
 
-- [x] `npm test` — 58 tests passed, 0 failed.
-- [x] `npm run verify:build` — Vite production build and artifact validation passed. The artifact uses the GitHub Pages base path and contains no backend connectors.
-- [x] Local controller tests cover navigation, browser-local transfers and account moves, savings goals, fictional practice trades, business ideas, sample admin-role edits, reset behavior, previous profile-ID migration, desktop sidebar interactivity, and the closed-mobile-drawer inert state.
-- [x] Build-artifact tests reject backend endpoints, invalid paths, symlinks, and repository-only files from the published artifact.
-- [x] The GitHub Pages workflow completed successfully for the fix commit, including the application tests, artifact validation, and deployment.
+## Browser checks on the deployed site
 
-## Browser and deployed-site checks
+- [x] Opened the Admin route after selecting the public “Admin view” learning profile; no sign-in was requested.
+- [x] At 390×844 and 1366×900, the Admin route showed `0 entries · saved only in this browser · not shared` and the empty-state message. In both viewports, document width equaled viewport width; no horizontal overflow was found.
+- [x] The deployed disclosure identifies fictional simulation data, a blank-by-default separate roster, browser-local storage, no sharing/sync, and the warning not to enter personal or financial information. Footer copy also rules out sign-in, shared storage, live prices, banking, and real-money activity.
+- [x] The focused regression suite for the shell and populated-roster reload passed 2/2. It verifies that after an alias is added, the roster remains separate from simulation, scenario, and Look Studio storage and the persistent status does not claim the roster remains blank.
 
-The local build and deployed Pages site loaded successfully. The deployed document and app JavaScript, CSS, and font assets returned HTTP 200. The browser reported no console warnings or errors; network inspection showed only the Pages document and assets, with no backend or external API calls.
+## Known design-scan follow-up
 
-- [x] Navigated through all eight screens: Overview, Savings, Investing, Business, Activity, Profile, Admin center, and Look Studio. The live desktop sidebar reached all routes; Admin center was verified using the sample local admin persona.
-- [x] Reproduced and fixed the desktop sidebar inert-state issue. On the live 1366×900 page, the sidebar was visible and interactive rather than inert.
-- [x] Confirmed the static “Opening MH Orbs…” placeholder disappears after a successful Svelte mount in the rebuilt production preview.
-- [x] Verified mobile More drawer opening, navigation to Savings, and bottom quick navigation to Activity and Overview at 390×844.
-- [x] Created a fictional savings target and confirmed it remained visible after reloading the page.
-- [x] Recorded one fictional fixed-price practice trade and one local business idea; both displayed explicit browser-only success wording.
-- [x] Switched between the sample student and admin profiles; Admin center disclosed that local role labels are not authentication or real authorization.
-- [x] Saved a named Look Studio preset; the screen stated it was stored in this browser only.
-- [x] Checked 390×844, 768×1024, and 1366×900 viewports in the local preview, and rechecked 390×844 and 1366×900 on the live site. No horizontal overflow was found. The mobile More drawer fit within the phone viewport.
-- [x] Corrected mobile footer clearance: the fixed bottom navigation no longer covers footer text at the end of the 390px-wide page.
+A full parsed-page Impeccable scan of the local Admin preview reported 41 visual-quality findings and 3 advisory notes, including long text lines, small navigation-group labels, and nested-card patterns. These broader design items were not changed in this roster/copy increment; this scan is not a clean design pass.
 
 ## Limits
 
-These checks used Playwright in a local browser preview and on the deployed Pages site, not a physical phone. Device-specific safe-area behavior and other browsers have not been independently verified. The separate hosted Supabase project, its settings, accounts, and data were not changed.
+The browser checks used Playwright, not a physical phone. Other browsers and device-specific safe-area behavior were not independently verified. No backend services or remote data were changed.
