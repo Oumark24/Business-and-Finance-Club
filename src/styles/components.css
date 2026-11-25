@@ -493,10 +493,12 @@ input[type="color"].control {
 }
 
 .card-intro {
+  max-width: 68ch;
   margin-top: 6px;
   color: var(--color-text-muted);
   font-size: var(--font-size-sm);
   line-height: 1.55;
+  text-wrap: pretty;
 }
 
 .savings-planner {

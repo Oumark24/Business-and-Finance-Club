@@ -145,6 +145,23 @@ test('Admin warning and explanatory copy stay readable without enlarging metric 
   window.happyDOM.abort();
 });
 
+test('card introductions stay within a readable line measure', () => {
+  const window = new Window();
+  const css = ['src/styles/tokens.css', 'src/styles/components.css'].map(readProjectFile).join('\n');
+  const style = window.document.createElement('style');
+  style.textContent = css;
+  window.document.head.append(style);
+
+  const intro = window.document.createElement('p');
+  intro.className = 'card-intro';
+  intro.textContent = 'This roster starts blank and contains only public aliases and club roles. Changes stay in this browser until shared storage is connected.';
+  window.document.body.append(intro);
+
+  const introStyle = window.getComputedStyle(intro);
+  assert.equal(introStyle.maxWidth, '68ch', 'long card introductions should not span the full desktop card width');
+  window.happyDOM.abort();
+});
+
 test('sidebar navigation group labels use the readable 12px metadata size', () => {
   const window = new Window();
   const css = ['src/styles/tokens.css', 'src/styles/shell.css', 'src/styles/responsive.css']
