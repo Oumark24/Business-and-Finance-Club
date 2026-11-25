@@ -126,7 +126,73 @@ const FIRST_PAYCHECK_SCENARIO = Object.freeze({
   ])
 });
 
-export const SHARED_SCENARIOS = Object.freeze([SCHOOL_POP_UP_SCENARIO, FIRST_PAYCHECK_SCENARIO]);
+const CAMPUS_JOB_STUDY_SCENARIO = Object.freeze({
+  id: 'campus-job-study-plan',
+  title: 'Balance a campus job and classes in NYC',
+  prompt: 'A fictional part-time job near your NYC campus offers a few weekly shifts. Build a learning plan that protects class time, tests what fits, and leaves room for rest and commuting. This is a learning simulation; no real money is involved.',
+  lesson: 'Compare time, learning, and flexibility before accepting a part-time work plan; a schedule can be revised when circumstances change.',
+  reflectionConstraint: 'the fictional weekly work-and-study schedule',
+  choices: freezeRecords([
+    {
+      id: 'protect-class-time',
+      label: 'Protect class and study blocks first',
+      description: 'Mark classes, study time, and commute windows before considering available work shifts.',
+      tradeoff: 'You protect academic commitments, but fewer shifts may fit and the job may offer less scheduling flexibility.'
+    },
+    {
+      id: 'take-more-shifts',
+      label: 'Take the most workable shifts now',
+      description: 'Accept the shifts that appear to fit, then adjust your study routine around the work schedule.',
+      tradeoff: 'You get more work practice and structure, but a packed week can make rest or unexpected schoolwork harder to handle.'
+    },
+    {
+      id: 'trial-schedule',
+      label: 'Try a small schedule for one week',
+      description: 'Start with a limited set of shifts and track how the plan affects classes, study, rest, and commuting.',
+      tradeoff: 'A trial gives you evidence before committing, but you may have less work time and still need to renegotiate later.'
+    }
+  ]),
+  opportunities: freezeRecords([
+    {
+      id: 'flexible-shift-window',
+      title: 'The supervisor offers one flexible shift window',
+      description: 'You can choose between two fictional shift windows, but the choice may change when you are free for study or rest.'
+    },
+    {
+      id: 'campus-study-group',
+      title: 'A campus study group invites you to join',
+      description: 'The group can help you plan around classes, but its meeting time may overlap with one possible work shift.'
+    },
+    {
+      id: 'career-center-worksheet',
+      title: 'A campus adviser shares a schedule worksheet',
+      description: 'The worksheet helps compare work, class, study, and commute blocks without predicting income or making a financial promise.'
+    }
+  ]),
+  twists: freezeRecords([
+    {
+      id: 'exam-date-moves',
+      title: 'An exam date moves earlier',
+      description: 'Your study plan needs a protected block sooner than expected, so revisit which shift or activity can move.'
+    },
+    {
+      id: 'shift-coverage-request',
+      title: 'A coworker asks you to cover a shift',
+      description: 'The request could add work practice, but it conflicts with a class, study block, or needed rest.'
+    },
+    {
+      id: 'subway-delay',
+      title: 'A subway delay lengthens your commute',
+      description: 'One trip takes longer than planned. Adjust the schedule without assuming extra time, money, or guaranteed transit service.'
+    }
+  ])
+});
+
+export const SHARED_SCENARIOS = Object.freeze([
+  SCHOOL_POP_UP_SCENARIO,
+  FIRST_PAYCHECK_SCENARIO,
+  CAMPUS_JOB_STUDY_SCENARIO
+]);
 export const SHARED_SCENARIO = SHARED_SCENARIOS[0];
 
 const isRecord = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);

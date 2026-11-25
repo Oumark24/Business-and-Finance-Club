@@ -52,19 +52,21 @@ test('Overview explains the shared prompt, separate plans, and choice-versus-luc
   assert.ok(choices.every((choice) => choice.required));
 });
 
-test('both shared scenarios have accessible picker buttons and a clear initial selection', () => {
+test('all shared scenarios have accessible picker buttons and a clear initial selection', () => {
   const card = renderedDocument.getElementById('shared-scenario-card');
   const group = card?.querySelector('[role="group"][aria-label="Choose a shared finance scenario"]');
   const buttons = [...(group?.querySelectorAll('button[data-scenario-select]') ?? [])];
 
-  assert.equal(buttons.length, 2);
+  assert.equal(buttons.length, 3);
   assert.deepEqual(buttons.map((button) => button.textContent.trim()), [
     'Plan a school pop-up',
-    'Plan a first paycheck in NYC'
+    'Plan a first paycheck in NYC',
+    'Balance a campus job and classes in NYC'
   ]);
   assert.ok(buttons.every((button) => button.type === 'button' && button.getAttribute('aria-pressed') !== null));
   assert.equal(buttons[0].getAttribute('aria-pressed'), 'true');
   assert.equal(buttons[1].getAttribute('aria-pressed'), 'false');
+  assert.equal(buttons[2].getAttribute('aria-pressed'), 'false');
   assert.equal(card?.querySelector('.shared-scenario-prompt-copy h3')?.textContent.trim(), 'Plan a school pop-up');
 });
 

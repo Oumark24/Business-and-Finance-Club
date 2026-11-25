@@ -37,7 +37,7 @@ test('the shared scenario catalog adds a distinct NYC first-paycheck life path',
 
   assert.deepEqual(
     SHARED_SCENARIOS.map(({ id }) => id),
-    ['school-pop-up-planning', 'first-paycheck-plan']
+    ['school-pop-up-planning', 'first-paycheck-plan', 'campus-job-study-plan']
   );
   const paycheckScenario = SHARED_SCENARIOS[1];
   assert.match(paycheckScenario.title, /NYC/i);
@@ -49,6 +49,26 @@ test('the shared scenario catalog adds a distinct NYC first-paycheck life path',
   assert.equal(new Set(paycheckScenario.choices.map(({ tradeoff }) => tradeoff)).size, 3);
   assert.equal(paycheckScenario.opportunities.length, 3);
   assert.equal(paycheckScenario.twists.length, 3);
+});
+
+test('the shared scenario catalog adds an NYC part-time work and education path with grounded tradeoffs', async () => {
+  const { SHARED_SCENARIOS } = await loadSharedScenarios();
+  const workStudyScenario = SHARED_SCENARIOS.find(({ id }) => id === 'campus-job-study-plan');
+
+  assert.ok(workStudyScenario);
+  assert.match(workStudyScenario.title, /NYC/i);
+  assert.match(workStudyScenario.prompt, /fictional/i);
+  assert.match(workStudyScenario.prompt, /part-time/i);
+  assert.match(workStudyScenario.prompt, /no real money is involved/i);
+  assert.deepEqual(
+    workStudyScenario.choices.map(({ id }) => id),
+    ['protect-class-time', 'take-more-shifts', 'trial-schedule']
+  );
+  assert.equal(new Set(workStudyScenario.choices.map(({ tradeoff }) => tradeoff)).size, 3);
+  assert.equal(workStudyScenario.opportunities.length, 3);
+  assert.equal(workStudyScenario.twists.length, 3);
+  assert.ok(workStudyScenario.opportunities.every(({ description }) => /fictional|schedule|school|class|work/i.test(description)));
+  assert.ok(workStudyScenario.twists.every(({ description }) => /schedule|class|work|commute|shift/i.test(description)));
 });
 
 test('each student plan choice has a distinct non-empty trade-off', async () => {
