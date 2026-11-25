@@ -25,5 +25,21 @@
         <div id="savings-goal-list" class="activity-list"><div class="empty">No savings targets yet. Add one to get started.</div></div>
       </section>
     </div>
+    <section class="panel savings-planner" aria-labelledby="savings-planner-title">
+      <div class="section-title savings-planner-heading"><h3 id="savings-planner-title">Plan the trade-off</h3><span class="muted small">Fictional local estimate</span></div>
+      <p class="card-intro">Choose a goal and a monthly amount to see a simple time estimate. The amount is shown as leaving your local wallet first; this does not predict real prices, income, or returns.</p>
+      <div class="savings-planner-controls">
+        <div class="field">
+          <label for="savings-planner-goal">Goal to plan for</label>
+          <select class="control" id="savings-planner-goal" aria-describedby="savings-planner-help"></select>
+        </div>
+        <div class="field">
+          <label for="savings-planner-contribution">Monthly contribution (fictional Orbs)</label>
+          <input class="control" id="savings-planner-contribution" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="25.00" aria-describedby="savings-planner-help">
+        </div>
+      </div>
+      <p class="muted small" id="savings-planner-help">This planner stays in this browser and does not move any Orbs.</p>
+      <div class="savings-planner-result" id="savings-planner-result" role="status" aria-live="polite">Add a goal and monthly amount to preview the trade-off.</div>
+    </section>
   </section>
 </section>

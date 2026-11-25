@@ -328,7 +328,8 @@
   }
 
   .balance-grid,
-  .cards-two {
+  .cards-two,
+  .savings-planner-controls {
     grid-template-columns: minmax(0, 1fr);
   }
 

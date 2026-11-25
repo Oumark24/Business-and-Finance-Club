@@ -498,6 +498,39 @@ input[type="color"].control {
   line-height: 1.55;
 }
 
+.savings-planner {
+  margin-top: 18px;
+}
+
+.savings-planner-heading {
+  margin-top: 0;
+}
+
+.savings-planner-heading h3 {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--font-size-base);
+  font-weight: 740;
+}
+
+.savings-planner-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 13px;
+  margin-top: 14px;
+}
+
+.savings-planner-result {
+  margin-top: 14px;
+  padding: 12px 13px;
+  border: 1px solid var(--color-accent-line);
+  border-radius: var(--radius-control);
+  color: var(--color-text);
+  background: var(--color-accent-soft);
+  font-size: var(--font-size-sm);
+  line-height: 1.55;
+}
+
 .form-card .field {
   margin-top: 14px;
 }

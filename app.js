@@ -48,6 +48,7 @@ import {
   normalizeFictionalMarket
 } from './src/sim/investing-economy.js';
 import { calculateMemberWealth } from './src/sim/wealth-economy.js';
+import { calculateSavingsPlan } from './src/sim/savings-planner.js';
 
 const STORAGE_KEY = 'mh-orbs-local-demo-v1';
 const roles = [
@@ -1094,6 +1095,54 @@ function renderProposals() {
   list.replaceChildren(fragment);
 }
 
+function updateSavingsPlanner() {
+  const select = $('savings-planner-goal');
+  const output = $('savings-planner-result');
+  if (!select || !output) return;
+  const goal = state.member.goals.find((item) => item.id === select.value);
+  if (!goal) {
+    output.textContent = 'Add a savings goal above to preview a fictional local plan.';
+    return;
+  }
+  try {
+    const amount = parseCents($('savings-planner-contribution').value);
+    const plan = calculateSavingsPlan({
+      targetCents: Number(goal.target_cents),
+      savedCents: contributionBalanceCents(goal),
+      monthlyContributionCents: amount,
+      walletCents: state.member.wallet_cents
+    });
+    if (plan.isComplete) {
+      output.textContent = `“${goal.goal_name}” is already funded at ${formatOrbs(plan.remainingCents)} remaining. No contribution is suggested and the local wallet would not change. Fictional estimate only; interest is not included.`;
+      return;
+    }
+    const monthLabel = plan.months === 1 ? 'month' : 'months';
+    const firstContributionNote = plan.firstContributionCents < amount
+      ? `The first contribution is capped at ${formatOrbs(plan.firstContributionCents)} to finish the goal.`
+      : `The first contribution is ${formatOrbs(plan.firstContributionCents)}.`;
+    const walletNote = state.member.wallet_cents < 0
+      ? `The local wallet is already negative at ${formatOrbs(state.member.wallet_cents)}; after that first contribution it would be ${formatOrbs(plan.walletAfterFirstContributionCents)}. No wallet funds are treated as available.`
+      : plan.walletAfterFirstContributionCents < 0
+        ? `That first contribution would leave the local wallet at ${formatOrbs(plan.walletAfterFirstContributionCents)}.`
+        : `That first contribution would leave ${formatOrbs(plan.walletAfterFirstContributionCents)} in the local wallet (${plan.contributionPercentOfWallet}% of today’s wallet).`;
+    output.textContent = `${formatOrbs(amount)} per month could reach “${goal.goal_name}” in about ${plan.months} ${monthLabel}, with ${formatOrbs(plan.remainingCents)} left to fund. ${firstContributionNote} ${walletNote} Fictional estimate only; interest is not included.`;
+  } catch (error) {
+    output.textContent = error.message || 'Enter a positive monthly contribution to preview this fictional plan.';
+  }
+}
+
+function renderSavingsPlanner() {
+  const select = $('savings-planner-goal');
+  if (!select) return;
+  const previousGoalId = select.value;
+  select.replaceChildren(createOption('Choose a local goal', ''));
+  for (const goal of state.member.goals) select.append(createOption(goal.goal_name, goal.id));
+  select.value = state.member.goals.some((goal) => goal.id === previousGoalId)
+    ? previousGoalId
+    : (state.member.goals[0]?.id || '');
+  updateSavingsPlanner();
+}
+
 function renderProfile() {
   $('member-name').textContent = state.member.display_name;
   $('club-label').textContent = 'Business & Finance Club · local testing';
@@ -1236,6 +1285,7 @@ function renderAll() {
   renderTrades();
   renderProposals();
   renderSavingsGoals();
+  renderSavingsPlanner();
   renderAdminSummary();
   if (state.member.role === 'admin') renderAdminMemberList();
   showAdminPanel(state.adminActivePanel);
@@ -1875,6 +1925,8 @@ function initialize() {
   $('trade-side').addEventListener('change', updateTradeEstimate);
   $('trade-shares').addEventListener('input', updateTradeEstimate);
   $('savings-goal-list').addEventListener('submit', onGoalContribution);
+  $('savings-planner-goal').addEventListener('change', updateSavingsPlanner);
+  $('savings-planner-contribution').addEventListener('input', updateSavingsPlanner);
   $('savings-goal-list').addEventListener('click', (event) => {
     const button = event.target.closest('button[data-goal-action]');
     if (!button) return;
