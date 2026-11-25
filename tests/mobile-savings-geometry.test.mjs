@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -29,7 +29,7 @@ function findChromium() {
 function waitForDevTools(browser) {
   return new Promise((resolve, reject) => {
     let output = '';
-    const timeout = setTimeout(() => reject(new Error(`Chromium did not expose DevTools: ${output}`)), 12000);
+    const timeout = setTimeout(() => reject(new Error(`Chromium did not expose DevTools: ${output}`)), 30000);
     browser.stderr.setEncoding('utf8');
     browser.stderr.on('data', (chunk) => {
       output += chunk;
@@ -48,6 +48,226 @@ function waitForDevTools(browser) {
     });
   });
 }
+
+function browserHasExited(browser) {
+  return !browser || browser.exitCode !== null || browser.signalCode !== null;
+}
+
+function signalBrowser(browser, signal) {
+  if (!browser.pid || process.platform === 'win32') {
+    browser.kill(signal);
+    return;
+  }
+
+  try {
+    process.kill(-browser.pid, signal);
+  } catch (error) {
+    if (error.code !== 'ESRCH') throw error;
+  }
+}
+
+function waitForBrowserExit(browser, timeoutMs) {
+  if (browserHasExited(browser)) return Promise.resolve(true);
+
+  return new Promise((resolve) => {
+    const onExit = () => {
+      clearTimeout(timeout);
+      resolve(true);
+    };
+    const timeout = setTimeout(() => {
+      browser.off('exit', onExit);
+      resolve(false);
+    }, timeoutMs);
+    browser.once('exit', onExit);
+  });
+}
+
+async function waitForBrowserGroupExit(browser, timeoutMs) {
+  if (process.platform === 'win32' || !browser.pid) return true;
+
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      process.kill(-browser.pid, 0);
+    } catch (error) {
+      if (error.code === 'ESRCH') return true;
+      throw error;
+    }
+    await delay(25);
+  }
+
+  return false;
+}
+
+async function stopBrowser(browser) {
+  if (!browser) return;
+
+  if (process.platform === 'win32') {
+    // ChildProcess.kill targets only the leader on Windows; Chromium browser tests are skipped there.
+    if (browserHasExited(browser)) return;
+    signalBrowser(browser, 'SIGTERM');
+    if (!await waitForBrowserExit(browser, 1000)) signalBrowser(browser, 'SIGKILL');
+    if (!await waitForBrowserExit(browser, 1000)) throw new Error('Chromium did not exit after SIGKILL');
+    return;
+  }
+
+  if (!browser.pid) return;
+  signalBrowser(browser, 'SIGTERM');
+  const [browserExitedGracefully, groupExitedGracefully] = await Promise.all([
+    waitForBrowserExit(browser, 1000),
+    waitForBrowserGroupExit(browser, 1000)
+  ]);
+  if (!browserExitedGracefully || !groupExitedGracefully) signalBrowser(browser, 'SIGKILL');
+  if (!await waitForBrowserExit(browser, 1000)) throw new Error('Chromium did not exit after SIGKILL');
+  if (!await waitForBrowserGroupExit(browser, 1000)) throw new Error('Chromium process group did not exit after SIGKILL');
+}
+
+async function runTestTeardown(cleanupSteps, primaryError) {
+  const cleanupErrors = [];
+  for (const cleanupStep of cleanupSteps) {
+    try {
+      await cleanupStep();
+    } catch (error) {
+      cleanupErrors.push(error);
+    }
+  }
+
+  if (primaryError) {
+    if (cleanupErrors.length) {
+      throw new AggregateError(
+        [primaryError, ...cleanupErrors],
+        'The browser regression and one or more teardown steps failed.',
+        { cause: primaryError }
+      );
+    }
+    throw primaryError;
+  }
+
+  if (cleanupErrors.length) {
+    throw new AggregateError(cleanupErrors, 'One or more browser test teardown steps failed.', {
+      cause: cleanupErrors[0]
+    });
+  }
+}
+
+test('teardown runs every cleanup step and retains the primary failure', async () => {
+  const primaryError = new Error('browser assertion failed');
+  const browserCleanupError = new Error('browser shutdown failed');
+  const profileCleanupError = new Error('profile removal failed');
+  const completed = [];
+
+  await assert.rejects(runTestTeardown([
+    async () => { completed.push('browser'); throw browserCleanupError; },
+    async () => { completed.push('server'); },
+    async () => { completed.push('profile'); throw profileCleanupError; }
+  ], primaryError), (error) => {
+    assert.ok(error instanceof AggregateError);
+    assert.equal(error.cause, primaryError);
+    assert.deepEqual(error.errors, [primaryError, browserCleanupError, profileCleanupError]);
+    return true;
+  });
+  assert.deepEqual(completed, ['browser', 'server', 'profile']);
+});
+
+test('browser shutdown stops descendant processes before removing the profile', { skip: process.platform === 'win32', timeout: 5000 }, async () => {
+  const profileDir = await mkdtemp(join(tmpdir(), 'mh-orbs-browser-shutdown-'));
+  const heartbeatPath = join(profileDir, 'heartbeat');
+  const workerScript = `const fs = require('node:fs'); let count = 0; setInterval(() => fs.writeFileSync(process.argv[1], String(++count)), 20);`;
+  const browserScript = `const { spawn } = require('node:child_process'); process.on('SIGTERM', () => {}); spawn(process.execPath, ['-e', ${JSON.stringify(workerScript)}, process.argv[1]], { stdio: 'ignore' }); setInterval(() => {}, 1000);`;
+  const browser = spawn(process.execPath, ['-e', browserScript, heartbeatPath], { stdio: 'ignore', detached: true });
+  let primaryError;
+
+  try {
+    let initialHeartbeat;
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      try {
+        initialHeartbeat = await readFile(heartbeatPath, 'utf8');
+        break;
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+        await delay(20);
+      }
+    }
+    assert.ok(initialHeartbeat, 'a Chromium descendant writes into its temporary profile');
+
+    await stopBrowser(browser);
+    const heartbeatAfterShutdown = await readFile(heartbeatPath, 'utf8');
+    await delay(80);
+    assert.equal(await readFile(heartbeatPath, 'utf8'), heartbeatAfterShutdown, 'all profile writers stop before cleanup begins');
+  } catch (error) {
+    primaryError = error;
+  } finally {
+    await runTestTeardown([
+      () => stopBrowser(browser),
+      () => rm(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    ], primaryError);
+  }
+});
+
+test('browser shutdown stops descendants after the parent exits', { skip: process.platform === 'win32', timeout: 5000 }, async () => {
+  const profileDir = await mkdtemp(join(tmpdir(), 'mh-orbs-browser-parent-exit-'));
+  const heartbeatPath = join(profileDir, 'heartbeat');
+  const signalMarkerPath = join(profileDir, 'term-signal');
+  const workerScript = `const fs = require('node:fs'); process.on('SIGTERM', () => { fs.writeFileSync(process.argv[2], 'received'); process.exit(0); }); let count = 0; setInterval(() => fs.writeFileSync(process.argv[1], String(++count)), 20);`;
+  const browserScript = `const { spawn } = require('node:child_process'); spawn(process.execPath, ['-e', ${JSON.stringify(workerScript)}, process.argv[1], process.argv[2]], { stdio: 'ignore' }); setTimeout(() => process.exit(0), 100);`;
+  const browser = spawn(process.execPath, ['-e', browserScript, heartbeatPath, signalMarkerPath], { stdio: 'ignore', detached: true });
+  let primaryError;
+
+  try {
+    assert.equal(await waitForBrowserExit(browser, 1000), true, 'the browser parent exits before teardown starts');
+
+    let initialHeartbeat;
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      try {
+        initialHeartbeat = await readFile(heartbeatPath, 'utf8');
+        break;
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+        await delay(20);
+      }
+    }
+    assert.ok(initialHeartbeat, 'the browser descendant continues writing after its parent exits');
+
+    await stopBrowser(browser);
+    let signalReceived = false;
+    try {
+      signalReceived = (await readFile(signalMarkerPath, 'utf8')) === 'received';
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    assert.equal(signalReceived, true, 'the surviving descendant receives SIGTERM before forced termination');
+
+    const heartbeatAfterShutdown = await readFile(heartbeatPath, 'utf8');
+    await delay(80);
+    assert.equal(await readFile(heartbeatPath, 'utf8'), heartbeatAfterShutdown, 'all profile writers stop before cleanup begins');
+  } catch (error) {
+    primaryError = error;
+  } finally {
+    await runTestTeardown([
+      () => stopBrowser(browser),
+      () => rm(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    ], primaryError);
+  }
+});
+
+test('waits for Chromium DevTools to appear after a 12-second startup delay', { timeout: 30000 }, async () => {
+  const browser = spawn(process.execPath, [
+    '-e',
+    "setTimeout(() => process.stderr.write('DevTools listening on ws://127.0.0.1:9222/devtools/browser/slow-start\\n'), 12200)"
+  ], { stdio: ['ignore', 'ignore', 'pipe'] });
+
+  try {
+    assert.equal(
+      await waitForDevTools(browser),
+      'ws://127.0.0.1:9222/devtools/browser/slow-start'
+    );
+  } finally {
+    if (browser.exitCode === null && browser.signalCode === null) {
+      browser.kill('SIGKILL');
+      await new Promise((resolve) => browser.once('exit', resolve));
+    }
+  }
+});
 
 async function connectToPage(browserEndpoint) {
   const { port } = new URL(browserEndpoint);
@@ -107,7 +327,12 @@ const geometryExpression = `(() => {
   };
 })()`;
 
-test('mobile Savings submit clears the fixed nav in normal and memory-only storage states', { timeout: 30000 }, async (t) => {
+test('mobile Savings submit clears the fixed nav in normal and memory-only storage states', { timeout: 60000 }, async (t) => {
+  if (process.platform === 'win32') {
+    t.skip('Chromium descendant cleanup uses POSIX process groups; this live browser regression is POSIX-only.');
+    return;
+  }
+
   const chromiumPath = findChromium();
   if (!chromiumPath) {
     t.skip('Install Chromium or set CHROME_BIN to run the browser geometry regression.');
@@ -123,6 +348,7 @@ test('mobile Savings submit clears the fixed nav in normal and memory-only stora
   const profileDir = await mkdtemp(join(tmpdir(), 'mh-orbs-mobile-savings-'));
   let browser;
   let socket;
+  let primaryError;
 
   try {
     await vite.listen();
@@ -138,7 +364,7 @@ test('mobile Savings submit clears the fixed nav in normal and memory-only stora
       '--remote-debugging-address=127.0.0.1',
       `--user-data-dir=${profileDir}`,
       'about:blank'
-    ], { stdio: ['ignore', 'ignore', 'pipe'] });
+    ], { stdio: ['ignore', 'ignore', 'pipe'], detached: process.platform !== 'win32' });
 
     const endpoint = await waitForDevTools(browser);
     const page = await connectToPage(endpoint);
@@ -214,14 +440,14 @@ test('mobile Savings submit clears the fixed nav in normal and memory-only stora
     assert.equal(fallback.temporaryGoalVisible, true, 'the submitted goal exists only in this page session');
     assert.ok(fallback.clearance >= 8, `memory-only mode should leave 8px clearance; got ${JSON.stringify(fallback)}`);
     assert.equal(fallback.storageMethodRestored, true, 'the browser storage method is restored after simulating a failed write');
+  } catch (error) {
+    primaryError = error;
   } finally {
-    socket?.close();
-    if (browser && browser.exitCode === null) {
-      browser.kill('SIGTERM');
-      await Promise.race([new Promise((resolve) => browser.once('exit', resolve)), delay(1000)]);
-      if (browser.exitCode === null) browser.kill('SIGKILL');
-    }
-    await vite.close();
-    await rm(profileDir, { recursive: true, force: true });
+    await runTestTeardown([
+      () => socket?.close(),
+      () => stopBrowser(browser),
+      () => vite.close(),
+      () => rm(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    ], primaryError);
   }
 });
