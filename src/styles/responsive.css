@@ -147,6 +147,18 @@
     margin-block: 4px 0;
   }
 
+  main.wrap.storage-unavailable {
+    padding-top: 4px;
+  }
+
+  main.wrap.storage-unavailable > .demo-banner {
+    margin-bottom: 6px;
+  }
+
+  main.wrap.storage-unavailable #savings-page > #savings-goals-view > .section-title {
+    margin-top: 4px;
+  }
+
   #portal-view {
     display: block;
   }

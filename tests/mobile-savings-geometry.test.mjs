@@ -1,0 +1,227 @@
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import test from 'node:test';
+import { createServer } from 'vite';
+
+function findChromium() {
+  const candidates = [
+    process.env.CHROME_BIN,
+    process.env.CHROMIUM_BIN,
+    'chromium',
+    'chromium-browser',
+    'google-chrome',
+    'google-chrome-stable'
+  ].filter(Boolean);
+
+  for (const candidate of candidates) {
+    if (candidate.includes('/') && spawnSync('test', ['-x', candidate]).status === 0) return candidate;
+    const result = spawnSync('which', [candidate], { encoding: 'utf8' });
+    if (result.status === 0) return result.stdout.trim();
+  }
+
+  return null;
+}
+
+function waitForDevTools(browser) {
+  return new Promise((resolve, reject) => {
+    let output = '';
+    const timeout = setTimeout(() => reject(new Error(`Chromium did not expose DevTools: ${output}`)), 12000);
+    browser.stderr.setEncoding('utf8');
+    browser.stderr.on('data', (chunk) => {
+      output += chunk;
+      const match = output.match(/DevTools listening on (ws:\/\/[^\s]+)/);
+      if (!match) return;
+      clearTimeout(timeout);
+      resolve(match[1]);
+    });
+    browser.once('error', (error) => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+    browser.once('exit', (code, signal) => {
+      clearTimeout(timeout);
+      reject(new Error(`Chromium exited before DevTools started (${code ?? signal})`));
+    });
+  });
+}
+
+async function connectToPage(browserEndpoint) {
+  const { port } = new URL(browserEndpoint);
+  const targetsResponse = await fetch(`http://127.0.0.1:${port}/json/list`);
+  assert.equal(targetsResponse.ok, true, 'Chromium DevTools target list is available');
+  const targets = await targetsResponse.json();
+  const pageTarget = targets.find((target) => target.type === 'page');
+  assert.ok(pageTarget?.webSocketDebuggerUrl, 'Chromium opened a page target');
+
+  const socket = new WebSocket(pageTarget.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    socket.addEventListener('open', resolve, { once: true });
+    socket.addEventListener('error', reject, { once: true });
+  });
+
+  let nextId = 0;
+  const pending = new Map();
+  socket.addEventListener('message', (event) => {
+    const message = JSON.parse(String(event.data));
+    if (!message.id || !pending.has(message.id)) return;
+    const { resolve, reject } = pending.get(message.id);
+    pending.delete(message.id);
+    if (message.error) reject(new Error(message.error.message));
+    else resolve(message.result);
+  });
+
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = ++nextId;
+    pending.set(id, { resolve, reject });
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+
+  return { socket, send };
+}
+
+async function evaluate(send, expression) {
+  const response = await send('Runtime.evaluate', {
+    expression,
+    returnByValue: true,
+    awaitPromise: true
+  });
+  if (response.exceptionDetails) {
+    throw new Error(response.exceptionDetails.text || 'Browser evaluation failed');
+  }
+  return response.result.value;
+}
+
+const geometryExpression = `(() => {
+  const button = document.querySelector('#savings-goal-submit').getBoundingClientRect();
+  const nav = document.querySelector('.mobile-bottom-nav').getBoundingClientRect();
+  return {
+    warningVisible: !document.querySelector('#demo-storage-status').hidden,
+    buttonBottom: button.bottom,
+    navTop: nav.top,
+    clearance: nav.top - button.bottom,
+    viewport: { width: innerWidth, height: innerHeight }
+  };
+})()`;
+
+test('mobile Savings submit clears the fixed nav in normal and memory-only storage states', { timeout: 30000 }, async (t) => {
+  const chromiumPath = findChromium();
+  if (!chromiumPath) {
+    t.skip('Install Chromium or set CHROME_BIN to run the browser geometry regression.');
+    return;
+  }
+
+  const vite = await createServer({
+    configFile: 'vite.config.js',
+    server: { host: '127.0.0.1', port: 0, strictPort: false },
+    clearScreen: false,
+    logLevel: 'silent'
+  });
+  const profileDir = await mkdtemp(join(tmpdir(), 'mh-orbs-mobile-savings-'));
+  let browser;
+  let socket;
+
+  try {
+    await vite.listen();
+    const { port } = vite.httpServer.address();
+    browser = spawn(chromiumPath, [
+      '--headless=new',
+      '--no-sandbox',
+      '--disable-gpu',
+      '--disable-dev-shm-usage',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--remote-debugging-port=0',
+      '--remote-debugging-address=127.0.0.1',
+      `--user-data-dir=${profileDir}`,
+      'about:blank'
+    ], { stdio: ['ignore', 'ignore', 'pipe'] });
+
+    const endpoint = await waitForDevTools(browser);
+    const page = await connectToPage(endpoint);
+    socket = page.socket;
+    const { send } = page;
+
+    await send('Page.enable');
+    await send('Runtime.enable');
+    await send('Emulation.setDeviceMetricsOverride', {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 1,
+      mobile: true
+    });
+    await send('Page.navigate', {
+      url: `http://127.0.0.1:${port}/Business-and-Finance-Club/?page=savings`
+    });
+
+    let ready = false;
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      ready = await evaluate(send, `Boolean(document.querySelector('#savings-goal-submit')) && !document.querySelector('#savings-page').hidden && document.querySelector('#portal-status').textContent.includes('LOCAL LEARNING SIMULATION') && innerWidth === 390 && innerHeight === 844`);
+      if (ready) break;
+      await delay(50);
+    }
+    assert.equal(ready, true, 'Savings page and controller initialize at the requested mobile viewport');
+
+    const normal = await evaluate(send, geometryExpression);
+    assert.equal(normal.warningVisible, false, 'normal storage keeps the fallback warning hidden');
+    assert.ok(normal.clearance >= 8, `normal storage should leave 8px clearance; got ${JSON.stringify(normal)}`);
+
+    const fallback = await evaluate(send, `(() => {
+      const originalSetItemDescriptor = Object.getOwnPropertyDescriptor(Storage.prototype, 'setItem');
+      let result;
+      try {
+        Object.defineProperty(Storage.prototype, 'setItem', {
+          configurable: true,
+          value() { throw new DOMException('Simulated storage failure', 'QuotaExceededError'); }
+        });
+        document.querySelector('#savings-goal-name').value = 'Temporary QA goal';
+        document.querySelector('#savings-goal-target').value = '25.00';
+        document.querySelector('#savings-goal-form').requestSubmit();
+        const button = document.querySelector('#savings-goal-submit').getBoundingClientRect();
+        const nav = document.querySelector('.mobile-bottom-nav').getBoundingClientRect();
+        const warning = document.querySelector('#demo-storage-status').getBoundingClientRect();
+        const heading = document.querySelector('#savings-page > #savings-goals-view > .section-title').getBoundingClientRect();
+        const form = document.querySelector('#savings-goal-form').getBoundingClientRect();
+        result = {
+          warningVisible: !document.querySelector('#demo-storage-status').hidden,
+          warningText: document.querySelector('#demo-storage-status').textContent,
+          temporaryGoalVisible: document.querySelector('#savings-goal-list').textContent.includes('Temporary QA goal'),
+          warningToHeading: heading.top - warning.bottom,
+          headingToForm: form.top - heading.bottom,
+          buttonBottom: button.bottom,
+          navTop: nav.top,
+          clearance: nav.top - button.bottom,
+          viewport: { width: innerWidth, height: innerHeight }
+        };
+      } finally {
+        Object.defineProperty(Storage.prototype, 'setItem', originalSetItemDescriptor);
+      }
+      const restoredSetItemDescriptor = Object.getOwnPropertyDescriptor(Storage.prototype, 'setItem');
+      return {
+        ...result,
+        storageMethodRestored: Object.keys(originalSetItemDescriptor).length === Object.keys(restoredSetItemDescriptor).length
+          && Object.keys(originalSetItemDescriptor).every((key) => originalSetItemDescriptor[key] === restoredSetItemDescriptor[key])
+      };
+    })()`);
+    assert.equal(fallback.warningVisible, true, `a failed storage write reveals the memory-only warning: ${JSON.stringify(fallback)}`);
+    assert.match(fallback.warningText, /memory|page only|disappear/i);
+    assert.ok(fallback.warningToHeading >= 8, `the storage warning should be separated from the Savings heading by 8px; got ${JSON.stringify(fallback)}`);
+    assert.ok(fallback.headingToForm >= 8, `the Savings heading should be separated from the form by 8px; got ${JSON.stringify(fallback)}`);
+    assert.ok(fallback.warningToHeading > fallback.headingToForm, `the fallback layout should leave more space above the Savings heading than below it; got ${JSON.stringify(fallback)}`);
+    assert.equal(fallback.temporaryGoalVisible, true, 'the submitted goal exists only in this page session');
+    assert.ok(fallback.clearance >= 8, `memory-only mode should leave 8px clearance; got ${JSON.stringify(fallback)}`);
+    assert.equal(fallback.storageMethodRestored, true, 'the browser storage method is restored after simulating a failed write');
+  } finally {
+    socket?.close();
+    if (browser && browser.exitCode === null) {
+      browser.kill('SIGTERM');
+      await Promise.race([new Promise((resolve) => browser.once('exit', resolve)), delay(1000)]);
+      if (browser.exitCode === null) browser.kill('SIGKILL');
+    }
+    await vite.close();
+    await rm(profileDir, { recursive: true, force: true });
+  }
+});

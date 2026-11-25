@@ -207,6 +207,8 @@ function freshDemoState() {
 function setStorageNotice() {
   const node = $('demo-storage-status');
   if (!node) return;
+  const main = node.closest('main.wrap');
+  if (main) main.classList.toggle('storage-unavailable', !state.storageAvailable);
   node.hidden = state.storageAvailable;
   node.textContent = state.storageAvailable
     ? ''
