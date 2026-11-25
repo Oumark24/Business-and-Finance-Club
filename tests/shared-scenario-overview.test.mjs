@@ -89,12 +89,12 @@ test('shared scenarios lead the Overview content and section-jump navigation', (
   ]);
 });
 
-test('Admin settings explain that app demo reset preserves scenario plans and Look Studio settings', () => {
+test('Admin settings explain that simulation reset preserves scenario plans and Look Studio settings', () => {
   const resetCard = [...renderedDocument.querySelectorAll('.admin-setting-card')]
     .find((card) => card.querySelector('h3')?.textContent.trim() === 'Reset is available');
   assert.ok(resetCard, 'the Admin settings include reset guidance');
   const guidance = resetCard.querySelector('.admin-module-copy')?.textContent ?? '';
-  assert.match(guidance, /reset app demo data/i);
+  assert.match(guidance, /reset simulation data/i);
   assert.match(guidance, /saved scenario plans/i);
   assert.match(guidance, /look studio settings.*(?:kept|preserved)/i);
 });

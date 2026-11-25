@@ -16,20 +16,20 @@
       </span>
     </a>
     <div class="top-right">
-      <span class="pill demo-status-pill"><span class="pill-dot" aria-hidden="true"></span>Solo testing · this browser</span>
+      <span class="pill demo-status-pill"><span class="pill-dot" aria-hidden="true"></span>Local simulation</span>
       <div class="user-area" id="user-area" hidden>
         <span class="avatar" id="user-avatar" aria-hidden="true">D</span>
-        <span class="user-email" id="user-email">Solo testing · this browser</span>
+        <span class="user-email" id="user-email">Local simulation profile</span>
         <label class="demo-persona-label" for="demo-persona-select">
-          <span>Testing profile</span>
-          <select class="control demo-persona-select" id="demo-persona-select" aria-label="Choose a local testing profile">
-            <option value="test-student">Local Student · Member</option>
-            <option value="test-admin">Local Admin · Admin</option>
+          <span>Learning profile</span>
+          <select class="control demo-persona-select" id="demo-persona-select" aria-label="Choose a learning profile">
+            <option value="test-student">Student view</option>
+            <option value="test-admin">Admin view</option>
           </select>
         </label>
-        <button class="btn btn-secondary" id="reset-demo-button" type="button" aria-label="Reset this browser’s app demo data">
+        <button class="btn btn-secondary" id="reset-demo-button" type="button" aria-label="Reset this browser’s simulation data">
           <Icon name="RefreshCw" size={16} />
-          <span>Reset app demo data</span>
+          <span>Reset simulation data</span>
         </button>
       </div>
     </div>

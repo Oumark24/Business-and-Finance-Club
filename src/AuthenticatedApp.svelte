@@ -66,10 +66,10 @@
   <main class="wrap">
     <ConnectivityBanner />
     <div class="status-box demo-banner" role="note">
-      <strong>Solo testing mode · local data.</strong> This working app stores fictional sample members, balances, prices, trades, and ideas only in this browser. Nothing is shared or synced, and browser storage is not secure account storage. Do not enter personal or financial information.
+      <strong>Local learning simulation · browser only.</strong> MH Orbs combines student and club tools with a finance-learning simulation. Fictional profiles, balances, prices, and activity stay in this browser; the club roster starts blank. Nothing is shared or synced, and browser storage is not secure account storage. Do not enter personal or financial information.
     </div>
     <p class="small demo-storage-status" id="demo-storage-status" role="status" aria-live="polite">Changes are stored only in this browser.</p>
-    <section id="portal-view" aria-label="MH Orbs local testing app">
+    <section id="portal-view" aria-label="MH Orbs student and club tools">
       <SideNavigation />
       <button class="nav-backdrop" id="nav-backdrop" type="button" aria-label="Close navigation" aria-hidden="true" tabindex="-1" hidden></button>
       <MobileBottomNavigation />
@@ -81,7 +81,7 @@
       <ProfilePage />
       <AdminPage />
       <LookStudioPage />
-      <div class="status-box" id="portal-status" role="status" aria-live="polite">Local testing actions affect only this browser.</div>
+      <div class="status-box" id="portal-status" role="status" aria-live="polite">Local learning simulation · browser-only data.</div>
     </section>
     <div class="status-box error startup-status" id="startup-status" role="status" aria-live="polite" hidden></div>
   </main>

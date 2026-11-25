@@ -106,11 +106,10 @@ const state = {
   tradeFeeBps: 50,
   savingsGoals: [],
   proposals: [],
-  adminMembers: [],
   publicRoster: createEmptyPublicRoster(),
   publicRosterStatus: 'empty',
   editingGoalId: null,
-  adminActivePanel: 'overview',
+  adminActivePanel: 'members',
   storageAvailable: true
 };
 let activePortalPage = 'overview';
@@ -179,8 +178,8 @@ function normalizeEconomyProfile(value) {
 function freshDemoState() {
   const now = new Date().toISOString();
   const members = [
-    { id: 'test-student', display_name: 'Test Student', role: 'member', wallet_cents: 150000, savings_cents: 0 },
-    { id: 'test-admin', display_name: 'Test Admin', role: 'admin', wallet_cents: 150000, savings_cents: 0 },
+    { id: 'test-student', display_name: 'Student', role: 'member', wallet_cents: 150000, savings_cents: 0 },
+    { id: 'test-admin', display_name: 'Admin', role: 'admin', wallet_cents: 150000, savings_cents: 0 },
     { id: 'sample-jordan', display_name: 'Sample Jordan', role: 'member', wallet_cents: 125000, savings_cents: 12000 },
     { id: 'sample-riley', display_name: 'Sample Riley', role: 'officer', wallet_cents: 98000, savings_cents: 25000 },
     { id: 'sample-casey', display_name: 'Sample Casey', role: 'treasurer', wallet_cents: 112500, savings_cents: 5000 }
@@ -233,9 +232,9 @@ function normalizeDemoState(value) {
   }
   if (!members.some((member) => member.id === 'test-student') || !members.some((member) => member.id === 'test-admin')) return null;
   for (const member of members) {
-    member.display_name = String(member.display_name || 'Sample Member');
-    if (member.id === 'test-student' && member.display_name === 'Demo Student') member.display_name = 'Test Student';
-    if (member.id === 'test-admin' && member.display_name === 'Demo Admin') member.display_name = 'Test Admin';
+    member.display_name = String(member.display_name || 'Simulation profile');
+    if (member.id === 'test-student' && ['Demo Student', 'Test Student'].includes(member.display_name)) member.display_name = 'Student';
+    if (member.id === 'test-admin' && ['Demo Admin', 'Test Admin'].includes(member.display_name)) member.display_name = 'Admin';
     member.role = roleLabel[member.role] ? member.role : 'member';
     member.wallet_cents = Number.isSafeInteger(member.wallet_cents) ? member.wallet_cents : 0;
     member.savings_cents = Number.isSafeInteger(member.savings_cents) ? member.savings_cents : 0;
@@ -299,12 +298,6 @@ function syncStateFromDemo() {
   state.recentTrades = state.member.trades;
   state.market = state.demo.market;
   state.quoteBySymbol = new Map(state.market.quotes.map((quote) => [quote.symbol, quote]));
-  state.adminMembers = state.demo.members.map((member) => ({
-    member_id: member.id,
-    member_role: member.role,
-    display_name: member.display_name,
-    created_at: member.created_at
-  }));
 }
 
 function setMessage(id, message, kind = '') {
@@ -463,10 +456,10 @@ function showPortalPage(page = 'overview') {
   setMobileNav(false);
 }
 
-function showAdminPanel(panelName = 'overview') {
+function showAdminPanel(panelName = 'members') {
   if (state.member?.role !== 'admin') return;
-  const allowed = new Set(['overview', 'members', 'modules', 'settings']);
-  state.adminActivePanel = allowed.has(panelName) ? panelName : 'overview';
+  const allowed = new Set(['members', 'modules', 'settings']);
+  state.adminActivePanel = allowed.has(panelName) ? panelName : 'members';
   document.querySelectorAll('[data-admin-panel]').forEach((panel) => {
     panel.hidden = panel.dataset.adminPanel !== state.adminActivePanel;
   });
@@ -485,7 +478,7 @@ function renderBalances() {
   $('wallet-label').textContent = 'Local wallet · fictional balance';
   $('savings-label').textContent = 'Local savings · fictional balance';
   $('wallet-caption').textContent = 'Fictional Orbs saved only in this browser';
-  $('savings-caption').textContent = 'A local testing balance; not a real account';
+  $('savings-caption').textContent = 'Fictional practice balance · not a real account';
 }
 
 function renderCareer(economy) {
@@ -795,60 +788,12 @@ function renderRecipientOptions() {
   const select = $('recipient-id');
   if (!select) return;
   const previous = select.value;
-  const options = [createOption('Choose a sample member', '')];
+  const options = [createOption('Choose a simulation profile', '')];
   for (const member of state.demo.members.filter((item) => item.id !== state.member.id)) {
     options.push(createOption(`${member.display_name} · ${member.id}`, member.id));
   }
   select.replaceChildren(...options);
   if (state.demo.members.some((member) => member.id === previous && member.id !== state.member.id)) select.value = previous;
-}
-
-function renderAdminSummary() {
-  const counts = { member: 0, officer: 0, treasurer: 0, admin: 0 };
-  for (const member of state.adminMembers) if (Object.hasOwn(counts, member.member_role)) counts[member.member_role]++;
-  $('admin-count-members').textContent = String(state.adminMembers.length);
-  $('admin-count-admins').textContent = String(counts.admin);
-  $('admin-count-officers').textContent = String(counts.officer);
-  $('admin-count-treasurers').textContent = String(counts.treasurer);
-}
-
-function renderAdminMemberList() {
-  const list = $('admin-member-list');
-  const search = $('admin-member-search').value.trim().toLocaleLowerCase();
-  const roleFilter = $('admin-role-filter').value;
-  const filtered = state.adminMembers.filter((member) => {
-    const role = String(member.member_role || '');
-    const matchesRole = roleFilter === 'all' || role === roleFilter;
-    const searchable = `${member.display_name || ''} ${member.member_id || ''} ${roleLabel[role] || role}`.toLocaleLowerCase();
-    return matchesRole && (!search || searchable.includes(search));
-  });
-  $('admin-roster-meta').textContent = `Showing ${filtered.length} of ${state.adminMembers.length} fictional sample members · browser-local only`;
-  if (!filtered.length) {
-    list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No sample members match those filters.' }));
-    return;
-  }
-  const fragment = document.createDocumentFragment();
-  for (const member of filtered) {
-    const isSelf = member.member_id === state.member.id;
-    const row = document.createElement('div'); row.className = 'admin-member-row'; row.dataset.self = String(isSelf);
-    const info = document.createElement('div'); info.className = 'admin-member-info';
-    const name = document.createElement('strong'); name.textContent = `${member.display_name}${isSelf ? ' (testing profile)' : ''}`;
-    const detail = document.createElement('span');
-    const date = new Date(member.created_at);
-    detail.textContent = `Sample ID: ${member.member_id} · ${Number.isNaN(date.getTime()) ? 'sample record' : `Added ${date.toLocaleDateString()}`}`;
-    const badge = document.createElement('span'); badge.className = 'admin-member-role'; badge.textContent = roleLabel[member.member_role] || member.member_role;
-    info.append(name, detail, badge);
-    const controls = document.createElement('div'); controls.className = 'admin-member-controls';
-    const select = document.createElement('select'); select.className = 'control';
-    select.setAttribute('aria-label', `Local test role for ${member.display_name}`); select.dataset.currentRole = member.member_role;
-    for (const role of roles) select.append(createOption(role.label, role.value));
-    select.value = member.member_role;
-    const save = document.createElement('button'); save.className = 'btn btn-secondary'; save.type = 'button';
-    save.textContent = isSelf ? 'Testing profile' : 'Save local role'; save.dataset.memberId = member.member_id;
-    save.disabled = isSelf; select.disabled = isSelf;
-    controls.append(select, save); row.append(info, controls); fragment.append(row);
-  }
-  list.replaceChildren(fragment);
 }
 
 function renderPublicRoster() {
@@ -862,7 +807,7 @@ function renderPublicRoster() {
   if (state.publicRosterStatus === 'invalid') {
     meta.textContent = 'Saved roster data is unreadable and was left unchanged; editing is disabled to avoid overwriting it.';
   } else if (state.publicRosterStatus === 'unavailable') {
-    meta.textContent = 'Browser storage is unavailable; this local draft cannot be saved right now.';
+    meta.textContent = 'Browser storage is unavailable; the local roster cannot be saved right now.';
   } else {
     const count = state.publicRoster.entries.length;
     meta.textContent = `${count} ${count === 1 ? 'entry' : 'entries'} · saved only in this browser · not shared`;
@@ -871,7 +816,7 @@ function renderPublicRoster() {
   if (!state.publicRoster.entries.length) {
     list.replaceChildren(Object.assign(document.createElement('div'), {
       className: 'empty',
-      textContent: 'No entries in this browser-local draft yet.'
+      textContent: 'No members yet. Add a public alias to start the club roster.'
     }));
     return;
   }
@@ -886,7 +831,7 @@ function renderPublicRoster() {
     const alias = document.createElement('strong');
     alias.textContent = entry.alias;
     const detail = document.createElement('span');
-    detail.textContent = 'Browser-local draft alias · not linked to the fictional sample roster';
+    detail.textContent = 'Public alias · saved only in this browser, not shared';
     const badge = document.createElement('span');
     badge.className = 'admin-member-role';
     badge.textContent = PUBLIC_ROSTER_ROLE_OPTIONS.find(({ value }) => value === entry.role)?.label || 'Member';
@@ -897,8 +842,8 @@ function renderPublicRoster() {
     const remove = document.createElement('button');
     remove.className = 'btn btn-secondary';
     remove.type = 'button';
-    remove.textContent = 'Remove draft entry';
-    remove.setAttribute('aria-label', `Remove ${entry.alias} from the browser-local public roster draft`);
+    remove.textContent = 'Remove from roster';
+    remove.setAttribute('aria-label', `Remove ${entry.alias} from the browser-local public roster`);
     remove.dataset.publicRosterRemove = entry.id;
     remove.disabled = !canEdit;
     controls.append(remove);
@@ -912,7 +857,7 @@ function onPublicRosterSubmit(event) {
   event.preventDefault();
   if (state.member.role !== 'admin') return;
   if (!['empty', 'loaded'].includes(state.publicRosterStatus)) {
-    setMessage('public-roster-message', 'The saved local draft is unavailable or invalid, so no change was made.', 'error');
+    setMessage('public-roster-message', 'Saved roster data is unavailable or invalid, so no change was made.', 'error');
     return;
   }
 
@@ -923,11 +868,11 @@ function onPublicRosterSubmit(event) {
   });
   if (!result.ok) {
     const message = result.error === 'invalid-roster'
-      ? 'The saved local draft is invalid, so no change was made.'
+      ? 'Saved roster data is invalid, so no change was made.'
       : result.error === 'roster-full'
-        ? 'This browser-local draft has reached its entry limit.'
+        ? 'This browser-local roster has reached its entry limit.'
         : result.error === 'duplicate-id'
-          ? 'That local draft ID is already in use; please try again.'
+          ? 'That local roster ID is already in use; please try again.'
           : 'Enter a public alias of 1–40 characters and choose a listed club role.';
     setMessage('public-roster-message', message, 'error');
     return;
@@ -935,7 +880,7 @@ function onPublicRosterSubmit(event) {
 
   const saved = savePublicRoster(result.roster, getBrowserStorage());
   if (!saved.ok) {
-    setMessage('public-roster-message', 'Browser storage could not save this draft; check storage settings and try again.', 'error');
+    setMessage('public-roster-message', 'Browser storage could not save this roster entry; check storage settings and try again.', 'error');
     return;
   }
 
@@ -943,7 +888,7 @@ function onPublicRosterSubmit(event) {
   state.publicRosterStatus = 'loaded';
   $('public-roster-form').reset();
   renderPublicRoster();
-  setMessage('public-roster-message', 'Saved in this browser only. This draft has not been shared with the club.', 'success');
+  setMessage('public-roster-message', 'Added to this browser only. This roster is not shared with the club.', 'success');
 }
 
 function onPublicRosterRemove(event) {
@@ -951,24 +896,24 @@ function onPublicRosterRemove(event) {
   if (!button || state.member.role !== 'admin' || !['empty', 'loaded'].includes(state.publicRosterStatus)) return;
   const entry = state.publicRoster.entries.find(({ id }) => id === button.dataset.publicRosterRemove);
   if (!entry) return;
-  if (!window.confirm(`Remove “${entry.alias}” from this browser-local roster draft? This does not change the fictional sample roster or any shared club data.`)) return;
+  if (!window.confirm(`Remove “${entry.alias}” from this browser-local roster? This does not change simulation data or any shared club data.`)) return;
 
   const updatedRoster = removePublicRosterEntry(state.publicRoster, entry.id);
   if (!updatedRoster) {
-    setMessage('public-roster-message', 'The saved local draft is invalid, so no change was made.', 'error');
+    setMessage('public-roster-message', 'Saved roster data is invalid, so no change was made.', 'error');
     return;
   }
 
   const saved = savePublicRoster(updatedRoster, getBrowserStorage());
   if (!saved.ok) {
-    setMessage('public-roster-message', 'Browser storage could not save this change; the draft entry was not removed.', 'error');
+    setMessage('public-roster-message', 'Browser storage could not save this change; the roster entry was not removed.', 'error');
     return;
   }
 
   state.publicRoster = saved.roster;
   state.publicRosterStatus = 'loaded';
   renderPublicRoster();
-  setMessage('public-roster-message', 'Removed from this browser-local draft only.', 'success');
+  setMessage('public-roster-message', 'Removed from this browser-local roster only.', 'success');
 }
 
 function renderActivity() {
@@ -995,7 +940,7 @@ function renderActivity() {
     const meta = document.createElement('div'); meta.className = 'activity-meta';
     const date = new Date(entry.created_at);
     const kind = {
-      move: 'Local account move', trade: 'Fictional trade', transfer: 'Local testing transfer', opening: 'Sample starting balance',
+      move: 'Simulation account move', trade: 'Fictional trade', transfer: 'Practice transfer', opening: 'Fictional starting balance',
       paycheck: 'Fictional game paycheck', tax: 'In-app tax withholding', rent: 'Simulated room-share rent',
       transit: 'Simulated transit bill', food: 'Simulated food bill', utilities: 'Simulated utilities bill',
       'business-startup': 'Fictional business launch cost', 'business-settlement': 'Fictional monthly business P&L',
@@ -1170,7 +1115,7 @@ function renderSavingsGoals() {
     actions.append(edit, remove); header.append(title, actions);
     const detail = document.createElement('div'); detail.className = 'goal-progress-label';
     detail.textContent = `${formatOrbs(balance)} of ${formatOrbs(target)} · ${progress}% · ${isFundedGoal ? 'goal funds reserved' : 'legacy shared savings display'}`;
-    const bar = document.createElement('progress'); bar.className = 'goal-progress'; bar.max = 100; bar.value = progress; bar.setAttribute('aria-label', `${goal.goal_name}: ${progress}% of local testing target`);
+    const bar = document.createElement('progress'); bar.className = 'goal-progress'; bar.max = 100; bar.value = progress; bar.setAttribute('aria-label', `${goal.goal_name}: ${progress}% of local simulation target`);
     const contributionForm = document.createElement('form');
     contributionForm.className = 'goal-contribution-form';
     contributionForm.dataset.goalContribution = 'true';
@@ -1211,7 +1156,7 @@ function renderSavingsGoals() {
 function renderProposals() {
   const list = $('proposal-list');
   if (!state.proposals.length) {
-    list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No local testing ideas yet. Add one to see how the form works.' }));
+    list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No practice ideas yet. Add one to try the simulation form.' }));
     return;
   }
   const fragment = document.createDocumentFragment();
@@ -1285,13 +1230,14 @@ function renderSavingsPlanner() {
 
 function renderProfile() {
   $('member-name').textContent = state.member.display_name;
-  $('club-label').textContent = 'Business & Finance Club · local testing';
-  $('role-pill').textContent = `${roleLabel[state.member.role] || 'Member'} · local testing`;
+  const profileRole = roleLabel[state.member.role] || 'Member';
+  $('club-label').textContent = 'Business & Finance Club · learning simulation';
+  $('role-pill').textContent = `${profileRole} · local simulation`;
   $('profile-name').textContent = state.member.display_name;
-  $('profile-role').textContent = `${roleLabel[state.member.role] || 'Member'} (local testing)`;
+  $('profile-role').textContent = `${profileRole} · local simulation profile`;
   $('profile-id').textContent = state.member.id;
-  $('account-access-value').textContent = 'Browser-local testing · no account or sign-in';
-  $('user-email').textContent = 'Browser-local testing';
+  $('account-access-value').textContent = 'Browser-local only · no account or sign-in';
+  $('user-email').textContent = `${state.member.display_name} · local profile`;
   $('user-avatar').textContent = state.member.display_name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() || '').join('') || 'D';
   const wealth = calculateMemberWealth({
     walletCents: state.member.wallet_cents,
@@ -1426,39 +1372,37 @@ function renderAll() {
   renderProposals();
   renderSavingsGoals();
   renderSavingsPlanner();
-  renderAdminSummary();
   if (state.member.role === 'admin') {
-    renderAdminMemberList();
     renderPublicRoster();
   }
   showAdminPanel(state.adminActivePanel);
   $('portal-summary').textContent = 'Fictional data for this browser only · not shared with club members.';
-  $('wallet-actions-help').textContent = 'Local actions change only browser-local sample data.';
-  $('transfer-intro').textContent = 'Choose a fictional sample member and amount. The change stays in this browser and is not sent to anyone.';
-  $('recipient-help').textContent = 'These sample IDs are local testing records, not real member accounts.';
-  $('recipient-id').previousElementSibling.textContent = 'Sample recipient';
-  $('recipient-id').placeholder = 'Choose a sample member';
-  $('move-intro').textContent = 'Try moving fictional Orbs between the local wallet and savings balance. The change is local only.';
+  $('wallet-actions-help').textContent = 'Actions update fictional simulation balances in this browser.';
+  $('transfer-intro').textContent = 'Choose a fictional simulation profile and amount. The change stays in this browser and is not sent to anyone.';
+  $('recipient-help').textContent = 'These are fictional simulation profiles, not club members or accounts.';
+  $('recipient-id').previousElementSibling.textContent = 'Simulation recipient';
+  $('recipient-id').placeholder = 'Choose a simulation profile';
+  $('move-intro').textContent = 'Move fictional Orbs between this profile’s wallet and savings balance. The change is local only.';
   $('goal-list-intro').textContent = 'Goal balances are earmarks within local savings, capped at each target and protected from savings-to-wallet withdrawals. A fictional 2% APR applies to total savings; interest is credited to general savings, not individual goals. Older targets keep their shared-savings display until first funded.';
-  $('trade-intro').textContent = 'Whole shares only. This local version uses fixed fictional prices and updates this browser’s sample balance and positions.';
-  $('positions-intro').textContent = 'Sample positions in this local testing app only.';
-  $('trades-intro').textContent = 'Local records made with fictional fixture prices; no live data or real securities.';
-  $('member-profile-intro').textContent = 'This sample profile exists only in the local testing app. Do not share this sample ID as a real club account.';
-  $('activity-title').textContent = 'Local activity';
-  $('transfer-title').textContent = 'Record a local transfer';
+  $('trade-intro').textContent = 'Whole shares only. This learning simulation uses fixed fictional prices and updates this browser’s practice balance and positions.';
+  $('positions-intro').textContent = 'Fictional positions in this browser’s learning simulation only.';
+  $('trades-intro').textContent = 'Simulation records use fictional prices; no live data or real securities.';
+  $('member-profile-intro').textContent = 'This fictional profile belongs to the local learning simulation, not a club account.';
+  $('activity-title').textContent = 'Simulation activity';
+  $('transfer-title').textContent = 'Record a practice transfer';
   $('move-title').textContent = 'Move between wallet and savings';
-  $('transfer-button').textContent = 'Save local transfer';
-  $('move-button').textContent = 'Save local move';
+  $('transfer-button').textContent = 'Save practice transfer';
+  $('move-button').textContent = 'Save practice move';
   $('trade-button').disabled = false;
   $('trade-button').textContent = 'Save fictional trade';
-  $('proposal-button').textContent = 'Save local testing idea';
-  $('market-disclaimer').textContent = 'Local investing practice only: every asset and price is fictional. Trades change only the sample data in this browser; there is no live market, brokerage, bank connection, cash, or real-money transaction.';
-  $('proposal-disclaimer').textContent = 'Local testing intake only: an idea is saved in this browser and is not sent for review, approval, funding, or launch.';
-  $('proposal-intro').textContent = 'Try entering a fictional business idea. It is stored only in this browser; no club leader receives or reviews it.';
-  $('proposal-list-intro').textContent = 'These ideas are saved in this browser; they are not submissions to the club.';
+  $('proposal-button').textContent = 'Save practice idea';
+  $('market-disclaimer').textContent = 'This finance-learning simulation uses fictional assets and prices. Trades update only this browser’s simulation data; there is no live market, brokerage, bank connection, cash, or real-money transaction.';
+  $('proposal-disclaimer').textContent = 'Simulation only: ideas stay in this browser. They are not submitted for club review, approval, funding, or launch.';
+  $('proposal-intro').textContent = 'Describe a business idea for the simulation. It is stored only in this browser; no club leader receives or reviews it.';
+  $('proposal-list-intro').textContent = 'Ideas saved in this browser are not submissions to the club.';
   $('market-fee-note').textContent = 'Practice fee: 0.50% per trade. The amount is calculated locally from a fixed fictional price.';
   $('portal-status').className = 'status-box';
-  $('portal-status').textContent = 'SOLO TESTING · LOCAL DATA · Sample Orbs, members, trades, and proposals stay in this browser and do not affect the real club.';
+  $('portal-status').textContent = 'LOCAL LEARNING SIMULATION · BROWSER ONLY · Fictional profiles, balances, and activity stay in this browser; the club roster remains blank.';
   const persona = $('demo-persona-select');
   if (persona) persona.value = state.member.id;
   setStorageNotice();
@@ -1479,7 +1423,7 @@ function editGoal(goal) {
   $('savings-goal-target').value = `${Math.floor(target / 100)}.${String(target % 100).padStart(2, '0')}`;
   $('savings-goal-submit').textContent = 'Save local changes';
   $('savings-goal-cancel').hidden = false;
-  setMessage('savings-goal-message', 'Editing this browser-local testing goal only.');
+  setMessage('savings-goal-message', 'Editing this browser-local savings target only.');
   $('savings-goal-name').focus();
 }
 
@@ -1768,13 +1712,13 @@ function onTransfer(event) {
   event.preventDefault();
   const recipientId = $('recipient-id').value;
   const recipient = state.demo.members.find((member) => member.id === recipientId);
-  if (!recipient) { setMessage('transfer-message', 'Choose one of the fictional sample members.', 'error'); return; }
-  if (recipient.id === state.member.id) { setMessage('transfer-message', 'Choose another sample member.', 'error'); return; }
+  if (!recipient) { setMessage('transfer-message', 'Choose one of the fictional simulation profiles.', 'error'); return; }
+  if (recipient.id === state.member.id) { setMessage('transfer-message', 'Choose another simulation profile.', 'error'); return; }
   let amount;
   try { amount = parseCents($('transfer-amount').value); }
   catch (error) { setMessage('transfer-message', error.message, 'error'); return; }
-  if (state.member.wallet_cents < amount) { setMessage('transfer-message', 'The local wallet does not have enough sample Orbs.', 'error'); return; }
-  const note = $('transfer-note').value.trim() || 'Local testing transfer';
+  if (state.member.wallet_cents < amount) { setMessage('transfer-message', 'The local wallet does not have enough simulation Orbs.', 'error'); return; }
+  const note = $('transfer-note').value.trim() || 'Practice transfer';
   state.member.wallet_cents -= amount;
   recipient.wallet_cents += amount;
   addActivity(state.member, 'transfer', `Sent ${formatOrbs(amount)} to ${recipient.display_name}: ${note}`, -amount);
@@ -1841,7 +1785,7 @@ function onTrade(event) {
     else state.member.positions.push({ symbol, shares, cost_basis_cents: total, updated_at: new Date().toISOString() });
     addActivity(state.member, 'trade', `Bought ${shares} fictional ${symbol} share${shares === 1 ? '' : 's'}`, -total);
   } else {
-    if (!position || position.shares < shares) { setMessage('trade-message', 'There are not enough sample shares in this local testing app.', 'error'); return; }
+    if (!position || position.shares < shares) { setMessage('trade-message', 'There are not enough practice shares in this profile.', 'error'); return; }
     const proceeds = gross - fee;
     if (proceeds <= 0) { setMessage('trade-message', 'This sample trade is too small after its practice fee.', 'error'); return; }
     if (!Number.isSafeInteger(position.shares) || position.shares < shares
@@ -1885,7 +1829,7 @@ function onGoalSubmit(event) {
   catch (error) { setMessage('savings-goal-message', error.message, 'error'); return; }
   if (state.editingGoalId) {
     const goal = state.member.goals.find((item) => item.id === state.editingGoalId);
-    if (!goal) { setMessage('savings-goal-message', 'That local testing goal no longer exists.', 'error'); return; }
+    if (!goal) { setMessage('savings-goal-message', 'That savings target no longer exists in this profile.', 'error'); return; }
     if (targetCents < contributionBalanceCents(goal)) {
       setMessage('savings-goal-message', `The target cannot be lower than this goal’s ${formatOrbs(contributionBalanceCents(goal))} saved balance.`, 'error');
       return;
@@ -1999,38 +1943,19 @@ function onProposalSubmit(event) {
 function setDemoPersona(memberId) {
   if (!['test-student', 'test-admin'].includes(memberId)) return;
   state.demo.active_member_id = memberId;
-  state.adminActivePanel = 'overview';
-  renderLocalState('Switched the local testing profile. The role has no effect on any real account or permission.');
+  state.adminActivePanel = 'members';
+  renderLocalState('Switched the local learning profile. This view does not sign you in or grant real permissions.');
   showPortalPage('overview');
 }
 
 function resetLocalDemo() {
-  if (!window.confirm('Reset this browser’s MH Orbs app demo data to its original state? Saved scenario plans for each profile and Look Studio settings will be kept.')) return;
+  if (!window.confirm('Reset this browser’s MH Orbs simulation data to its initial state? Saved scenario plans for each profile and Look Studio settings will be kept.')) return;
   try { window.localStorage.removeItem(STORAGE_KEY); state.storageAvailable = true; }
   catch { state.storageAvailable = false; }
   state.demo = freshDemoState();
-  state.adminActivePanel = 'overview';
-  renderLocalState('This browser’s app demo data has been reset. Saved scenario plans for each profile and Look Studio settings were kept.');
+  state.adminActivePanel = 'members';
+  renderLocalState('This browser’s simulation data has been reset. Saved scenario plans for each profile and Look Studio settings were kept.');
   showPortalPage('overview');
-}
-
-function renderAdminAfterRoleChange(memberId, newRole, select, button) {
-  const sample = state.demo.members.find((item) => item.id === memberId);
-  if (!sample || sample.id === state.member.id) return;
-  if (!roleLabel[newRole]) { setMessage('admin-role-message', 'Choose one of the available local test roles.', 'error'); return; }
-  const currentRole = sample.role;
-  if (currentRole === newRole) return;
-  const adminCount = state.demo.members.filter((item) => item.role === 'admin').length;
-  if (currentRole === 'admin' && newRole !== 'admin' && adminCount <= 1) {
-    select.value = currentRole; button.disabled = true;
-    setMessage('admin-role-message', 'The sample roster keeps one local admin profile; this local test does not grant real permissions.', 'error'); return;
-  }
-  if (!window.confirm(`Change ${sample.display_name} from ${roleLabel[currentRole]} to ${roleLabel[newRole]} in the fictional roster? This affects only this local testing app and does not change real access.`)) {
-    select.value = currentRole; button.disabled = true; return;
-  }
-  sample.role = newRole;
-  renderLocalState(`Updated the fictional sample role in this browser only. No real permissions changed.`);
-  setMessage('admin-role-message', localSavedMessage(), 'success');
 }
 
 function initialize() {
@@ -2080,7 +2005,7 @@ function initialize() {
     if (!goal) return;
     if (button.dataset.goalAction === 'edit') { editGoal(goal); return; }
     if (button.dataset.goalAction !== 'delete') return;
-    if (!window.confirm(`Delete “${goal.goal_name}” from this browser’s local test data? Its earmark will be released, but the local savings balance will not change.`)) return;
+    if (!window.confirm(`Delete “${goal.goal_name}” from this browser’s simulation data? Its earmark will be released, but the local savings balance will not change.`)) return;
     state.member.goals = state.member.goals.filter((item) => item.id !== goal.id);
     if (state.editingGoalId === goal.id) resetGoalForm();
     renderLocalState();
@@ -2100,26 +2025,8 @@ function initialize() {
       : (current + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length;
     tabs[next].focus(); showAdminPanel(tabs[next].dataset.adminTarget);
   });
-  $('admin-member-search').addEventListener('input', renderAdminMemberList);
-  $('admin-role-filter').addEventListener('change', renderAdminMemberList);
-  $('admin-member-list').addEventListener('change', (event) => {
-    const select = event.target.closest('select[data-current-role]');
-    if (!select) return;
-    const button = select.closest('.admin-member-controls')?.querySelector('button[data-member-id]');
-    if (button) button.disabled = button.dataset.memberId === state.member.id || select.value === select.dataset.currentRole;
-  });
-  $('admin-member-list').addEventListener('click', (event) => {
-    const button = event.target.closest('button[data-member-id]');
-    if (!button || state.member.role !== 'admin') return;
-    const select = button.closest('.admin-member-controls')?.querySelector('select');
-    if (select) renderAdminAfterRoleChange(button.dataset.memberId, select.value, select, button);
-  });
   $('public-roster-form').addEventListener('submit', onPublicRosterSubmit);
   $('public-roster-list').addEventListener('click', onPublicRosterRemove);
-  $('admin-refresh-button').addEventListener('click', () => {
-    renderAdminSummary(); renderAdminMemberList(); renderPublicRoster();
-    setMessage('admin-role-message', 'Sample roster redrawn from this browser’s local testing state; no server was contacted.', 'success');
-  });
   document.addEventListener('mh-orbs:open-nav', () => setMobileNav(true));
   $('mobile-nav-more')?.addEventListener('click', () => setMobileNav(true));
   $('nav-backdrop').addEventListener('click', () => setMobileNav(false, { restoreFocus: true }));
@@ -2258,15 +2165,15 @@ function initialize() {
   window.addEventListener('resize', () => { if (!window.matchMedia?.('(max-width: 760px)')?.matches) setMobileNav(false); });
   $('refresh-button').addEventListener('click', () => {
     renderAll();
-    $('portal-status').textContent = 'Display refreshed from this browser’s local testing state; no server was contacted.';
+    $('portal-status').textContent = 'Display refreshed from this browser’s saved simulation state; no server was contacted.';
   });
   $('copy-id').addEventListener('click', async () => {
     try {
       await window.navigator.clipboard.writeText(state.member.id);
       $('copy-id').textContent = 'Copied';
-      setTimeout(() => { $('copy-id').textContent = 'Copy local test ID'; }, 1300);
+      setTimeout(() => { $('copy-id').textContent = 'Copy simulation key'; }, 1300);
     } catch {
-      $('portal-status').textContent = 'Clipboard is unavailable here; select and copy the sample ID manually.';
+      $('portal-status').textContent = 'Clipboard is unavailable here; select and copy the internal simulation key manually.';
     }
   });
   window.addEventListener('storage', (event) => {

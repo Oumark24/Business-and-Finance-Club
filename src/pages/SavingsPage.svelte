@@ -1,6 +1,6 @@
 <section class="portal-page" id="savings-page" data-portal-page="savings" hidden aria-label="Savings">
   <section id="savings-goals-view" aria-labelledby="savings-goals-title">
-    <div class="section-title"><h2 id="savings-goals-title">Savings goals</h2><span class="muted small" id="goal-section-note">Local testing targets · not synced</span></div>
+    <div class="section-title"><h2 id="savings-goals-title">Savings goals</h2><span class="muted small" id="goal-section-note">Practice targets · browser only</span></div>
     <div class="grid cards-two">
       <form class="panel form-card" id="savings-goal-form">
         <h3>Set a savings target</h3>

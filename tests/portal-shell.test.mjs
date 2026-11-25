@@ -46,8 +46,8 @@ test('server-rendered shell keeps every controller ID and all eight product rout
   }
 });
 
-test('default shell is interactive local testing app without auth walls or backend wiring', () => {
-  assert.match(html, /Solo testing mode · local data/);
+test('default shell is an interactive local learning simulation without auth walls or backend wiring', () => {
+  assert.match(html, /Local learning simulation · browser only/i);
   assert.match(html, /id="demo-persona-select"/);
   assert.match(html, /id="reset-demo-button"/);
   assert.doesNotMatch(html, /id="auth-view"|id="login-form"|Access needed:/i);
@@ -55,6 +55,16 @@ test('default shell is interactive local testing app without auth walls or backe
   for (const selector of ['id="transfer-form"', 'id="move-form"', 'id="trade-form"', 'id="savings-goal-form"', 'id="proposal-form"']) {
     assert.ok(html.includes(selector), `missing local interaction ${selector}`);
   }
+});
+
+test('global shell describes a local learning simulation without presenting the product as a test app', () => {
+  assert.match(html, /Local learning simulation · browser only/i);
+  assert.match(html, /the club roster starts blank/i);
+  assert.match(html, /do not enter personal or financial information/i);
+  assert.match(html, /MH Orbs combines student and club tools/i);
+  assert.match(html, /Choose a learning profile/i);
+  assert.match(html, /Reset simulation data/i);
+  assert.doesNotMatch(html, /Solo testing mode|local testing app|local testing profile|browser-local testing mode|app demo data|Test Student|Test Admin/i);
 });
 
 test('Look Studio keeps its existing 14 style controls and accessible editor regions', () => {
@@ -114,7 +124,12 @@ test('mobile navigation keeps four quick routes and exposes an accessible More c
 
 test('Admin and Look Studio tabpanels are connected to their tabs and Svelte components compile cleanly', async () => {
   const panels = [...html.matchAll(/<([a-z][a-z0-9-]*)\b([^>]*)\brole="tabpanel"([^>]*)>/g)];
-  assert.equal(panels.length, 8);
+  const panelIds = panels.map(([, , beforeRole, afterRole]) => `${beforeRole}${afterRole}`.match(/\bid="([^"]+)"/)?.[1]);
+  const tabButtons = [...html.matchAll(/<button\b[^>]*\brole="tab"[^>]*>/g)].map(([button]) => button);
+  const tabPanelIds = tabButtons.map((button) => button.match(/\baria-controls="([^"]+)"/)?.[1]);
+  assert.ok(panelIds.every(Boolean), 'every tabpanel has an ID');
+  assert.ok(tabPanelIds.every(Boolean), 'every tab names its controlled panel');
+  assert.deepEqual([...tabPanelIds].sort(), [...panelIds].sort(), 'each tab controls one rendered panel, without stale or duplicate targets');
   for (const [, tag, beforeRole, afterRole] of panels) {
     const attributes = `${beforeRole}${afterRole}`;
     const panelId = attributes.match(/\bid="([^"]+)"/)?.[1];

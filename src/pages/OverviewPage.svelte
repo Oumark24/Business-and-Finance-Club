@@ -235,8 +235,8 @@
 <section class="portal-page" id="overview-page" data-portal-page="overview" aria-label="Overview">
   <div class="dashboard-head">
     <div>
-      <h1>Welcome, <span id="member-name">Test Student</span></h1>
-      <p class="dashboard-context"><strong id="club-label">Business &amp; Finance Club · local testing</strong><span class="dashboard-context-separator" aria-hidden="true">·</span><span id="portal-summary">Fictional data for this browser only.</span></p>
+      <h1>Welcome, <span id="member-name">Student</span></h1>
+      <p class="dashboard-context"><strong id="club-label">Business &amp; Finance Club · learning simulation</strong><span class="dashboard-context-separator" aria-hidden="true">·</span><span id="portal-summary">Fictional data for this browser only.</span></p>
     </div>
     <span class="pill" id="role-pill">Member · local</span>
   </div>
@@ -249,7 +249,7 @@
     <article class="panel balance-card savings">
       <div class="balance-label" id="savings-label">Local savings · fictional balance</div>
       <div class="balance-amount" id="savings-balance">◈0.00</div>
-      <div class="balance-caption" id="savings-caption">A local testing balance; not a real account</div>
+      <div class="balance-caption" id="savings-caption">Fictional practice balance · not a real account</div>
     </article>
   </div>
 
@@ -648,19 +648,19 @@
     <p class="economy-policy-note">The reserve uses the Overview’s available wallet and savings not assigned to goals. The scenario repeats the same monthly shock; it excludes future income changes, business cash, and investments. Sliders are temporary and change no balances or saved state. {BUDGET_STRESS_POLICY_NOTE}</p>
   </section>
 
-  <div class="section-title"><h2>Wallet actions</h2><span class="muted small" id="wallet-actions-help">Local actions change only browser-stored sample data.</span></div>
+  <div class="section-title"><h2>Wallet actions</h2><span class="muted small" id="wallet-actions-help">Actions update fictional simulation balances in this browser.</span></div>
   <div class="grid cards-two">
     <form class="panel form-card" id="transfer-form">
-      <h3 id="transfer-title">Record a local transfer</h3>
-      <div class="card-intro" id="transfer-intro">Choose a fictional sample member and amount. The change stays in this browser and is not sent to anyone.</div>
+      <h3 id="transfer-title">Record a practice transfer</h3>
+      <div class="card-intro" id="transfer-intro">Choose a fictional simulation profile and amount. The change stays in this browser and is not sent to anyone.</div>
       <div class="field">
-        <label for="recipient-id">Sample recipient</label>
+        <label for="recipient-id">Simulation recipient</label>
         <select class="control" id="recipient-id" name="recipient" aria-describedby="recipient-help" required>
-          <option value="">Choose a sample member</option>
+          <option value="">Choose a simulation profile</option>
           <option value="sample-jordan">Sample Jordan · sample-jordan</option>
           <option value="sample-riley">Sample Riley · sample-riley</option>
         </select>
-        <span class="muted small" id="recipient-help">These are local test records, not real member accounts.</span>
+        <span class="muted small" id="recipient-help">These are fictional simulation profiles, not club members or accounts.</span>
       </div>
       <div class="form-row">
         <div class="field">
@@ -672,7 +672,7 @@
           <input class="control" id="transfer-note" name="note" maxlength="240" placeholder="Optional">
         </div>
       </div>
-      <button class="btn btn-primary full" type="submit" id="transfer-button">Save local transfer</button>
+      <button class="btn btn-primary full" type="submit" id="transfer-button">Save practice transfer</button>
       <div class="form-message" id="transfer-message" role="status" aria-live="polite"></div>
     </form>
 
@@ -690,7 +690,7 @@
         <label for="move-amount">Amount (fictional Orbs)</label>
         <input class="control" id="move-amount" name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" required>
       </div>
-      <button class="btn btn-secondary full" type="submit" id="move-button">Save local move</button>
+      <button class="btn btn-secondary full" type="submit" id="move-button">Save practice move</button>
       <div class="form-message" id="move-message" role="status" aria-live="polite"></div>
     </form>
   </div>

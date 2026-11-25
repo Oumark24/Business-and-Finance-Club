@@ -5,7 +5,7 @@
     <div class="grid cards-two">
       <article class="panel market-card" aria-labelledby="market-title">
         <h3 id="market-title">Fictional classroom market</h3>
-        <div class="card-intro">Every company and price below is invented for this local testing app. These are not live quotes or real securities.</div>
+        <div class="card-intro">Every company and price in this learning simulation is fictional, not a live quote or real security.</div>
         <div class="market-table-wrap">
           <table class="market-table">
             <thead><tr><th scope="col">Asset</th><th scope="col">Fictional price &amp; move</th><th scope="col">Scenario</th></tr></thead>
@@ -54,6 +54,6 @@
         <div id="trade-history" class="activity-list"><div class="empty">No local trades are recorded yet.</div></div>
       </section>
     </div>
-    <div class="status-box market-disclaimer" id="market-disclaimer">Local investing practice only: every asset and price move is fictional. Prices change only after a game month successfully posts; trades change sample data in this browser. There is no live market, brokerage, bank connection, cash, or real-money transaction.</div>
+    <div class="status-box market-disclaimer" id="market-disclaimer">This finance-learning simulation uses fictional assets and prices. Trades update only this browser’s simulation data; there is no live market, brokerage, bank connection, cash, or real-money transaction.</div>
   </section>
 </section>

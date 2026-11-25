@@ -179,9 +179,12 @@ test('product routes open directly without a login wall and keep unrelated query
   assert.equal(browserWindow.document.querySelector('[data-portal-page="savings"]').hidden, false);
 });
 
-test('local testing starts with a fictional 1,500-Orb wallet and sample roster in browser storage', () => {
+test('the local learning simulation starts with fictional balances and separate practice profiles', () => {
   assert.equal(browserWindow.document.getElementById('wallet-balance').textContent, '◈1,500.00');
-  assert.match(browserWindow.document.querySelector('.demo-banner').textContent, /Solo testing mode · local data/i);
+  assert.match(browserWindow.document.querySelector('.demo-banner').textContent, /Local learning simulation · browser only/i);
+  assert.match(browserWindow.document.querySelector('.demo-banner').textContent, /the club roster starts blank/i);
+  assert.equal(browserWindow.document.getElementById('member-name').textContent, 'Student');
+  assert.doesNotMatch(browserWindow.document.body.textContent, /Solo testing mode|local testing app|browser-local testing mode|app demo data|Test Student|Test Admin/i);
   const demo = storedDemo();
   assert.equal(demo.version, 1);
   assert.equal(demo.active_member_id, 'test-student');
@@ -325,7 +328,7 @@ test('previous local profiles remain unchanged in storage and load after a reloa
   Object.defineProperties(event, { key: { value: DEMO_KEY }, newValue: { value: raw } });
   browserWindow.dispatchEvent(event);
   assert.equal(browserWindow.document.getElementById('profile-id').textContent, 'test-student');
-  assert.equal(browserWindow.document.getElementById('member-name').textContent, 'Test Student');
+  assert.equal(browserWindow.document.getElementById('member-name').textContent, 'Student');
   assert.equal(browserWindow.document.getElementById('wallet-balance').textContent, '◈1,425.00');
   assert.equal(browserWindow.document.getElementById('savings-balance').textContent, '◈327.50');
   assert.equal(browserWindow.document.getElementById('demo-persona-select').value, 'test-student');
@@ -333,7 +336,7 @@ test('previous local profiles remain unchanged in storage and load after a reloa
 
   await reloadAppWithCurrentStorage();
   assert.equal(browserWindow.document.getElementById('profile-id').textContent, 'test-student');
-  assert.equal(browserWindow.document.getElementById('member-name').textContent, 'Test Student');
+  assert.equal(browserWindow.document.getElementById('member-name').textContent, 'Student');
   assert.equal(browserWindow.document.getElementById('wallet-balance').textContent, '◈1,425.00');
   assert.equal(browserWindow.document.getElementById('savings-balance').textContent, '◈327.50');
   assert.equal(browserWindow.document.getElementById('economy-current-month').textContent, 'November 2026');
@@ -666,6 +669,7 @@ test('goal contributions move equal wallet and savings amounts, enforce limits, 
   assert.equal(student.savings_cents, 1000);
 
   browserWindow.document.querySelector('.goal-row button[data-goal-action="edit"]').click();
+  assert.match(browserWindow.document.getElementById('savings-goal-message').textContent, /Editing this browser-local savings target only/i);
   browserWindow.document.getElementById('savings-goal-target').value = '9.00';
   submit('savings-goal-form');
   assert.match(browserWindow.document.getElementById('savings-goal-message').textContent, /cannot be lower/i);
@@ -783,7 +787,7 @@ test('desktop sidebar remains interactive while a closed mobile sidebar stays in
   assert.equal(nav.hasAttribute('inert'), true);
 });
 
-test('public roster draft starts blank, stays browser-local, and remains separate from sample and financial data', async (context) => {
+test('Admin opens on a blank club roster that stays separate from simulation and financial data', async (context) => {
   const rosterKey = 'mh-orbs-public-roster:v1';
   const previousRoster = browserWindow.localStorage.getItem(rosterKey);
   context.after(async () => {
@@ -800,16 +804,22 @@ test('public roster draft starts blank, stays browser-local, and remains separat
   persona.value = 'test-admin';
   persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
   browserWindow.document.getElementById('admin-nav-tab').click();
-  browserWindow.document.querySelector('#admin-tabs [data-admin-target="members"]').click();
+
+  assert.equal(browserWindow.document.querySelector('#admin-panel-members').hidden, false, 'Admin opens on the club roster');
+  assert.equal(browserWindow.document.querySelector('#admin-tabs [data-admin-target="members"]').getAttribute('aria-selected'), 'true');
+  assert.equal(browserWindow.document.getElementById('admin-count-members'), null, 'fictional member counts are not presented as a club roster');
+  assert.equal(browserWindow.document.getElementById('admin-member-list'), null, 'simulation personas have no Admin roster list');
+  assert.doesNotMatch(browserWindow.document.getElementById('admin-tools-view').textContent, /Test Student|Test Admin|Sample Jordan|Sample Riley|Sample Casey/);
+  assert.ok(storedDemo().members.some((member) => member.id === 'sample-jordan'), 'simulation fixtures remain available outside the club roster');
 
   const notice = browserWindow.document.getElementById('public-roster-local-only-notice');
-  assert.ok(notice, 'the separate local-only roster draft is described in the Admin area');
+  assert.ok(notice, 'the local-only roster limitation is described in the Admin area');
   assert.match(notice.textContent, /not shared/i);
   assert.match(notice.textContent, /alias/i);
   assert.match(notice.textContent, /financial/i);
+  assert.match(browserWindow.document.getElementById('public-roster-title').textContent, /club roster/i);
   assert.equal(browserWindow.localStorage.getItem(rosterKey), null, 'the blank default is not seeded into storage');
-  assert.match(browserWindow.document.querySelector('#public-roster-list .empty').textContent, /no entries/i);
-  assert.ok(browserWindow.document.querySelector('#admin-member-list [data-member-id="sample-jordan"]'), 'the fictional sample roster stays in its own panel');
+  assert.match(browserWindow.document.querySelector('#public-roster-list .empty').textContent, /no members/i);
 
   const demoBeforeAdd = browserWindow.localStorage.getItem(DEMO_KEY);
   browserWindow.document.getElementById('public-roster-alias').value = '<b>Atlas</b>';
@@ -827,13 +837,13 @@ test('public roster draft starts blank, stays browser-local, and remains separat
   assert.equal(browserWindow.localStorage.getItem(SHARED_SCENARIO_STORAGE_KEY), scenarioBefore);
   assert.equal(browserWindow.localStorage.getItem(LOOK_KEY), lookBefore);
 
-  const draftRow = browserWindow.document.querySelector('#public-roster-list .admin-member-row');
-  assert.ok(draftRow);
-  assert.equal(draftRow.querySelector('b'), null, 'aliases are rendered as text rather than interpreted as HTML');
-  assert.match(draftRow.textContent, /<b>Atlas<\/b>/);
-  draftRow.querySelector('[data-public-roster-remove]').click();
+  const rosterRow = browserWindow.document.querySelector('#public-roster-list .admin-member-row');
+  assert.ok(rosterRow);
+  assert.equal(rosterRow.querySelector('b'), null, 'aliases are rendered as text rather than interpreted as HTML');
+  assert.match(rosterRow.textContent, /<b>Atlas<\/b>/);
+  rosterRow.querySelector('[data-public-roster-remove]').click();
   assert.equal(JSON.parse(browserWindow.localStorage.getItem(rosterKey)).entries.length, 0);
-  assert.match(browserWindow.document.querySelector('#public-roster-list .empty').textContent, /no entries/i);
+  assert.match(browserWindow.document.querySelector('#public-roster-list .empty').textContent, /no members/i);
   assert.equal(networkCalls, 0);
 });
 
@@ -870,38 +880,25 @@ test('invalid saved public roster data stays unchanged and read-only in the Admi
   assert.equal(browserWindow.localStorage.getItem(rosterKey), invalidRaw);
 });
 
-test('resetting app demo data restores samples, preserves scenario progress, and explains the reset scope', () => {
+test('resetting simulation data restores fictional defaults, preserves scenario progress, and explains the reset scope', () => {
   browserWindow.localStorage.setItem(LOOK_KEY, '{"keep":"look"}');
   const scenarioSave = saveStudentScenarioProgress(browserWindow.localStorage, 'test-student', 'small-test', true);
   assert.equal(scenarioSave.ok, true);
   const savedScenarioBeforeReset = browserWindow.localStorage.getItem(SHARED_SCENARIO_STORAGE_KEY);
-  const persona = browserWindow.document.getElementById('demo-persona-select');
-  persona.value = 'test-admin';
-  persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
-  browserWindow.document.getElementById('admin-nav-tab').click();
-  browserWindow.document.querySelector('#admin-tabs [data-admin-target="members"]').click();
-  const row = browserWindow.document.querySelector('[data-member-id="sample-jordan"]')?.closest('.admin-member-row');
-  assert.ok(row, 'sample member appears in the roster');
-  const role = row.querySelector('select');
-  role.value = 'officer';
-  role.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
-  row.querySelector('button[data-member-id]').click();
-  assert.equal(storedDemo().members.find((member) => member.id === 'sample-jordan').role, 'officer');
-  assert.equal(networkCalls, 0);
 
   const resetButton = browserWindow.document.getElementById('reset-demo-button');
-  assert.match(resetButton.getAttribute('aria-label'), /app demo data/i);
-  assert.match(resetButton.textContent, /app demo data/i);
+  assert.match(resetButton.getAttribute('aria-label'), /simulation data/i);
+  assert.match(resetButton.textContent, /Reset simulation data/i);
   let confirmation = '';
   browserWindow.confirm = (message) => { confirmation = message; return true; };
   resetButton.click();
-  assert.match(confirmation, /app demo data/i);
+  assert.match(confirmation, /simulation data/i);
   assert.match(confirmation, /scenario plans.*(?:kept|preserved)/i);
   assert.equal(browserWindow.document.getElementById('wallet-balance').textContent, '◈1,500.00');
   assert.equal(storedDemo().members.find((member) => member.id === 'sample-jordan').role, 'member');
   assert.equal(browserWindow.localStorage.getItem(LOOK_KEY), '{"keep":"look"}');
   assert.equal(browserWindow.localStorage.getItem(SHARED_SCENARIO_STORAGE_KEY), savedScenarioBeforeReset);
-  assert.match(browserWindow.document.getElementById('portal-status').textContent, /app demo data/i);
+  assert.match(browserWindow.document.getElementById('portal-status').textContent, /simulation data/i);
   assert.match(browserWindow.document.getElementById('portal-status').textContent, /scenario plans.*(?:kept|preserved)/i);
   assert.equal(networkCalls, 0);
   browserWindow.localStorage.removeItem(SHARED_SCENARIO_STORAGE_KEY);
