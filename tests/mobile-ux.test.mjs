@@ -8,6 +8,18 @@ import { readUiPrefs, rememberLastPage, clearUiPrefs } from '../src/lib/ui-prefs
 
 const readProjectFile = (p) => readFileSync(fileURLToPath(new URL(`../${p}`, import.meta.url)), 'utf8');
 
+test('mobile simulation reset button cannot shrink below a 44px touch target', () => {
+  const responsive = readProjectFile('src/styles/responsive.css');
+  const resetRule = responsive.match(/#reset-demo-button\s*\{([^}]*)\}/)?.[1] ?? '';
+  assert.match(resetRule, /(?:^|[;\s])min-width\s*:\s*44px\s*;/);
+});
+
+test('budget stress sliders retain a 44px minimum touch target', () => {
+  const overviewPage = readProjectFile('src/pages/OverviewPage.svelte');
+  const rangeRule = overviewPage.match(/\.budget-stress-range\s*\{([^}]*)\}/)?.[1] ?? '';
+  assert.match(rangeRule, /(?:^|[;\s])min-height\s*:\s*44px\s*;/);
+});
+
 test('formatCents renders dollars, negatives, and fallbacks consistently', () => {
   assert.equal(formatCents(123456), '$1,234.56');
   assert.equal(formatCents(-999), '-$9.99');

@@ -731,7 +731,7 @@
 
   .budget-stress-range {
     width: 100%;
-    min-height: 36px;
+    min-height: 44px;
     margin: 0;
     accent-color: var(--color-text-accent);
   }

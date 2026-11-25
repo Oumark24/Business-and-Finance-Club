@@ -119,6 +119,7 @@
 
   #reset-demo-button {
     width: 44px;
+    min-width: 44px;
     min-height: 44px;
     padding: 7px;
   }
