@@ -1107,7 +1107,7 @@ function renderSavingsGoals() {
     const balance = isFundedGoal ? goal.saved_cents : state.member.savings_cents;
     const contributionBalance = contributionBalanceCents(goal);
     const remaining = Number.isSafeInteger(target) ? Math.max(0, target - contributionBalance) : 0;
-    const contributionLimit = Math.min(remaining, state.member.wallet_cents);
+    const contributionLimit = Math.max(0, Math.min(remaining, state.member.wallet_cents));
     const progress = target > 0 ? Math.max(0, Math.min(100, Math.round((balance / target) * 100))) : 0;
     const row = document.createElement('article'); row.className = 'goal-row';
     const header = document.createElement('div'); header.className = 'goal-header';

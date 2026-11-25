@@ -851,6 +851,18 @@ test('goal contributions reject an insufficient wallet without partially changin
   assert.equal(networkCalls, 0);
 });
 
+test('negative wallet balances never render a negative Savings goal contribution limit', () => {
+  browserWindow.document.getElementById('savings-goal-name').value = 'Negative wallet goal';
+  browserWindow.document.getElementById('savings-goal-target').value = '100.00';
+  submit('savings-goal-form');
+  updateStoredDemo((demo) => { demo.members.find((member) => member.id === 'test-student').wallet_cents = -500; });
+  const form = goalContributionForm('Negative wallet goal');
+  assert.equal(form.elements.amount.max, '0.00');
+  assert.match(form.querySelector('.goal-contribution-help').textContent, /^Up to ◈0\.00\b/);
+  assert.equal(form.querySelector('button[type="submit"]').disabled, true);
+  assert.equal(networkCalls, 0);
+});
+
 test('monthly savings interest is previewed, credited once, persisted on reload, and protected from a duplicate month replay', async () => {
   updateStoredDemo((demo) => { demo.members.find((member) => member.id === 'test-student').savings_cents = 100000; });
   assert.equal(browserWindow.document.getElementById('economy-savings-interest-estimate').textContent, '+◈1.67');
