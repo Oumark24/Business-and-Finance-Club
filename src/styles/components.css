@@ -942,6 +942,10 @@ input[type="color"].control {
   font-size: var(--font-size-xs);
 }
 
+#copy-id-status:empty {
+  margin-top: 0;
+}
+
 .form-message:empty {
   min-height: 0;
 }

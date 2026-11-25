@@ -179,6 +179,56 @@ test('product routes open directly without a login wall and keep unrelated query
   assert.equal(browserWindow.document.querySelector('[data-portal-page="savings"]').hidden, false);
 });
 
+test('copying the simulation key announces success in its own polite status', async () => {
+  const status = browserWindow.document.getElementById('copy-id-status');
+  assert.ok(status, 'the profile has a dedicated copy-result status');
+  assert.equal(status.getAttribute('role'), 'status');
+  assert.equal(status.getAttribute('aria-live'), 'polite');
+  assert.equal(status.getAttribute('aria-atomic'), 'true');
+
+  const descriptor = Object.getOwnPropertyDescriptor(browserWindow.navigator, 'clipboard');
+  let copiedValue = '';
+  Object.defineProperty(browserWindow.navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async (value) => { copiedValue = value; } }
+  });
+  try {
+    browserWindow.document.getElementById('copy-id').click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(copiedValue, 'test-student');
+    assert.equal(status.textContent.trim(), 'Simulation key copied to clipboard.');
+    assert.equal(browserWindow.document.getElementById('copy-id').textContent.trim(), 'Copied');
+    assert.equal(networkCalls, 0);
+    await new Promise((resolve) => setTimeout(resolve, 1350));
+    assert.equal(browserWindow.document.getElementById('copy-id').textContent.trim(), 'Copy simulation key');
+  } finally {
+    if (descriptor) Object.defineProperty(browserWindow.navigator, 'clipboard', descriptor);
+    else delete browserWindow.navigator.clipboard;
+  }
+});
+
+test('copying the simulation key announces clipboard failure beside the control', async () => {
+  const status = browserWindow.document.getElementById('copy-id-status');
+  assert.ok(status, 'the profile has a dedicated copy-result status');
+  assert.equal(status.getAttribute('role'), 'status');
+  assert.equal(status.getAttribute('aria-live'), 'polite');
+
+  const descriptor = Object.getOwnPropertyDescriptor(browserWindow.navigator, 'clipboard');
+  Object.defineProperty(browserWindow.navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async () => { throw new Error('Clipboard denied'); } }
+  });
+  try {
+    browserWindow.document.getElementById('copy-id').click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(status.textContent.trim(), 'Clipboard is unavailable here; select and copy the internal simulation key manually.');
+    assert.equal(networkCalls, 0);
+  } finally {
+    if (descriptor) Object.defineProperty(browserWindow.navigator, 'clipboard', descriptor);
+    else delete browserWindow.navigator.clipboard;
+  }
+});
+
 test('the local learning simulation starts with fictional balances and separate practice profiles', () => {
   assert.equal(browserWindow.document.getElementById('wallet-balance').textContent, '◈1,500.00');
   assert.match(browserWindow.document.querySelector('.demo-banner').textContent, /Local learning simulation · browser only/i);

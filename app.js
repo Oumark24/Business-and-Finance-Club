@@ -2169,12 +2169,14 @@ function initialize() {
     $('portal-status').textContent = 'Display refreshed from this browser’s saved simulation state; no server was contacted.';
   });
   $('copy-id').addEventListener('click', async () => {
+    setMessage('copy-id-status', '');
     try {
       await window.navigator.clipboard.writeText(state.member.id);
       $('copy-id').textContent = 'Copied';
+      setMessage('copy-id-status', 'Simulation key copied to clipboard.', 'success');
       setTimeout(() => { $('copy-id').textContent = 'Copy simulation key'; }, 1300);
     } catch {
-      $('portal-status').textContent = 'Clipboard is unavailable here; select and copy the internal simulation key manually.';
+      setMessage('copy-id-status', 'Clipboard is unavailable here; select and copy the internal simulation key manually.', 'error');
     }
   });
   window.addEventListener('storage', (event) => {

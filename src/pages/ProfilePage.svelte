@@ -6,7 +6,7 @@
     <div class="member-grid">
       <div class="member-fact"><span>Name</span><strong id="profile-name">Student</strong></div>
       <div class="member-fact"><span>View</span><strong id="profile-role">Member · simulation only</strong></div>
-      <div class="member-fact"><span>Internal simulation key</span><div class="id-row"><strong id="profile-id">test-student</strong><button class="copy-btn" id="copy-id" type="button">Copy simulation key</button></div></div>
+      <div class="member-fact"><span>Internal simulation key</span><div class="id-row"><strong id="profile-id">test-student</strong><button class="copy-btn" id="copy-id" type="button">Copy simulation key</button></div><p class="form-message" id="copy-id-status" role="status" aria-live="polite" aria-atomic="true"></p></div>
       <div class="member-fact"><span>Storage</span><strong id="account-access-value">Browser-local only · no account or sign-in</strong></div>
     </div>
   </section>
