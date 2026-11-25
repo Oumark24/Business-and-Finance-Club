@@ -678,3 +678,142 @@ test('mobile Savings submit clears the fixed nav in normal and memory-only stora
     ], primaryError);
   }
 });
+
+
+test('mobile scenario save reveals the complete outcome above the fixed navigation', { timeout: 60000 }, async (t) => {
+  if (process.platform === 'win32') {
+    t.skip('Chromium descendant cleanup uses POSIX process groups; this live browser regression is POSIX-only.');
+    return;
+  }
+
+  const chromiumPath = findChromium();
+  if (!chromiumPath) {
+    t.skip('Install Chromium or set CHROME_BIN to run the browser geometry regression.');
+    return;
+  }
+
+  const vite = await createServer({
+    configFile: 'vite.config.js',
+    server: { host: '127.0.0.1', port: 0, strictPort: false },
+    clearScreen: false,
+    logLevel: 'silent'
+  });
+  const profileDir = await mkdtemp(join(tmpdir(), 'mh-orbs-mobile-scenario-'));
+  let browser;
+  let socket;
+  let primaryError;
+
+  try {
+    await vite.listen();
+    const { port } = vite.httpServer.address();
+    browser = spawn(chromiumPath, [
+      '--headless=new',
+      '--no-sandbox',
+      '--disable-gpu',
+      '--disable-dev-shm-usage',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--remote-debugging-port=0',
+      '--remote-debugging-address=127.0.0.1',
+      `--user-data-dir=${profileDir}`,
+      'about:blank'
+    ], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+
+    const endpoint = await waitForDevTools(browser);
+    const page = await connectToPage(endpoint);
+    socket = page.socket;
+    const { send } = page;
+
+    await send('Page.enable');
+    await send('Runtime.enable');
+    await send('Emulation.setDeviceMetricsOverride', {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 1,
+      mobile: true
+    });
+    await send('Page.navigate', {
+      url: `http://127.0.0.1:${port}/Business-and-Finance-Club/?page=overview`
+    });
+
+    let ready = false;
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      ready = await evaluate(send, `Boolean(document.querySelector('#shared-scenario-save')
+        && !document.querySelector('#overview-page').hidden
+        && document.querySelector('.mobile-bottom-nav')
+        && document.querySelector('#portal-status')?.textContent.startsWith('LOCAL LEARNING SIMULATION · BROWSER ONLY ·')
+        && innerWidth === 390 && innerHeight === 844)`);
+      if (ready) break;
+      await delay(50);
+    }
+    assert.equal(ready, true, 'Overview and the shared-scenario flow initialize at the requested mobile viewport');
+
+    await evaluate(send, `document.querySelector('[data-scenario-select="campus-job-study-plan"]').click()`);
+    let scenarioReady = false;
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      scenarioReady = await evaluate(send, `Boolean(document.querySelector('#shared-scenario-choice-trial-schedule'))`);
+      if (scenarioReady) break;
+      await delay(50);
+    }
+    assert.equal(scenarioReady, true, 'the selected shared scenario renders its student choices');
+    await evaluate(send, `document.querySelector('#shared-scenario-save').scrollIntoView({ block: 'center' })`);
+    await evaluate(send, `(() => {
+      document.querySelector('#shared-scenario-choice-trial-schedule').click();
+      document.querySelector('#shared-scenario-opportunity-accept').click();
+      document.querySelector('#shared-scenario-save').click();
+      return true;
+    })()`);
+
+    let saved = false;
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      saved = await evaluate(send, `Boolean(document.querySelector('#shared-scenario-outcome')
+        && document.querySelector('#shared-scenario-message')?.textContent.includes('Saved for this profile'))`);
+      if (saved) break;
+      await delay(50);
+    }
+    assert.equal(saved, true, 'the selected student plan saves and renders its outcome');
+
+    const geometryExpression = `(() => {
+      const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
+      const outcome = rect('#shared-scenario-outcome');
+      const header = rect('.topbar');
+      const nav = rect('.mobile-bottom-nav');
+      return {
+        headingFocused: document.activeElement.id === 'shared-scenario-outcome-title',
+        outcomeTop: outcome.top,
+        outcomeBottom: outcome.bottom,
+        headerBottom: header.bottom,
+        navTop: nav.top,
+        scrollY
+      };
+    })()`;
+    let geometry;
+    let previousScrollY = null;
+    let stableSamples = 0;
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      geometry = await evaluate(send, geometryExpression);
+      const fullyVisible = geometry.headingFocused
+        && geometry.outcomeTop >= geometry.headerBottom + 8
+        && geometry.outcomeBottom <= geometry.navTop - 8;
+      if (fullyVisible) break;
+      if (previousScrollY !== null && Math.abs(geometry.scrollY - previousScrollY) < 1) stableSamples += 1;
+      else stableSamples = 0;
+      if (stableSamples >= 6) break;
+      previousScrollY = geometry.scrollY;
+      await delay(50);
+    }
+
+    assert.equal(geometry.headingFocused, true, `the saved outcome heading should receive focus; got ${JSON.stringify(geometry)}`);
+    assert.ok(geometry.outcomeTop >= geometry.headerBottom + 8, `the saved outcome should clear the sticky header; got ${JSON.stringify(geometry)}`);
+    assert.ok(geometry.outcomeBottom <= geometry.navTop - 8, `the complete outcome should clear the fixed mobile navigation; got ${JSON.stringify(geometry)}`);
+  } catch (error) {
+    primaryError = error;
+  } finally {
+    await runTestTeardown([
+      () => socket?.close(),
+      () => stopBrowser(browser),
+      () => vite.close(),
+      () => rm(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    ], primaryError);
+  }
+});

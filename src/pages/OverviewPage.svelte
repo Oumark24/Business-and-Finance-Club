@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { BUDGET_STRESS_POLICY_NOTE, simulateMonthlyBudgetStress } from '../sim/budget-stress.js';
   import { buildScenarioReflectionPrompt, getStudentOpportunity, loadStudentScenarioProgress, resolveStudentTwist, saveStudentScenarioProgress, SHARED_SCENARIO, SHARED_SCENARIOS } from '../sim/shared-scenarios.js';
   import { getSavedScenarioIds } from '../sim/scenario-progress-summary.js';
@@ -130,7 +130,7 @@
     clearScenarioMessage();
   }
 
-  function saveScenario(event) {
+  async function saveScenario(event) {
     event.preventDefault();
     if (!activeScenarioStudentId) {
       scenarioMessage = 'No active local profile was found. Choose a profile, then try again.';
@@ -166,6 +166,9 @@
     savedScenarioIds = getSavedScenarioIds(getScenarioStorage(), activeScenarioStudentId);
     scenarioMessage = 'Saved for this profile in this browser. Your wallet, savings, and activity are unchanged.';
     scenarioMessageIsError = false;
+    await tick();
+    document.getElementById('shared-scenario-outcome-title')?.focus({ preventScroll: true });
+    document.getElementById('shared-scenario-outcome')?.scrollIntoView({ block: 'start' });
   }
 
   onMount(() => {
@@ -367,7 +370,7 @@
     {#if scenarioProgress && savedScenarioChoice && scenarioOpportunity && scenarioTwist}
       <section class="shared-scenario-outcome" id="shared-scenario-outcome" aria-labelledby="shared-scenario-outcome-title">
         <div class="shared-scenario-outcome-heading">
-          <h3 id="shared-scenario-outcome-title">Your saved outcome</h3>
+          <h3 id="shared-scenario-outcome-title" tabindex="-1">Your saved outcome</h3>
           <span class="pill">Profile-specific</span>
         </div>
         <p><strong>First step:</strong> {savedScenarioChoice.label}</p>
@@ -977,8 +980,15 @@
     display: grid;
     gap: 10px;
     margin: 0;
+    scroll-margin-block: 88px;
     padding-top: 16px;
     border-top: 1px solid var(--color-border);
+  }
+
+  #shared-scenario-outcome-title:focus-visible {
+    border-radius: 3px;
+    outline: 3px solid var(--color-focus-ring);
+    outline-offset: 3px;
   }
 
   .shared-scenario-outcome-heading {
