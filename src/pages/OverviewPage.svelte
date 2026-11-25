@@ -240,19 +240,6 @@
     </div>
     <span class="pill" id="role-pill">Member · local</span>
   </div>
-  <div class="grid balance-grid" aria-label="Fictional local balances">
-    <article class="panel balance-card">
-      <div class="balance-label" id="wallet-label">Local wallet · fictional balance</div>
-      <div class="balance-amount" id="wallet-balance">◈1,500.00</div>
-      <div class="balance-caption" id="wallet-caption">Fictional Orbs saved only in this browser</div>
-    </article>
-    <article class="panel balance-card savings">
-      <div class="balance-label" id="savings-label">Local savings · fictional balance</div>
-      <div class="balance-amount" id="savings-balance">◈0.00</div>
-      <div class="balance-caption" id="savings-caption">Fictional practice balance · not a real account</div>
-    </article>
-  </div>
-
   <nav class="overview-section-nav" aria-label="Overview sections">
     <a class="btn btn-secondary" href="#shared-scenario-title">Shared scenarios</a>
     <a class="btn btn-secondary" href="#economy-title">Monthly cash flow</a>
@@ -394,6 +381,19 @@
       </section>
     {/if}
   </section>
+
+  <div class="grid balance-grid" aria-label="Fictional local balances">
+    <article class="panel balance-card">
+      <div class="balance-label" id="wallet-label">Local wallet · fictional balance</div>
+      <div class="balance-amount" id="wallet-balance">◈1,500.00</div>
+      <div class="balance-caption" id="wallet-caption">Fictional Orbs saved only in this browser</div>
+    </article>
+    <article class="panel balance-card savings">
+      <div class="balance-label" id="savings-label">Local savings · fictional balance</div>
+      <div class="balance-amount" id="savings-balance">◈0.00</div>
+      <div class="balance-caption" id="savings-caption">Fictional practice balance · not a real account</div>
+    </article>
+  </div>
 
   <section class="panel economy-card" aria-labelledby="economy-title">
     <div class="economy-heading">

@@ -89,6 +89,17 @@ test('shared scenarios lead the Overview content and section-jump navigation', (
   ]);
 });
 
+test('the shared learning flow appears before the balance cards without removing them', () => {
+  const sharedScenarios = renderedDocument.getElementById('shared-scenario-card');
+  const balances = renderedDocument.querySelector('.balance-grid');
+  assert.ok(sharedScenarios, 'the shared learning flow is present');
+  assert.ok(balances, 'fictional wallet and savings balances remain available');
+  const following = renderedDocument.defaultView.Node.DOCUMENT_POSITION_FOLLOWING;
+  assert.ok(sharedScenarios.compareDocumentPosition(balances) & following,
+    'the learning activity should be encountered before the balance summaries');
+  assert.equal(balances.querySelectorAll('.balance-card').length, 2);
+});
+
 test('Admin settings explain that simulation reset preserves scenario plans and Look Studio settings', () => {
   const resetCard = [...renderedDocument.querySelectorAll('.admin-setting-card')]
     .find((card) => card.querySelector('h3')?.textContent.trim() === 'Reset is available');
