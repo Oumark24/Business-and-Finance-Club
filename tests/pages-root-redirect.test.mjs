@@ -19,6 +19,14 @@ test('successful Svelte startup removes its static loading fallback', () => {
   assert.ok(cleanupIndex > mountIndex, 'remove the fallback only after a successful mount');
 });
 
+test('root metadata describes the public club learning product rather than a demo', () => {
+  const description = rootHtml.match(/<meta name="description" content="([^"]+)">/)?.[1] ?? '';
+
+  assert.match(description, /Business &amp; Finance Club/i);
+  assert.match(description, /NYC-focused financial learning simulation/i);
+  assert.doesNotMatch(description, /\b(?:demo|preview|prototype|test app)\b/i);
+});
+
 test('root entry discourages indexing without claiming to provide access control', () => {
   assert.match(rootHtml, /<meta name="robots" content="noindex, nofollow">/);
   assert.match(rootHtml, /<noscript>/, 'visitors without JavaScript receive a clear fallback');
