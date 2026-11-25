@@ -84,28 +84,36 @@ after(async () => {
   }
 });
 
-test('the mobile bottom bar has four destinations and no More button', async () => {
+test('the mobile bottom bar keeps four destinations and exposes an accessible More button', () => {
   const bottomNav = browserWindow.document.getElementById('mobile-bottom-nav');
   assert.ok(bottomNav, 'mobile bottom navigation is rendered');
-  assert.equal(bottomNav.querySelectorAll('button').length, 4);
-  assert.equal(bottomNav.querySelector('.mobile-nav-more, .nav-toggle'), null);
-
-  const css = await readFile(fileURLToPath(new URL('../src/styles/responsive.css', import.meta.url)), 'utf8');
-  assert.match(css, /repeat\(4, minmax\(0, 1fr\)\)/, 'bottom bar uses four columns');
-  assert.match(css, /app-shell::before/, 'the left-edge swipe affordance is present');
-  const affordance = css.match(/\.app-shell::before\s*\{([^}]*)\}/)?.[1] ?? '';
-  assert.match(affordance, /left:\s*48px/, 'the swipe cue sits in the inboard gesture band');
-  assert.match(affordance, /pointer-events:\s*none/, 'the swipe cue is passive, not a menu button');
-  assert.doesNotMatch(css, /mobile-nav-more/);
+  assert.equal(bottomNav.querySelectorAll('button').length, 5);
+  const moreButton = bottomNav.querySelector('[data-mobile-nav-more]');
+  assert.ok(moreButton, 'More is a real button, not a passive swipe cue');
+  assert.equal(moreButton.textContent.trim(), 'More', 'the control has a visible accessible name');
+  assert.equal(moreButton.getAttribute('aria-controls'), 'portal-nav');
+  assert.equal(moreButton.getAttribute('aria-expanded'), 'false');
 });
 
-test('the open event, edge swipe, drawer swipe, and vertical drag update the real mobile navigation', () => {
+test('More, the open event, edge swipe, drawer swipe, and vertical drag update the real mobile navigation', () => {
   const document = browserWindow.document;
   const nav = document.getElementById('portal-nav');
   const backdrop = document.getElementById('nav-backdrop');
   const bottomNav = document.getElementById('mobile-bottom-nav');
   const page = document.querySelector('#portal-view > .portal-page');
   assert.ok(nav && backdrop && bottomNav && page, 'navigation, backdrop, bottom bar, and page are rendered');
+
+  const moreButton = bottomNav.querySelector('[data-mobile-nav-more]');
+  assert.ok(moreButton);
+  moreButton.click();
+  assert.equal(nav.dataset.open, 'true', 'the visible More button opens the drawer');
+  assert.equal(moreButton.getAttribute('aria-expanded'), 'true');
+  assert.equal(backdrop.hidden, false);
+  assert.equal(bottomNav.hasAttribute('inert'), true);
+  backdrop.click();
+  assert.equal(nav.dataset.open, 'false', 'the backdrop closes the drawer');
+  assert.equal(moreButton.getAttribute('aria-expanded'), 'false');
+  assert.equal(document.activeElement, moreButton, 'closing restores focus to the More control');
 
   document.dispatchEvent(new browserWindow.CustomEvent('mh-orbs:open-nav'));
   assert.equal(nav.dataset.open, 'true', 'the programmatic event opens the drawer');

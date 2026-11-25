@@ -98,13 +98,18 @@ test('Look Studio keeps its existing 14 style controls and accessible editor reg
   assert.match(gallery?.[0] ?? '', /aria-label="Saved looks"/);
 });
 
-test('mobile navigation has four quick routes and an accessible More control', () => {
+test('mobile navigation keeps four quick routes and exposes an accessible More control', () => {
   const bottomNav = html.match(/<nav\b[^>]*id="mobile-bottom-nav"[^>]*>[\s\S]*?<\/nav>/)?.[0];
   assert.ok(bottomNav);
   assert.match(bottomNav, /aria-label="Primary app navigation"/);
   for (const page of ['overview', 'savings', 'investing', 'activity']) assert.ok(bottomNav.includes(`data-portal-target="${page}"`));
-  assert.equal([...bottomNav.matchAll(/<button\b/g)].length, 4);
-  assert.doesNotMatch(bottomNav, /mobile-nav-more|nav-toggle/);
+  assert.equal([...bottomNav.matchAll(/data-portal-target=/g)].length, 4, 'all four quick routes remain available');
+  assert.equal([...bottomNav.matchAll(/<button\b/g)].length, 5, 'More joins the four quick routes');
+  const moreButton = bottomNav.match(/<button\b(?=[^>]*data-mobile-nav-more)[^>]*>[\s\S]*?<\/button>/)?.[0] ?? '';
+  assert.ok(moreButton, 'the More control is rendered');
+  assert.match(moreButton, /aria-controls="portal-nav"/);
+  assert.match(moreButton, /aria-expanded="false"/);
+  assert.match(moreButton, /<span>More<\/span>/, 'the control has a visible accessible name');
 });
 
 test('Admin and Look Studio tabpanels are connected to their tabs and Svelte components compile cleanly', async () => {

@@ -412,6 +412,7 @@ function setPortalNavigation() {
 function setMobileNav(open, { restoreFocus = false } = {}) {
   const nav = $('portal-nav');
   const toggle = document.getElementById('nav-toggle');
+  const mobileMore = $('mobile-nav-more');
   const bottomNav = $('mobile-bottom-nav');
   if (!nav || !bottomNav) return;
   const wasOpen = nav.dataset.open === 'true';
@@ -424,6 +425,7 @@ function setMobileNav(open, { restoreFocus = false } = {}) {
     toggle.setAttribute('aria-expanded', String(isOpen));
     toggle.setAttribute('aria-label', isOpen ? 'Close navigation' : 'Open navigation');
   }
+  if (mobileMore) mobileMore.setAttribute('aria-expanded', String(isOpen));
   $('nav-backdrop').hidden = !isOpen;
   document.body.classList.toggle('menu-open', isOpen);
   if (isOpen) {
@@ -441,7 +443,7 @@ function setMobileNav(open, { restoreFocus = false } = {}) {
   else nav.removeAttribute('inert');
   if (isOpen && !wasOpen) {
     window.requestAnimationFrame?.(() => window.setTimeout(() => nav.querySelector('button[data-portal-target]:not([hidden])')?.focus({ preventScroll: true }), 0));
-  } else if (!isOpen && wasOpen && restoreFocus) (toggle || document.querySelector('.mobile-nav-tab'))?.focus({ preventScroll: true });
+  } else if (!isOpen && wasOpen && restoreFocus) (toggle || mobileMore || document.querySelector('.mobile-nav-tab'))?.focus({ preventScroll: true });
 }
 
 function showPortalPage(page = 'overview') {
@@ -2119,6 +2121,7 @@ function initialize() {
     setMessage('admin-role-message', 'Sample roster redrawn from this browser’s local testing state; no server was contacted.', 'success');
   });
   document.addEventListener('mh-orbs:open-nav', () => setMobileNav(true));
+  $('mobile-nav-more')?.addEventListener('click', () => setMobileNav(true));
   $('nav-backdrop').addEventListener('click', () => setMobileNav(false, { restoreFocus: true }));
   const navNav = $('portal-nav');
   let swipeTouchId = null;
