@@ -1945,7 +1945,8 @@ function onProposalSubmit(event) {
 }
 
 function setDemoPersona(memberId) {
-  if (!['test-student', 'test-admin'].includes(memberId)) return;
+  if (!['test-student', 'test-admin', 'sample-jordan', 'sample-riley', 'sample-casey'].includes(memberId)
+    || !state.demo.members.some((member) => member.id === memberId)) return;
   state.demo.active_member_id = memberId;
   state.adminActivePanel = 'members';
   renderLocalState('Switched the local learning profile. This view does not sign you in or grant real permissions.');

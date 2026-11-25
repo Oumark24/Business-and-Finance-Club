@@ -285,6 +285,27 @@ test('the local learning simulation starts with fictional balances and separate 
   assert.equal(demo.members.find((member) => member.id === 'test-student').economy.setupStatus, 'new');
 });
 
+test('students can select fictional practice profiles and see the selected local identity', () => {
+  const persona = browserWindow.document.getElementById('demo-persona-select');
+  const options = [...persona.options];
+
+  assert.deepEqual(options.map((option) => option.value), [
+    'test-student', 'sample-jordan', 'sample-riley', 'sample-casey', 'test-admin'
+  ]);
+  for (const id of ['sample-jordan', 'sample-riley', 'sample-casey']) {
+    const option = options.find((entry) => entry.value === id);
+    assert.match(option.textContent, /sample|practice/i, `${id} is clearly identified as fictional practice data`);
+  }
+
+  persona.value = 'sample-jordan';
+  persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+
+  assert.equal(browserWindow.document.getElementById('profile-id').textContent, 'sample-jordan');
+  assert.equal(browserWindow.document.getElementById('member-name').textContent, 'Sample Jordan');
+  assert.equal(browserWindow.document.getElementById('wallet-balance').textContent, '◈1,250.00');
+  assert.equal(storedDemo().active_member_id, 'sample-jordan');
+});
+
 test('first-run setup saves borough, job and apartment without changing balances, month, history or activity', async () => {
   const initial = storedDemo().members.find((member) => member.id === 'test-student');
   const snapshot = {
