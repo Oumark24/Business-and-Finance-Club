@@ -1402,7 +1402,7 @@ function renderAll() {
   $('proposal-list-intro').textContent = 'Ideas saved in this browser are not submissions to the club.';
   $('market-fee-note').textContent = 'Practice fee: 0.50% per trade. The amount is calculated locally from a fixed fictional price.';
   $('portal-status').className = 'status-box';
-  $('portal-status').textContent = 'LOCAL LEARNING SIMULATION · BROWSER ONLY · Fictional profiles, balances, and activity stay in this browser; the club roster remains blank.';
+  $('portal-status').textContent = 'LOCAL LEARNING SIMULATION · BROWSER ONLY · Fictional profiles, balances, and activity stay in this browser; the club roster is separate and browser-local.';
   const persona = $('demo-persona-select');
   if (persona) persona.value = state.member.id;
   setStorageNotice();

@@ -66,7 +66,7 @@
   <main class="wrap">
     <ConnectivityBanner />
     <div class="status-box demo-banner" role="note">
-      <strong>Local learning simulation · browser only.</strong> MH Orbs combines student and club tools with a finance-learning simulation. Fictional profiles, balances, prices, and activity stay in this browser; the club roster starts blank. Nothing is shared or synced, and browser storage is not secure account storage. Do not enter personal or financial information.
+      <strong>Local learning simulation · browser only.</strong> MH Orbs combines student and club tools with a finance-learning simulation. Fictional profiles, balances, prices, and activity stay in this browser. The club roster starts blank in each browser. Its entries are separate from simulation data and stay in this browser. Nothing is shared or synced, and browser storage is not secure account storage. Do not enter personal or financial information.
     </div>
     <p class="small demo-storage-status" id="demo-storage-status" role="status" aria-live="polite">Changes are stored only in this browser.</p>
     <section id="portal-view" aria-label="MH Orbs student and club tools">

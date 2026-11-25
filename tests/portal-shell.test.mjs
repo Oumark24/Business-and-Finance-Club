@@ -59,7 +59,8 @@ test('default shell is an interactive local learning simulation without auth wal
 
 test('global shell describes a local learning simulation without presenting the product as a test app', () => {
   assert.match(html, /Local learning simulation · browser only/i);
-  assert.match(html, /the club roster starts blank/i);
+  assert.match(html, /the club roster starts blank in each browser/i);
+  assert.match(html, /entries are separate from simulation data and stay in this browser/i);
   assert.match(html, /do not enter personal or financial information/i);
   assert.match(html, /MH Orbs combines student and club tools/i);
   assert.match(html, /Choose a learning profile/i);

@@ -1,17 +1,17 @@
-# Project audit — local-first app foundation
+# Project audit — browser-local club and learning-simulation frontend
 
 ## Current state
 
-MH Orbs is an active Svelte/Vite application at the repository root. This first increment supports solo testing with local browser data and keeps the established product routes and Look Studio. Transfers, account moves, savings goals, classroom practice trades, business ideas, and sample role changes are interactive and persist in the current browser profile.
+MH Orbs is a public, no-login Svelte/Vite application at the repository root. It combines student and club tools with a finance-learning simulation. Fictional student and Admin profiles, balances, prices, activity, business ideas, and practice trades belong only to the browser-local simulation. The club roster is a separate list that starts blank in each browser and accepts only public aliases and club roles.
 
 ## Data and security limits
 
-The starter records are fictional. The app has no sign-in, connected database, shared member records, or server-side authorization. GitHub Pages is public; local storage can be inspected or changed by anyone using the same browser profile and is not backed up. Local profile switching is only an interface exercise, not an access control. Do not enter personal or financial information.
+Simulation and roster data stay in the current browser and are not shared or synced. The app has no connected database, backend service, remote submission, server-side authorization, or secure account storage. GitHub Pages is public; anyone using the same browser profile can read or change browser storage. Local profile switching is not access control. Do not enter personal or financial information.
 
 ## Hosting and release checks
 
-GitHub Pages remains the primary host, with `/Business-and-Finance-Club/` as the Vite base. The Pages artifact checker validates the base, the curated static output, and the absence of backend connector strings in compiled assets. Publishing is gated until the final test, build, and actual Pages-base preview checks pass.
+GitHub Pages remains the primary host, with `/Business-and-Finance-Club/` as the Vite base. The Pages artifact checker validates the base, curated static output, and absence of backend connector strings in compiled assets. Releases should run the complete tests, build, artifact validation, and Pages-base preview checks before deployment.
 
 ## Repository scope
 
-The application is self-contained in the frontend. Repository backend scaffolding and backend-specific tests/configuration are being removed from this increment. No hosted service, account, or remote data was changed.
+The app and roster storage remain frontend-only. This increment makes no backend, hosted-service, account, or remote-data changes.

@@ -1,10 +1,10 @@
 # MH Orbs — Business & Finance Club
 
-MH Orbs is the club app under active development. This first working increment is designed for **solo testing with local data**: its established Overview, Savings, Investing, Business, Activity, Profile, Admin, and Look Studio screens remain available, with interactive actions saved in the browser.
+MH Orbs brings student and club tools together with a local finance-learning simulation. Its established Overview, Savings, Investing, Business, Activity, Profile, Admin, and Look Studio screens remain available, with simulation actions saved in the browser.
 
-## Current local-testing limits
+## Current local learning-simulation limits
 
-The starter roster, balances, prices, and business ideas are fictional. Changes are stored in the current browser profile only; they do not sync, back up, or reach other members. This static Pages site has no sign-in or access control, and browser storage can be read or changed by anyone using the same browser profile. Do not enter personal or financial information or treat local role switching as real authorization. **Reset local data** restores the initial records while preserving Look Studio settings.
+Fictional profiles, balances, prices, and activity belong to the learning simulation, not the club roster. The roster is separate, starts blank in each browser, and accepts only public aliases and club roles. Roster entries stay in that browser; nothing syncs or reaches other members. This static Pages site has no sign-in or access control, and browser storage is not secure account storage: anyone using the same browser profile can read or change it. Local role selection does not grant real permissions. Do not enter personal or financial information. **Reset simulation data** restores the initial simulation while preserving saved scenario plans and Look Studio settings.
 
 ## Run locally
 
@@ -27,4 +27,4 @@ GitHub Pages remains the primary host, with `/Business-and-Finance-Club/` as the
 - `scripts/check-build-artifact.mjs` — verifies the Pages base and rejects backend connector references in the published bundle.
 - `tests/` — route, local interaction, UI contract, Look Studio, and build-artifact checks.
 
-The current app has no login, connected database, backend service, or remote data API. Shared club functionality can be added in a later, separately planned development increment.
+The current app has no login, connected database, backend service, or remote data API. The roster editor stores aliases and roles only in this browser; shared club records require a future, separately planned backend increment.
