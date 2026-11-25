@@ -57,12 +57,14 @@ test('default shell is an interactive local learning simulation without auth wal
   }
 });
 
-test('global shell describes a local learning simulation without presenting the product as a test app', () => {
+test('global shell explains local simulation and privacy limits in the rendered notice', () => {
   assert.match(html, /Local learning simulation · browser only/i);
-  assert.match(html, /the club roster starts blank in each browser/i);
-  assert.match(html, /entries are separate from simulation data and stay in this browser/i);
+  assert.match(html, /Fictional profiles, balances, prices, and activity stay in this browser/i);
+  assert.match(html, /Club roster entries also stay in this browser/i);
+  assert.match(html, /the roster starts blank and is separate from simulation data/i);
+  assert.match(html, /Nothing is shared or synced/i);
+  assert.match(html, /Browser storage is not secure account storage/i);
   assert.match(html, /do not enter personal or financial information/i);
-  assert.match(html, /MH Orbs combines student and club tools/i);
   assert.match(html, /Choose a learning profile/i);
   assert.match(html, /Reset simulation data/i);
   assert.doesNotMatch(html, /Solo testing mode|local testing app|local testing profile|browser-local testing mode|app demo data|Test Student|Test Admin/i);

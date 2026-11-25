@@ -182,7 +182,11 @@ test('product routes open directly without a login wall and keep unrelated query
 test('the local learning simulation starts with fictional balances and separate practice profiles', () => {
   assert.equal(browserWindow.document.getElementById('wallet-balance').textContent, '◈1,500.00');
   assert.match(browserWindow.document.querySelector('.demo-banner').textContent, /Local learning simulation · browser only/i);
-  assert.match(browserWindow.document.querySelector('.demo-banner').textContent, /the club roster starts blank in each browser/i);
+  const notice = browserWindow.document.querySelector('.demo-banner').textContent;
+  assert.match(notice, /Fictional profiles, balances, prices, and activity stay in this browser/i);
+  assert.match(notice, /Club roster entries also stay in this browser; the roster starts blank and is separate from simulation data/i);
+  assert.match(notice, /Browser storage is not secure account storage/i);
+  assert.match(notice, /Do not enter personal or financial information/i);
   assert.equal(browserWindow.document.getElementById('member-name').textContent, 'Student');
   assert.doesNotMatch(browserWindow.document.body.textContent, /Solo testing mode|local testing app|browser-local testing mode|app demo data|Test Student|Test Admin/i);
   const demo = storedDemo();
