@@ -6,23 +6,22 @@ MH Orbs is a public, no-login frontend that combines student and club tools with
 
 ## Verified release
 
-- [x] Deployed commit: `99e356817f6e512ea9fa606baa3f2d12737188f6` (`Clarify browser-local roster documentation`), following `3ad78cc` (`Separate local simulation profiles from club roster`).
-- [x] GitHub Actions Pages workflow `45554565193` completed successfully: build/tests, curated artifact verification, upload, and deployment jobs all passed.
+- [x] Deployed commit: `14116e57d340ad5553faf4da6aec5112dd594d8a` (`Prioritize shared scenarios on Overview`), following `475b388` (`Tighten browser-local privacy notice`).
+- [x] GitHub Pages workflow `45565654059` completed successfully. The application tests, production build and curated-artifact verification, upload, and deployment steps passed.
 - [x] Public Pages URL returned HTTP 200: <https://oumark24.github.io/Business-and-Finance-Club/>.
-- [x] `npm test` — 192 tests passed, 0 failed.
-- [x] `npm run verify:build` — production build and artifact validation passed; the output uses `/Business-and-Finance-Club/` and contains no backend connectors.
-- [x] `git diff --check` — clean before the release and after the QA document update.
+- [x] Before the release, `npm test` passed 197/197 tests; `npm run verify:build` and `git diff --check` passed.
 
 ## Browser checks on the deployed site
 
-- [x] Opened the Admin route after selecting the public “Admin view” learning profile; no sign-in was requested.
-- [x] At 390×844 and 1366×900, the Admin route showed `0 entries · saved only in this browser · not shared` and the empty-state message. In both viewports, document width equaled viewport width; no horizontal overflow was found.
-- [x] The deployed disclosure identifies fictional simulation data, a blank-by-default separate roster, browser-local storage, no sharing/sync, and the warning not to enter personal or financial information. Footer copy also rules out sign-in, shared storage, live prices, banking, and real-money activity.
-- [x] The focused regression suite for the shell and populated-roster reload passed 2/2. It verifies that after an alias is added, the roster remains separate from simulation, scenario, and Look Studio storage and the persistent status does not claim the roster remains blank.
+- [x] At 390×844 and 1366×900, Overview shortcuts remain near the welcome heading, the shared scenario precedes the fictional balance cards, and both balance cards remain present.
+- [x] The live document width matched the viewport at 390px and 1366px on Overview and Admin; no horizontal overflow was found.
+- [x] The public learning-simulation notice still says the roster is separate and blank by default, that browser storage is not secure or shared, and that users should not enter private data. The footer still rules out sign-in, shared storage, live prices, banking, and real-money activity.
+- [x] The Admin center opened through the local Admin learning profile without sign-in. On desktop and phone, the roster showed `0 entries` and the empty state; no roster records were entered. The page limits the form to a public alias and club role and repeats the privacy/local-storage warning.
+- [x] On the phone viewport, Admin tabs, fields, and the add button were at least 44px high; the form stacked without overflow. On desktop, the controls remained visible and the document stayed within the viewport.
 
 ## Known design-scan follow-up
 
-A full parsed-page Impeccable scan of the local Admin preview reported 41 visual-quality findings and 3 advisory notes, including long text lines, small navigation-group labels, and nested-card patterns. These broader design items were not changed in this roster/copy increment; this scan is not a clean design pass.
+A full parsed-page Impeccable scan of the local Admin preview previously reported 41 visual-quality findings and 3 advisory notes, including long text lines, small navigation-group labels, and nested-card patterns. These broader items were not changed in this release; this focused release check is not a clean full-design pass.
 
 ## Limits
 
