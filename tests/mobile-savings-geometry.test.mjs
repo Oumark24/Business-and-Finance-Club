@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
+import { createHash } from 'node:crypto';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'vite';
 
 function findChromium() {
@@ -269,13 +271,22 @@ test('waits for Chromium DevTools to appear after a 12-second startup delay', { 
   }
 });
 
-async function connectToPage(browserEndpoint) {
+async function connectToPage(browserEndpoint, timeoutMs = 5000) {
   const { port } = new URL(browserEndpoint);
-  const targetsResponse = await fetch(`http://127.0.0.1:${port}/json/list`);
-  assert.equal(targetsResponse.ok, true, 'Chromium DevTools target list is available');
-  const targets = await targetsResponse.json();
-  const pageTarget = targets.find((target) => target.type === 'page');
-  assert.ok(pageTarget?.webSocketDebuggerUrl, 'Chromium opened a page target');
+  const deadline = Date.now() + timeoutMs;
+  let pageTarget;
+  while (Date.now() < deadline) {
+    const remainingMs = Math.max(1, deadline - Date.now());
+    const targetsResponse = await fetch(`http://127.0.0.1:${port}/json/list`, {
+      signal: AbortSignal.timeout(remainingMs)
+    });
+    assert.equal(targetsResponse.ok, true, 'Chromium DevTools target list is available');
+    const targets = await targetsResponse.json();
+    pageTarget = targets.find((target) => target.type === 'page');
+    if (pageTarget?.webSocketDebuggerUrl) break;
+    if (Date.now() < deadline) await delay(50);
+  }
+  assert.ok(pageTarget?.webSocketDebuggerUrl, 'Chromium opened a page target within 5 seconds');
 
   const socket = new WebSocket(pageTarget.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
@@ -302,6 +313,78 @@ async function connectToPage(browserEndpoint) {
 
   return { socket, send };
 }
+
+test('connectToPage waits until a page target appears in the DevTools target list', async () => {
+  let targetRequests = 0;
+  let port;
+  const server = createHttpServer((_request, response) => {
+    targetRequests += 1;
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify(targetRequests === 1 ? [] : [{
+      type: 'page',
+      webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/page/fixture`
+    }]));
+  });
+  server.on('upgrade', (request, socket) => {
+    const key = request.headers['sec-websocket-key'];
+    const accept = createHash('sha1')
+      .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64');
+    socket.write([
+      'HTTP/1.1 101 Switching Protocols',
+      'Upgrade: websocket',
+      'Connection: Upgrade',
+      `Sec-WebSocket-Accept: ${accept}`,
+      '',
+      ''
+    ].join('\r\n'));
+    socket.on('data', () => socket.end(Buffer.from([0x88, 0x00])));
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  port = server.address().port;
+
+  try {
+    const { socket } = await connectToPage(`ws://127.0.0.1:${port}/devtools/browser/fixture`);
+    const closed = new Promise((resolve) => socket.addEventListener('close', resolve, { once: true }));
+    socket.close();
+    await closed;
+    assert.equal(targetRequests, 2, 'connectToPage should retry until Chromium opens a page target');
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test('connectToPage aborts a target-list request that exceeds its readiness deadline', { timeout: 3000 }, async () => {
+  let requestSeen = false;
+  const server = createHttpServer(() => { requestSeen = true; });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const port = server.address().port;
+  let attempt;
+
+  try {
+    attempt = connectToPage(`ws://127.0.0.1:${port}/devtools/browser/stalled`, 100).then(
+      () => ({ status: 'connected' }),
+      (error) => ({ status: 'rejected', error })
+    );
+    const result = await Promise.race([
+      attempt,
+      delay(500).then(() => ({ status: 'pending' }))
+    ]);
+    assert.equal(requestSeen, true, 'connectToPage requested the DevTools target list');
+    assert.equal(result.status, 'rejected', 'a stalled target-list request is bounded by the readiness deadline');
+    assert.equal(result.error.name, 'TimeoutError');
+  } finally {
+    server.closeAllConnections();
+    if (attempt) await attempt;
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
 
 async function evaluate(send, expression) {
   const response = await send('Runtime.evaluate', {
