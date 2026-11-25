@@ -783,6 +783,60 @@ test('desktop sidebar remains interactive while a closed mobile sidebar stays in
   assert.equal(nav.hasAttribute('inert'), true);
 });
 
+test('public roster draft starts blank, stays browser-local, and remains separate from sample and financial data', async (context) => {
+  const rosterKey = 'mh-orbs-public-roster:v1';
+  const previousRoster = browserWindow.localStorage.getItem(rosterKey);
+  context.after(async () => {
+    if (previousRoster === null) browserWindow.localStorage.removeItem(rosterKey);
+    else browserWindow.localStorage.setItem(rosterKey, previousRoster);
+    await reloadAppWithCurrentStorage();
+  });
+
+  browserWindow.localStorage.removeItem(rosterKey);
+  await reloadAppWithCurrentStorage();
+  const scenarioBefore = browserWindow.localStorage.getItem(SHARED_SCENARIO_STORAGE_KEY);
+  const lookBefore = browserWindow.localStorage.getItem(LOOK_KEY);
+  const persona = browserWindow.document.getElementById('demo-persona-select');
+  persona.value = 'test-admin';
+  persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  browserWindow.document.getElementById('admin-nav-tab').click();
+  browserWindow.document.querySelector('#admin-tabs [data-admin-target="members"]').click();
+
+  const notice = browserWindow.document.getElementById('public-roster-local-only-notice');
+  assert.ok(notice, 'the separate local-only roster draft is described in the Admin area');
+  assert.match(notice.textContent, /not shared/i);
+  assert.match(notice.textContent, /alias/i);
+  assert.match(notice.textContent, /financial/i);
+  assert.equal(browserWindow.localStorage.getItem(rosterKey), null, 'the blank default is not seeded into storage');
+  assert.match(browserWindow.document.querySelector('#public-roster-list .empty').textContent, /no entries/i);
+  assert.ok(browserWindow.document.querySelector('#admin-member-list [data-member-id="sample-jordan"]'), 'the fictional sample roster stays in its own panel');
+
+  const demoBeforeAdd = browserWindow.localStorage.getItem(DEMO_KEY);
+  browserWindow.document.getElementById('public-roster-alias').value = '<b>Atlas</b>';
+  browserWindow.document.getElementById('public-roster-role').value = 'officer';
+  submit('public-roster-form');
+
+  const saved = JSON.parse(browserWindow.localStorage.getItem(rosterKey));
+  assert.equal(saved.version, 1);
+  assert.equal(saved.entries.length, 1);
+  assert.deepEqual(Object.keys(saved.entries[0]).sort(), ['alias', 'id', 'role']);
+  assert.ok(saved.entries[0].id);
+  assert.equal(saved.entries[0].alias, '<b>Atlas</b>');
+  assert.equal(saved.entries[0].role, 'officer');
+  assert.equal(browserWindow.localStorage.getItem(DEMO_KEY), demoBeforeAdd, 'adding a draft entry does not change fictional profile or balance data');
+  assert.equal(browserWindow.localStorage.getItem(SHARED_SCENARIO_STORAGE_KEY), scenarioBefore);
+  assert.equal(browserWindow.localStorage.getItem(LOOK_KEY), lookBefore);
+
+  const draftRow = browserWindow.document.querySelector('#public-roster-list .admin-member-row');
+  assert.ok(draftRow);
+  assert.equal(draftRow.querySelector('b'), null, 'aliases are rendered as text rather than interpreted as HTML');
+  assert.match(draftRow.textContent, /<b>Atlas<\/b>/);
+  draftRow.querySelector('[data-public-roster-remove]').click();
+  assert.equal(JSON.parse(browserWindow.localStorage.getItem(rosterKey)).entries.length, 0);
+  assert.match(browserWindow.document.querySelector('#public-roster-list .empty').textContent, /no entries/i);
+  assert.equal(networkCalls, 0);
+});
+
 test('resetting app demo data restores samples, preserves scenario progress, and explains the reset scope', () => {
   browserWindow.localStorage.setItem(LOOK_KEY, '{"keep":"look"}');
   const scenarioSave = saveStudentScenarioProgress(browserWindow.localStorage, 'test-student', 'small-test', true);

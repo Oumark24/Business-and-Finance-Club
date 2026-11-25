@@ -49,6 +49,14 @@ import {
 } from './src/sim/investing-economy.js';
 import { calculateMemberWealth } from './src/sim/wealth-economy.js';
 import { calculateSavingsPlan } from './src/sim/savings-planner.js';
+import {
+  PUBLIC_ROSTER_ROLE_OPTIONS,
+  addPublicRosterEntry,
+  createEmptyPublicRoster,
+  loadPublicRosterState,
+  removePublicRosterEntry,
+  savePublicRoster
+} from './src/features/public-roster/store.js';
 
 const STORAGE_KEY = 'mh-orbs-local-demo-v1';
 const roles = [
@@ -78,6 +86,13 @@ const createOption = (label, value) => {
   option.value = value;
   return option;
 };
+const getBrowserStorage = () => {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+};
 const state = {
   demo: null,
   member: null,
@@ -92,6 +107,8 @@ const state = {
   savingsGoals: [],
   proposals: [],
   adminMembers: [],
+  publicRoster: createEmptyPublicRoster(),
+  publicRosterStatus: 'empty',
   editingGoalId: null,
   adminActivePanel: 'overview',
   storageAvailable: true
@@ -832,6 +849,118 @@ function renderAdminMemberList() {
   list.replaceChildren(fragment);
 }
 
+function renderPublicRoster() {
+  const list = $('public-roster-list');
+  const form = $('public-roster-form');
+  const meta = $('public-roster-meta');
+  if (!list || !form || !meta) return;
+
+  const canEdit = ['empty', 'loaded'].includes(state.publicRosterStatus);
+  form.querySelectorAll('input, select, button[type="submit"]').forEach((control) => { control.disabled = !canEdit; });
+  if (state.publicRosterStatus === 'invalid') {
+    meta.textContent = 'Saved roster data is unreadable and was left unchanged; editing is disabled to avoid overwriting it.';
+  } else if (state.publicRosterStatus === 'unavailable') {
+    meta.textContent = 'Browser storage is unavailable; this local draft cannot be saved right now.';
+  } else {
+    const count = state.publicRoster.entries.length;
+    meta.textContent = `${count} ${count === 1 ? 'entry' : 'entries'} · saved only in this browser · not shared`;
+  }
+
+  if (!state.publicRoster.entries.length) {
+    list.replaceChildren(Object.assign(document.createElement('div'), {
+      className: 'empty',
+      textContent: 'No entries in this browser-local draft yet.'
+    }));
+    return;
+  }
+
+  const fragment = document.createDocumentFragment();
+  for (const entry of state.publicRoster.entries) {
+    const row = document.createElement('div');
+    row.className = 'admin-member-row';
+    row.dataset.publicRosterId = entry.id;
+    const info = document.createElement('div');
+    info.className = 'admin-member-info';
+    const alias = document.createElement('strong');
+    alias.textContent = entry.alias;
+    const detail = document.createElement('span');
+    detail.textContent = 'Browser-local draft alias · not linked to the fictional sample roster';
+    const badge = document.createElement('span');
+    badge.className = 'admin-member-role';
+    badge.textContent = PUBLIC_ROSTER_ROLE_OPTIONS.find(({ value }) => value === entry.role)?.label || 'Member';
+    info.append(alias, detail, badge);
+
+    const controls = document.createElement('div');
+    controls.className = 'admin-member-controls';
+    const remove = document.createElement('button');
+    remove.className = 'btn btn-secondary';
+    remove.type = 'button';
+    remove.textContent = 'Remove draft entry';
+    remove.setAttribute('aria-label', `Remove ${entry.alias} from the browser-local public roster draft`);
+    remove.dataset.publicRosterRemove = entry.id;
+    remove.disabled = !canEdit;
+    controls.append(remove);
+    row.append(info, controls);
+    fragment.append(row);
+  }
+  list.replaceChildren(fragment);
+}
+
+function onPublicRosterSubmit(event) {
+  event.preventDefault();
+  if (state.member.role !== 'admin') return;
+  if (!['empty', 'loaded'].includes(state.publicRosterStatus)) {
+    setMessage('public-roster-message', 'The saved local draft is unavailable or invalid, so no change was made.', 'error');
+    return;
+  }
+
+  const result = addPublicRosterEntry(state.publicRoster, {
+    id: createId('public-roster'),
+    alias: $('public-roster-alias').value,
+    role: $('public-roster-role').value
+  });
+  if (!result.ok) {
+    const message = result.error === 'roster-full'
+      ? 'This browser-local draft has reached its entry limit.'
+      : result.error === 'duplicate-id'
+        ? 'That local draft ID is already in use; please try again.'
+        : 'Enter a public alias of 1–40 characters and choose a listed club role.';
+    setMessage('public-roster-message', message, 'error');
+    return;
+  }
+
+  const saved = savePublicRoster(result.roster, getBrowserStorage());
+  if (!saved.ok) {
+    setMessage('public-roster-message', 'Browser storage could not save this draft; check storage settings and try again.', 'error');
+    return;
+  }
+
+  state.publicRoster = saved.roster;
+  state.publicRosterStatus = 'loaded';
+  $('public-roster-form').reset();
+  renderPublicRoster();
+  setMessage('public-roster-message', 'Saved in this browser only. This draft has not been shared with the club.', 'success');
+}
+
+function onPublicRosterRemove(event) {
+  const button = event.target.closest('button[data-public-roster-remove]');
+  if (!button || state.member.role !== 'admin' || !['empty', 'loaded'].includes(state.publicRosterStatus)) return;
+  const entry = state.publicRoster.entries.find(({ id }) => id === button.dataset.publicRosterRemove);
+  if (!entry) return;
+  if (!window.confirm(`Remove “${entry.alias}” from this browser-local roster draft? This does not change the fictional sample roster or any shared club data.`)) return;
+
+  const saved = savePublicRoster(removePublicRosterEntry(state.publicRoster, entry.id), getBrowserStorage());
+  if (!saved.ok) {
+    setMessage('public-roster-message', 'Browser storage could not save this change; the draft entry was not removed.', 'error');
+    return;
+  }
+
+  state.publicRoster = saved.roster;
+  state.publicRosterStatus = 'loaded';
+  renderPublicRoster();
+  setMessage('public-roster-message', 'Removed from this browser-local draft only.', 'success');
+}
+
 function renderActivity() {
   const list = $('activity-list');
   const entries = [...state.member.activity].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 12);
@@ -1288,7 +1417,10 @@ function renderAll() {
   renderSavingsGoals();
   renderSavingsPlanner();
   renderAdminSummary();
-  if (state.member.role === 'admin') renderAdminMemberList();
+  if (state.member.role === 'admin') {
+    renderAdminMemberList();
+    renderPublicRoster();
+  }
   showAdminPanel(state.adminActivePanel);
   $('portal-summary').textContent = 'Fictional data for this browser only · not shared with club members.';
   $('wallet-actions-help').textContent = 'Local actions change only browser-local sample data.';
@@ -1894,6 +2026,9 @@ function renderAdminAfterRoleChange(memberId, newRole, select, button) {
 function initialize() {
   loadDemoState();
   syncStateFromDemo();
+  const savedPublicRoster = loadPublicRosterState(getBrowserStorage());
+  state.publicRoster = savedPublicRoster.roster;
+  state.publicRosterStatus = savedPublicRoster.status;
   $('portal-view').hidden = false;
   $('user-area').hidden = false;
   document.querySelectorAll('[data-member-only]').forEach((button) => { button.hidden = false; });
@@ -1969,8 +2104,10 @@ function initialize() {
     const select = button.closest('.admin-member-controls')?.querySelector('select');
     if (select) renderAdminAfterRoleChange(button.dataset.memberId, select.value, select, button);
   });
+  $('public-roster-form').addEventListener('submit', onPublicRosterSubmit);
+  $('public-roster-list').addEventListener('click', onPublicRosterRemove);
   $('admin-refresh-button').addEventListener('click', () => {
-    renderAdminSummary(); renderAdminMemberList();
+    renderAdminSummary(); renderAdminMemberList(); renderPublicRoster();
     setMessage('admin-role-message', 'Sample roster redrawn from this browser’s local testing state; no server was contacted.', 'success');
   });
   document.addEventListener('mh-orbs:open-nav', () => setMobileNav(true));

@@ -10,7 +10,7 @@
     <div class="status-box demo-admin-warning" role="note"><strong>Local testing only.</strong> Using the Local Admin testing profile is not sign-in or authorization. Roster edits are stored only in this browser and do not change access anywhere else.</div>
     <div class="admin-tabs" id="admin-tabs" role="tablist" aria-label="Local administration sections">
       <button class="admin-tab" id="admin-tab-overview" type="button" role="tab" aria-selected="true" aria-controls="admin-panel-overview" data-admin-target="overview">Overview</button>
-      <button class="admin-tab" id="admin-tab-members" type="button" role="tab" aria-selected="false" aria-controls="admin-panel-members" data-admin-target="members" tabindex="-1">Sample members &amp; roles</button>
+      <button class="admin-tab" id="admin-tab-members" type="button" role="tab" aria-selected="false" aria-controls="admin-panel-members" data-admin-target="members" tabindex="-1">Rosters &amp; roles</button>
       <button class="admin-tab" id="admin-tab-modules" type="button" role="tab" aria-selected="false" aria-controls="admin-panel-modules" data-admin-target="modules" tabindex="-1">Club modules</button>
       <button class="admin-tab" id="admin-tab-settings" type="button" role="tab" aria-selected="false" aria-controls="admin-panel-settings" data-admin-target="settings" tabindex="-1">Safeguards</button>
     </div>
@@ -42,6 +42,24 @@
         </div>
         <div class="admin-roster-meta" id="admin-roster-meta" aria-live="polite">Loading fictional roster…</div>
         <div class="activity-list" id="admin-member-list" aria-live="polite"><div class="empty">Loading sample members…</div></div>
+      </section>
+      <section class="panel member-card public-roster-card" id="public-roster-draft" aria-labelledby="public-roster-title">
+        <div class="section-title">
+          <h2 id="public-roster-title">Public roster draft</h2>
+          <span class="admin-module-status limited">Browser-local · not shared</span>
+        </div>
+        <p class="card-intro">A separate draft for public club aliases and roles. It starts empty and is not connected to the fictional sample roster or a live club roster.</p>
+        <div class="status-box demo-admin-warning" id="public-roster-local-only-notice" role="note"><strong>Local only; not shared.</strong> Add public aliases and one club role only. Do not enter legal names, emails, phone numbers, student IDs, account details, financial balances, or other private information. There is no shared database or server authorization. Resetting fictional demo data does not clear this separate draft.</div>
+        <form id="public-roster-form">
+          <div class="admin-filter-row">
+            <div class="field"><label for="public-roster-alias">Public alias</label><input class="control" id="public-roster-alias" type="text" maxlength="40" autocomplete="off" required></div>
+            <div class="field"><label for="public-roster-role">Club role</label><select class="control" id="public-roster-role"><option value="member">Member</option><option value="officer">Officer</option><option value="treasurer">Treasurer</option></select></div>
+          </div>
+          <div class="admin-member-controls"><button class="btn btn-primary" type="submit">Add alias to draft</button></div>
+        </form>
+        <div class="admin-roster-meta" id="public-roster-meta" aria-live="polite">0 entries · saved only in this browser · not shared</div>
+        <div class="activity-list" id="public-roster-list" aria-live="polite"><div class="empty">No entries in this browser-local draft yet.</div></div>
+        <div class="form-message" id="public-roster-message" role="status" aria-live="polite"></div>
       </section>
     </div>
 
