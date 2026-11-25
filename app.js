@@ -207,8 +207,9 @@ function freshDemoState() {
 function setStorageNotice() {
   const node = $('demo-storage-status');
   if (!node) return;
+  node.hidden = state.storageAvailable;
   node.textContent = state.storageAvailable
-    ? 'Changes are stored only in this browser. They are not shared with the club or synced to a server.'
+    ? ''
     : 'Browser storage is unavailable. Changes work in memory for this page only and will disappear when it closes.';
 }
 

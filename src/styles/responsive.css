@@ -143,6 +143,10 @@
     padding-block: 22px calc(48px + 68px + var(--safe-area-bottom));
   }
 
+  .demo-storage-status {
+    margin-block: 4px 0;
+  }
+
   #portal-view {
     display: block;
   }

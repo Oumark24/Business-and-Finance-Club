@@ -166,6 +166,44 @@ after(async () => {
   }
 });
 
+test('normal storage hides its repeated status while the full privacy warning remains visible', () => {
+  const initialWindow = new Window({ url: baseUrl });
+  try {
+    initialWindow.document.body.innerHTML = renderedAppBody;
+    assert.equal(initialWindow.document.getElementById('demo-storage-status')?.hidden, true);
+  } finally {
+    initialWindow.close();
+  }
+
+  const status = browserWindow.document.getElementById('demo-storage-status');
+  const privacyBanner = browserWindow.document.querySelector('.demo-banner');
+  assert.ok(status);
+  assert.ok(privacyBanner);
+  assert.equal(status.hidden, true);
+  assert.equal(status.textContent, '');
+  assert.match(privacyBanner.textContent, /Browser storage is not secure account storage/i);
+  assert.match(privacyBanner.textContent, /Do not enter personal or financial information/i);
+});
+
+test('storage failures reveal the memory-only status message', () => {
+  const status = browserWindow.document.getElementById('demo-storage-status');
+  const storageDescriptor = Object.getOwnPropertyDescriptor(browserWindow, 'localStorage');
+  assert.ok(storageDescriptor?.configurable, 'the test can temporarily replace the per-window storage accessor');
+  try {
+    Object.defineProperty(browserWindow, 'localStorage', {
+      configurable: true,
+      value: { setItem() { throw new Error('Storage quota exceeded'); } }
+    });
+    browserWindow.document.getElementById('savings-goal-name').value = 'Practice goal';
+    browserWindow.document.getElementById('savings-goal-target').value = '100';
+    submit('savings-goal-form');
+    assert.equal(status.hidden, false);
+    assert.match(status.textContent, /Browser storage is unavailable/i);
+  } finally {
+    Object.defineProperty(browserWindow, 'localStorage', storageDescriptor);
+  }
+});
+
 test('product routes open directly without a login wall and keep unrelated query parameters', () => {
   browserWindow.history.pushState({}, '', '/Business-and-Finance-Club/?page=activity&from=fixture');
   browserWindow.dispatchEvent(new browserWindow.PopStateEvent('popstate'));

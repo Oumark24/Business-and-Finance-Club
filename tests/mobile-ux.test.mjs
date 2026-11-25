@@ -20,6 +20,12 @@ test('budget stress sliders retain a 44px minimum touch target', () => {
   assert.match(rangeRule, /(?:^|[;\s])min-height\s*:\s*44px\s*;/);
 });
 
+test('mobile fallback storage warning uses compact vertical spacing when it must be shown', () => {
+  const responsive = readProjectFile('src/styles/responsive.css');
+  const statusRule = responsive.match(/\.demo-storage-status\s*\{([^}]*)\}/)?.[1] ?? '';
+  assert.match(statusRule, /(?:^|[;\s])margin-block\s*:\s*4px\s+0\s*;/);
+});
+
 test('formatCents renders dollars, negatives, and fallbacks consistently', () => {
   assert.equal(formatCents(123456), '$1,234.56');
   assert.equal(formatCents(-999), '-$9.99');

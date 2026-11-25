@@ -68,7 +68,7 @@
     <div class="status-box demo-banner" role="note">
       <strong>Local learning simulation · browser only.</strong> Fictional profiles, balances, prices, and activity stay in this browser. Club roster entries also stay in this browser; the roster starts blank and is separate from simulation data. Nothing is shared or synced. Browser storage is not secure account storage. Do not enter personal or financial information.
     </div>
-    <p class="small demo-storage-status" id="demo-storage-status" role="status" aria-live="polite">Changes are stored only in this browser.</p>
+    <p class="small demo-storage-status" id="demo-storage-status" role="status" aria-live="polite" hidden></p>
     <section id="portal-view" aria-label="MH Orbs student and club tools">
       <SideNavigation />
       <button class="nav-backdrop" id="nav-backdrop" type="button" aria-label="Close navigation" aria-hidden="true" tabindex="-1" hidden></button>
