@@ -583,6 +583,34 @@ test('account moves, savings goals, fictional trades, and ideas update local sta
   assert.equal(networkCalls, 0);
 });
 
+test('trade estimate refreshes after the fictional market advances without field changes', () => {
+  const symbol = browserWindow.document.getElementById('trade-symbol');
+  const side = browserWindow.document.getElementById('trade-side');
+  const shares = browserWindow.document.getElementById('trade-shares');
+  const estimate = browserWindow.document.getElementById('trade-estimate');
+  const openingQuote = storedDemo().market.quotes.find((quote) => quote.symbol === 'ORB');
+  symbol.value = 'ORB';
+  symbol.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  side.value = 'buy';
+  side.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  shares.value = '3';
+  shares.dispatchEvent(new browserWindow.Event('input', { bubbles: true }));
+
+  const openingEstimate = estimate.textContent;
+  assert.equal(openingEstimate, 'Practice estimate: ◈36.18 wallet cost, including ◈0.18 fee. No live quote or server is used.');
+  browserWindow.document.getElementById('economy-advance-button').click();
+
+  const nextQuote = storedDemo().market.quotes.find((quote) => quote.symbol === 'ORB');
+  assert.notEqual(nextQuote.price_cents, openingQuote.price_cents);
+  const grossCents = nextQuote.price_cents * 3;
+  const feeCents = Number((BigInt(grossCents) * 50n + 5000n) / 10000n);
+  const expectedEstimate = `Practice estimate: ${formatOrbsForTest(grossCents + feeCents)} wallet cost, including ${formatOrbsForTest(feeCents)} fee. No live quote or server is used.`;
+  assert.notEqual(estimate.textContent, openingEstimate);
+  assert.equal(estimate.textContent, expectedEstimate);
+  assert.equal(storedDemo().members.find((member) => member.id === 'test-student').trades.length, 0);
+  assert.equal(networkCalls, 0);
+});
+
 test('fictional market movement, open and realized gain/loss persist with local trades', async () => {
   const openingMarket = storedDemo().market;
   assert.equal(openingMarket.currentMonthId, '2026-11');

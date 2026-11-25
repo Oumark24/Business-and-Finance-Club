@@ -1367,6 +1367,7 @@ function renderAll() {
   renderRecipientOptions();
   renderActivity();
   renderMarket();
+  updateTradeEstimate();
   renderPositions();
   renderTrades();
   renderProposals();
@@ -2186,7 +2187,6 @@ function initialize() {
       renderAll(); showPortalPage(pageFromUrl(window.location.href));
     } catch { /* Ignore invalid cross-tab local test data. */ }
   });
-  updateTradeEstimate();
 }
 
 initialize();
