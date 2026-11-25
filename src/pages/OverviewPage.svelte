@@ -1025,6 +1025,10 @@
       grid-template-columns: minmax(0, 1fr);
       gap: 16px;
     }
+
+    #budget-stress-title {
+      scroll-margin-top: 0px;
+    }
   }
 
   @media (max-width: 560px) {

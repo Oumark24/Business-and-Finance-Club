@@ -310,7 +310,7 @@ async function evaluate(send, expression) {
     awaitPromise: true
   });
   if (response.exceptionDetails) {
-    throw new Error(response.exceptionDetails.text || 'Browser evaluation failed');
+    throw new Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text || 'Browser evaluation failed');
   }
   return response.result.value;
 }
@@ -326,6 +326,150 @@ const geometryExpression = `(() => {
     viewport: { width: innerWidth, height: innerHeight }
   };
 })()`;
+
+test('budget-stress jump keeps the monthly-bills slider clear of fixed mobile navigation', { timeout: 60000 }, async (t) => {
+  if (process.platform === 'win32') {
+    t.skip('Chromium descendant cleanup uses POSIX process groups; this live browser regression is POSIX-only.');
+    return;
+  }
+
+  const chromiumPath = findChromium();
+  if (!chromiumPath) {
+    t.skip('Install Chromium or set CHROME_BIN to run the browser geometry regression.');
+    return;
+  }
+
+  const vite = await createServer({
+    configFile: 'vite.config.js',
+    server: { host: '127.0.0.1', port: 0, strictPort: false },
+    clearScreen: false,
+    logLevel: 'silent'
+  });
+  const profileDir = await mkdtemp(join(tmpdir(), 'mh-orbs-mobile-budget-stress-'));
+  let browser;
+  let socket;
+  let primaryError;
+
+  try {
+    await vite.listen();
+    const { port } = vite.httpServer.address();
+    browser = spawn(chromiumPath, [
+      '--headless=new',
+      '--no-sandbox',
+      '--disable-gpu',
+      '--disable-dev-shm-usage',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--remote-debugging-port=0',
+      '--remote-debugging-address=127.0.0.1',
+      `--user-data-dir=${profileDir}`,
+      'about:blank'
+    ], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+
+    const endpoint = await waitForDevTools(browser);
+    const page = await connectToPage(endpoint);
+    socket = page.socket;
+    const { send } = page;
+
+    await send('Page.enable');
+    await send('Runtime.enable');
+    await send('Emulation.setDeviceMetricsOverride', {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 1,
+      mobile: true
+    });
+    await send('Page.navigate', {
+      url: `http://127.0.0.1:${port}/Business-and-Finance-Club/?page=overview`
+    });
+
+    let ready = false;
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      ready = await evaluate(send, `Boolean(document.querySelector('#budget-stress-title')
+        && document.querySelector('#budget-stress-bills')
+        && document.querySelector('.mobile-bottom-nav')
+        && !document.querySelector('#overview-page').hidden
+        && document.querySelector('#portal-status')?.textContent.startsWith('LOCAL LEARNING SIMULATION · BROWSER ONLY ·')
+        && document.querySelector('#budget-stress-results-title')
+        && innerWidth === 390 && innerHeight === 844)`);
+      if (ready) break;
+      await delay(50);
+    }
+    assert.equal(ready, true, 'Overview and its budget controls initialize at the requested mobile viewport');
+
+    let previousLayout = null;
+    let stableLayoutSamples = 0;
+    let layout;
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      layout = await evaluate(send, `(() => {
+        const title = document.querySelector('#budget-stress-title').getBoundingClientRect();
+        return { titleDocumentTop: title.top + scrollY, documentHeight: document.documentElement.scrollHeight };
+      })()`);
+      if (previousLayout
+        && Math.abs(layout.titleDocumentTop - previousLayout.titleDocumentTop) < 1
+        && layout.documentHeight === previousLayout.documentHeight) {
+        stableLayoutSamples += 1;
+      } else {
+        stableLayoutSamples = 0;
+      }
+      if (stableLayoutSamples >= 4) break;
+      previousLayout = layout;
+      await delay(50);
+    }
+    assert.ok(stableLayoutSamples >= 4, `Overview layout should settle before the jump; got ${JSON.stringify(layout)}`);
+
+    await evaluate(send, `window.__budgetStressScrollEnded = false;
+      document.addEventListener('scrollend', () => { window.__budgetStressScrollEnded = true; }, { once: true });
+      document.querySelector('nav[aria-label="Overview sections"] a[href="#budget-stress-title"]').click(); true`);
+    let geometry;
+    let previousScrollY = null;
+    let stableSamples = 0;
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      geometry = await evaluate(send, `(() => {
+        const title = document.querySelector('#budget-stress-title').getBoundingClientRect();
+        const slider = document.querySelector('#budget-stress-bills').getBoundingClientRect();
+        const nav = document.querySelector('.mobile-bottom-nav').getBoundingClientRect();
+        const hit = document.elementFromPoint(slider.left + slider.width / 2, slider.top + slider.height / 2);
+        return {
+          hash: location.hash,
+          scrollY,
+          scrollEnded: window.__budgetStressScrollEnded,
+          scrollEndSupported: 'onscrollend' in document,
+          titleTop: title.top,
+          titleDocumentTop: title.top + scrollY,
+          documentHeight: document.documentElement.scrollHeight,
+          viewportHeight: innerHeight,
+          sliderBottom: slider.bottom,
+          navTop: nav.top,
+          clearance: nav.top - slider.bottom,
+          sliderOwnsHit: hit?.closest('input')?.id === 'budget-stress-bills'
+        };
+      })()`);
+      if (geometry.hash === '#budget-stress-title' && previousScrollY !== null && Math.abs(geometry.scrollY - previousScrollY) < 1) {
+        stableSamples += 1;
+      } else {
+        stableSamples = 0;
+      }
+      if (geometry.hash === '#budget-stress-title'
+        && (geometry.scrollEnded || (!geometry.scrollEndSupported && stableSamples >= 10))) break;
+      previousScrollY = geometry.scrollY;
+      await delay(50);
+    }
+
+    assert.equal(geometry.hash, '#budget-stress-title', 'the section jump reaches its target');
+    assert.ok(geometry.clearance >= 8, `the monthly-bills slider should clear the fixed nav by 8px; got ${JSON.stringify(geometry)}`);
+    assert.equal(geometry.sliderOwnsHit, true, `the slider should receive touch input after the jump; got ${JSON.stringify(geometry)}`);
+  } catch (error) {
+    primaryError = error;
+  } finally {
+    await runTestTeardown([
+      () => socket?.close(),
+      () => stopBrowser(browser),
+      () => vite.close(),
+      () => rm(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    ], primaryError);
+  }
+});
 
 test('mobile Savings submit clears the fixed nav in normal and memory-only storage states', { timeout: 60000 }, async (t) => {
   if (process.platform === 'win32') {
