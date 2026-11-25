@@ -110,6 +110,41 @@ test('product entry imports product-owned styles only, never the public preview 
   ], 'the canonical app must load only its ordered product-owned style modules');
 });
 
+test('Admin warning and explanatory copy stay readable without enlarging metric notes', () => {
+  const window = new Window();
+  const css = [
+    'src/styles/tokens.css',
+    'src/styles/components.css',
+    'src/styles/pages.css'
+  ].map(readProjectFile).join('\n');
+  const style = window.document.createElement('style');
+  style.textContent = css;
+  window.document.head.append(style);
+
+  const makeStyledNode = (tagName, className) => {
+    const node = window.document.createElement(tagName);
+    node.className = className;
+    window.document.body.append(node);
+    return node;
+  };
+  const warning = makeStyledNode('div', 'status-box demo-admin-warning');
+  const explanation = makeStyledNode('span', 'admin-module-copy');
+  const metricNote = makeStyledNode('span', 'admin-metric-note');
+
+  const warningStyle = window.getComputedStyle(warning);
+  assert.equal(warningStyle.maxWidth, '68ch', 'Admin privacy warning should have a readable line measure');
+  assert.equal(warningStyle.lineHeight, '1.55', 'Admin privacy warning should keep comfortable leading');
+
+  const explanationStyle = window.getComputedStyle(explanation);
+  assert.equal(explanationStyle.fontSize, '14px', 'Admin explanations should use the existing small text token');
+  assert.equal(explanationStyle.lineHeight, '1.55', 'Admin explanations should keep comfortable leading');
+
+  const metricNoteStyle = window.getComputedStyle(metricNote);
+  assert.equal(metricNoteStyle.fontSize, '12px', 'compact metric notes should retain their metadata size');
+  assert.equal(metricNoteStyle.lineHeight, '1.5', 'compact metric notes should retain their existing rhythm');
+  window.happyDOM.abort();
+});
+
 test('portal sidebar spans only its active page and status row', () => {
   const css = readProjectFile('src/styles/shell.css');
   assert.match(css, /#portal-view\s*>\s*\.portal-nav\s*\{[^}]*grid-row:\s*1\s*\/\s*span\s*2\s*;/s);

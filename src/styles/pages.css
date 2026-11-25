@@ -133,8 +133,16 @@
   display: block;
   margin-top: 7px;
   color: var(--color-text-muted);
+}
+
+.admin-metric-note {
   font-size: var(--font-size-xs);
   line-height: 1.5;
+}
+
+.admin-module-copy {
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-body);
 }
 
 .admin-module-grid,
