@@ -145,6 +145,24 @@ test('Admin warning and explanatory copy stay readable without enlarging metric 
   window.happyDOM.abort();
 });
 
+test('sidebar navigation group labels use the readable 12px metadata size', () => {
+  const window = new Window();
+  const css = ['src/styles/tokens.css', 'src/styles/shell.css', 'src/styles/responsive.css']
+    .map(readProjectFile)
+    .join('\n');
+  const style = window.document.createElement('style');
+  style.textContent = css;
+  window.document.head.append(style);
+
+  const label = window.document.createElement('span');
+  label.className = 'nav-group-label';
+  label.textContent = 'My economy';
+  window.document.body.append(label);
+
+  assert.equal(window.getComputedStyle(label).fontSize, '12px', 'navigation group labels should not remain below the compact text token');
+  window.happyDOM.abort();
+});
+
 test('portal sidebar spans only its active page and status row', () => {
   const css = readProjectFile('src/styles/shell.css');
   assert.match(css, /#portal-view\s*>\s*\.portal-nav\s*\{[^}]*grid-row:\s*1\s*\/\s*span\s*2\s*;/s);

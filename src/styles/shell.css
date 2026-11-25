@@ -197,7 +197,7 @@ main.wrap {
 .nav-group-label {
   padding: 7px 10px 3px;
   color: var(--color-rail-muted);
-  font-size: 0.68rem;
+  font-size: var(--font-size-xs);
   font-weight: 800;
   letter-spacing: var(--tracking-label);
   line-height: 1.25;
