@@ -1105,7 +1105,8 @@ function updateSavingsPlanner() {
     return;
   }
   try {
-    const amount = parseCents($('savings-planner-contribution').value);
+    const rawAmount = $('savings-planner-contribution').value.trim();
+    const amount = rawAmount ? parseCents(rawAmount) : 0;
     const plan = calculateSavingsPlan({
       targetCents: Number(goal.target_cents),
       savedCents: contributionBalanceCents(goal),

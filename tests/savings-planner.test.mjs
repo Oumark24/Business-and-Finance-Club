@@ -56,6 +56,25 @@ test('completed goals need no contribution and preserve the wallet', () => {
   );
 });
 
+test('completed goals remain valid when the optional monthly contribution is blank', () => {
+  assert.deepEqual(
+    calculateSavingsPlan({
+      targetCents: 10000,
+      savedCents: 10000,
+      monthlyContributionCents: 0,
+      walletCents: 5000
+    }),
+    {
+      remainingCents: 0,
+      months: 0,
+      firstContributionCents: 0,
+      walletAfterFirstContributionCents: 5000,
+      contributionPercentOfWallet: 0,
+      isComplete: true
+    }
+  );
+});
+
 test('accepts a negative wallet and reports its unchanged negative balance plus the first contribution', () => {
   const plan = calculateSavingsPlan({
     targetCents: 10000,
@@ -107,4 +126,24 @@ test('does not produce an unsafe wallet percentage when the wallet cannot cover 
   assert.equal(plan.walletAfterFirstContributionCents, 1 - Number.MAX_SAFE_INTEGER);
   assert.equal(plan.contributionPercentOfWallet, 0);
   assert.ok(Number.isSafeInteger(plan.contributionPercentOfWallet));
+});
+
+test('keeps the largest positive wallet projection exact and clearly rejects an underflowing negative projection', () => {
+  const positiveWallet = calculateSavingsPlan({
+    targetCents: 1,
+    savedCents: 0,
+    monthlyContributionCents: 1,
+    walletCents: Number.MAX_SAFE_INTEGER
+  });
+  assert.equal(positiveWallet.walletAfterFirstContributionCents, Number.MAX_SAFE_INTEGER - 1);
+
+  assert.throws(() => calculateSavingsPlan({
+    targetCents: 1,
+    savedCents: 0,
+    monthlyContributionCents: 1,
+    walletCents: Number.MIN_SAFE_INTEGER
+  }), {
+    name: 'RangeError',
+    message: 'Wallet after first contribution is outside the supported balance range.'
+  });
 });

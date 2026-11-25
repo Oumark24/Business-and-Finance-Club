@@ -15,7 +15,7 @@ export function calculateSavingsPlan({ targetCents, savedCents, monthlyContribut
   requireSafeInteger(walletCents, 'Wallet balance');
   if (targetCents < 0) throw new RangeError('Target must be a non-negative integer number of cents.');
   if (savedCents < 0) throw new RangeError('Saved balance must be a non-negative integer number of cents.');
-  if (monthlyContributionCents <= 0) throw new RangeError('Monthly contribution must be greater than zero.');
+  if (monthlyContributionCents < 0) throw new RangeError('Monthly contribution must be a non-negative integer number of cents.');
 
   const target = BigInt(targetCents);
   const saved = BigInt(savedCents);
@@ -23,6 +23,7 @@ export function calculateSavingsPlan({ targetCents, savedCents, monthlyContribut
   const wallet = BigInt(walletCents);
   const remaining = target > saved ? target - saved : 0n;
   const isComplete = remaining === 0n;
+  if (!isComplete && requestedContribution === 0n) throw new RangeError('Monthly contribution must be greater than zero.');
   const firstContribution = isComplete
     ? 0n
     : requestedContribution < remaining ? requestedContribution : remaining;
