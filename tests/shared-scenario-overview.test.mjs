@@ -85,7 +85,8 @@ test('shared scenarios lead the Overview content and section-jump navigation', (
   assert.deepEqual([...sectionNavigation.querySelectorAll('a')].map((link) => link.getAttribute('href')), [
     '#shared-scenario-title',
     '#economy-title',
-    '#budget-stress-title'
+    '#budget-stress-title',
+    '#wallet-actions-title'
   ]);
 });
 

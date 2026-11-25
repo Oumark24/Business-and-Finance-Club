@@ -245,6 +245,14 @@ test('route changes announce the destination without stealing keyboard focus', (
   assert.equal(browserWindow.document.activeElement, savingsButton);
 });
 
+test('Overview shortcuts provide direct access to the wallet actions section', () => {
+  const shortcut = browserWindow.document.querySelector('.overview-section-nav a[href="#wallet-actions-title"]');
+  const target = browserWindow.document.getElementById('wallet-actions-title');
+
+  assert.ok(shortcut, 'students can jump directly to wallet actions from the top of Overview');
+  assert.ok(target, 'the wallet actions shortcut resolves to a heading');
+});
+
 test('copying the simulation key announces success in its own polite status', async () => {
   const status = browserWindow.document.getElementById('copy-id-status');
   assert.ok(status, 'the profile has a dedicated copy-result status');

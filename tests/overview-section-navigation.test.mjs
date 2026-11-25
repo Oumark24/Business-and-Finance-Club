@@ -15,8 +15,8 @@ test('Overview provides named in-page links in shared-scenario-first order', asy
     const nav = window.document.querySelector('nav[aria-label="Overview sections"]');
     assert.ok(nav, 'Overview has an accessible section navigation');
     const links = [...nav.querySelectorAll('a[href^="#"]')];
-    assert.deepEqual(links.map(link => link.textContent.trim()), ['Shared scenarios', 'Monthly cash flow', 'Budget stress test']);
-    assert.deepEqual(links.map(link => link.getAttribute('href')), ['#shared-scenario-title', '#economy-title', '#budget-stress-title']);
+    assert.deepEqual(links.map(link => link.textContent.trim()), ['Shared scenarios', 'Monthly cash flow', 'Budget stress test', 'Wallet actions']);
+    assert.deepEqual(links.map(link => link.getAttribute('href')), ['#shared-scenario-title', '#economy-title', '#budget-stress-title', '#wallet-actions-title']);
     for (const link of links) {
       assert.ok(window.document.getElementById(link.getAttribute('href').slice(1)), `${link.textContent.trim()} points to a real section heading`);
     }

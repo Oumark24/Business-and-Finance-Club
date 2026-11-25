@@ -247,6 +247,7 @@
     <a class="btn btn-secondary" href="#shared-scenario-title">Shared scenarios</a>
     <a class="btn btn-secondary" href="#economy-title">Monthly cash flow</a>
     <a class="btn btn-secondary" href="#budget-stress-title">Budget stress test</a>
+    <a class="btn btn-secondary" href="#wallet-actions-title">Wallet actions</a>
   </nav>
 
   <section class="panel economy-card shared-scenario-card" id="shared-scenario-card" aria-labelledby="shared-scenario-title">
@@ -651,7 +652,7 @@
     <p class="economy-policy-note">The reserve uses the Overview’s available wallet and savings not assigned to goals. The scenario repeats the same monthly shock; it excludes future income changes, business cash, and investments. Sliders are temporary and change no balances or saved state. {BUDGET_STRESS_POLICY_NOTE}</p>
   </section>
 
-  <div class="section-title"><h2>Wallet actions</h2><span class="muted small" id="wallet-actions-help">Actions update fictional simulation balances in this browser.</span></div>
+  <div class="section-title"><h2 id="wallet-actions-title">Wallet actions</h2><span class="muted small" id="wallet-actions-help">Actions update fictional simulation balances in this browser.</span></div>
   <div class="grid cards-two">
     <form class="panel form-card" id="transfer-form">
       <h3 id="transfer-title">Record a practice transfer</h3>
