@@ -62,9 +62,9 @@ function goalContributionForm(goalName) {
   return form;
 }
 
-async function reloadAppWithCurrentStorage() {
+async function reloadAppWithCurrentStorage(url = baseUrl) {
   const previousWindow = browserWindow;
-  const nextWindow = new Window({ url: baseUrl });
+  const nextWindow = new Window({ url });
   nextWindow.matchMedia = (media) => ({
     media,
     matches: media === '(max-width: 760px)' && mobileViewport,
@@ -215,6 +215,34 @@ test('product routes open directly without a login wall and keep unrelated query
   assert.equal(url.searchParams.get('page'), 'savings');
   assert.equal(url.searchParams.get('from'), 'fixture');
   assert.equal(browserWindow.document.querySelector('[data-portal-page="savings"]').hidden, false);
+});
+
+test('a direct Savings link preserves the initial local-simulation status', async () => {
+  await reloadAppWithCurrentStorage('https://club.test/Business-and-Finance-Club/?page=savings&from=fixture');
+
+  assert.equal(browserWindow.document.querySelector('[data-portal-page="savings"]').hidden, false);
+  assert.match(
+    browserWindow.document.getElementById('portal-status').textContent,
+    /^LOCAL LEARNING SIMULATION · BROWSER ONLY ·/
+  );
+});
+
+test('route changes announce the destination without stealing keyboard focus', () => {
+  const status = browserWindow.document.getElementById('portal-status');
+  const savingsButton = browserWindow.document.querySelector('#mobile-bottom-nav [data-portal-target="savings"]');
+  assert.ok(status);
+  assert.ok(savingsButton);
+  const originalMessage = status.textContent;
+
+  savingsButton.focus();
+  savingsButton.click();
+
+  assert.equal(browserWindow.document.querySelector('[data-portal-page="savings"]').hidden, false);
+  assert.equal(status.getAttribute('role'), 'status');
+  assert.equal(status.getAttribute('aria-live'), 'polite');
+  assert.match(status.textContent, /Savings page/i);
+  assert.notEqual(status.textContent, originalMessage);
+  assert.equal(browserWindow.document.activeElement, savingsButton);
 });
 
 test('copying the simulation key announces success in its own polite status', async () => {

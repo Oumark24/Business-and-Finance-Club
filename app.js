@@ -442,10 +442,11 @@ function setMobileNav(open, { restoreFocus = false } = {}) {
   } else if (!isOpen && wasOpen && restoreFocus) (toggle || mobileMore || document.querySelector('.mobile-nav-tab'))?.focus({ preventScroll: true });
 }
 
-function showPortalPage(page = 'overview') {
+function showPortalPage(page = 'overview', { source } = {}) {
   const valid = new Set(['overview', 'savings', 'investing', 'business', 'activity', 'profile', 'admin', 'look-studio']);
   const requested = valid.has(page) ? page : 'overview';
   const target = requested === 'admin' && state.member?.role !== 'admin' ? 'overview' : requested;
+  const previousPage = activePortalPage;
   activePortalPage = target;
   document.querySelectorAll('[data-portal-page]').forEach((view) => { view.hidden = view.dataset.portalPage !== target; });
   document.querySelectorAll('[data-portal-target]').forEach((button) => {
@@ -457,6 +458,11 @@ function showPortalPage(page = 'overview') {
   if (targetUrl !== window.location.href) window.history.replaceState({ page: target }, '', targetUrl);
   window.dispatchEvent(new window.CustomEvent('mh-orbs:page-change', { detail: { page: target } }));
   setMobileNav(false);
+  if (previousPage !== target && (source === 'navigation' || source === 'history')) {
+    const pageLabel = ({ overview: 'Home', savings: 'Savings', investing: 'Investing', business: 'Business', activity: 'Activity', profile: 'Profile', admin: 'Admin', 'look-studio': 'Look Studio' })[target];
+    const status = $('portal-status');
+    if (status) status.textContent = `${pageLabel ?? 'Page'} page opened.`;
+  }
 }
 
 function showAdminPanel(panelName = 'members') {

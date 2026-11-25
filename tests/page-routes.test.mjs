@@ -71,20 +71,30 @@ test('mountPageRouter initializes from the current URL, tracks nav and popstate,
     const root = new EventTarget();
     const navButton = { hidden: false, disabled: false, dataset: { portalTarget: 'savings' } };
     root.closest = (selector) => selector === 'button[data-portal-target]' ? navButton : null;
-    const changedPages = [];
-    const cleanup = routes.mountPageRouter?.({ root, onPageChange: (page) => changedPages.push(page) });
+    const changedRoutes = [];
+    const cleanup = routes.mountPageRouter?.({
+      root,
+      onPageChange: (page, context) => changedRoutes.push({ page, source: context?.source })
+    });
 
     assert.equal(typeof cleanup, 'function');
-    assert.deepEqual(changedPages, ['overview']);
+    assert.deepEqual(changedRoutes, [{ page: 'overview', source: 'initial' }]);
 
     root.dispatchEvent(new Event('click'));
     assert.equal(href, 'https://club.test/Business-and-Finance-Club/?page=savings&type=recovery#access_token=abc');
     assert.equal(pushed.length, 1);
-    assert.deepEqual(changedPages, ['overview', 'savings']);
+    assert.deepEqual(changedRoutes, [
+      { page: 'overview', source: 'initial' },
+      { page: 'savings', source: 'navigation' }
+    ]);
 
     fakeWindow.location.href = 'https://club.test/Business-and-Finance-Club/?page=business&type=recovery#access_token=abc';
     fakeWindow.dispatch('popstate');
-    assert.deepEqual(changedPages, ['overview', 'savings', 'business']);
+    assert.deepEqual(changedRoutes, [
+      { page: 'overview', source: 'initial' },
+      { page: 'savings', source: 'navigation' },
+      { page: 'business', source: 'history' }
+    ]);
     assert.equal(pushed.length, 1, 'handling popstate must not create a new history entry');
 
     cleanup();
@@ -92,7 +102,11 @@ test('mountPageRouter initializes from the current URL, tracks nav and popstate,
     fakeWindow.location.href = 'https://club.test/Business-and-Finance-Club/?page=activity';
     fakeWindow.dispatch('popstate');
     assert.equal(pushed.length, 1);
-    assert.deepEqual(changedPages, ['overview', 'savings', 'business']);
+    assert.deepEqual(changedRoutes, [
+      { page: 'overview', source: 'initial' },
+      { page: 'savings', source: 'navigation' },
+      { page: 'business', source: 'history' }
+    ]);
   } finally {
     if (previousWindow === undefined) delete globalThis.window;
     else globalThis.window = previousWindow;

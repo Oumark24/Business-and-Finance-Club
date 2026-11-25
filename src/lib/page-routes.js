@@ -62,10 +62,10 @@ export function mountPageRouter({ root, onPageChange }) {
       '',
       urlWithPage(browserWindow.location.href, page)
     );
-    onPageChange(page);
+    onPageChange(page, { source: 'navigation' });
   };
 
-  const handlePopState = () => onPageChange(pageFromUrl(browserWindow.location.href));
+  const handlePopState = () => onPageChange(pageFromUrl(browserWindow.location.href), { source: 'history' });
 
   root.addEventListener('click', handleNavigationClick);
   browserWindow.addEventListener('popstate', handlePopState);
@@ -76,7 +76,7 @@ export function mountPageRouter({ root, onPageChange }) {
   };
 
   try {
-    onPageChange(pageFromUrl(browserWindow.location.href));
+    onPageChange(pageFromUrl(browserWindow.location.href), { source: 'initial' });
   } catch (error) {
     cleanup();
     throw error;
