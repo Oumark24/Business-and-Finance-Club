@@ -837,6 +837,39 @@ test('public roster draft starts blank, stays browser-local, and remains separat
   assert.equal(networkCalls, 0);
 });
 
+test('invalid saved public roster data stays unchanged and read-only in the Admin panel', async (context) => {
+  const rosterKey = 'mh-orbs-public-roster:v1';
+  const previousRoster = browserWindow.localStorage.getItem(rosterKey);
+  context.after(async () => {
+    if (previousRoster === null) browserWindow.localStorage.removeItem(rosterKey);
+    else browserWindow.localStorage.setItem(rosterKey, previousRoster);
+    await reloadAppWithCurrentStorage();
+  });
+
+  const invalidRaw = JSON.stringify({
+    version: 1,
+    entries: [
+      { id: 'club-1', alias: 'Skyline', role: 'member' },
+      { id: 'club-2', alias: 'Unsupported role', role: 'admin' }
+    ]
+  });
+  browserWindow.localStorage.setItem(rosterKey, invalidRaw);
+  await reloadAppWithCurrentStorage();
+
+  const persona = browserWindow.document.getElementById('demo-persona-select');
+  persona.value = 'test-admin';
+  persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  browserWindow.document.getElementById('admin-nav-tab').click();
+  browserWindow.document.querySelector('#admin-tabs [data-admin-target="members"]').click();
+
+  const form = browserWindow.document.getElementById('public-roster-form');
+  assert.match(browserWindow.document.getElementById('public-roster-meta').textContent, /left unchanged/i);
+  assert.equal(form.querySelector('input').disabled, true);
+  assert.equal(form.querySelector('select').disabled, true);
+  assert.equal(form.querySelector('button[type="submit"]').disabled, true);
+  assert.equal(browserWindow.localStorage.getItem(rosterKey), invalidRaw);
+});
+
 test('resetting app demo data restores samples, preserves scenario progress, and explains the reset scope', () => {
   browserWindow.localStorage.setItem(LOOK_KEY, '{"keep":"look"}');
   const scenarioSave = saveStudentScenarioProgress(browserWindow.localStorage, 'test-student', 'small-test', true);

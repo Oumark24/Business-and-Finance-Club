@@ -86,6 +86,45 @@ rosterTest('saving writes only the versioned roster key and preserves demo, scen
   assert.equal(storage.values.get('mh-orbs-product-look-studio:v1'), 'appearance-preferences');
 });
 
+rosterTest('loading an invalid version-one roster preserves the raw value rather than dropping entries', () => {
+  const { PUBLIC_ROSTER_STORAGE_KEY, loadPublicRosterState } = store;
+  const validEntry = { id: 'club-1', alias: 'Skyline', role: 'member' };
+  const invalidPayloads = [
+    { version: 1, entries: [validEntry, { id: 'bad-role', alias: 'Not allowed', role: 'admin' }] },
+    { version: 1, entries: [validEntry, { id: 'club-1', alias: 'Duplicate ID', role: 'officer' }] },
+    {
+      version: 1,
+      entries: Array.from({ length: 251 }, (_, index) => ({ id: `club-${index}`, alias: `Alias ${index}`, role: 'member' }))
+    }
+  ];
+
+  for (const payload of invalidPayloads) {
+    const raw = JSON.stringify(payload);
+    const storage = memoryStorage({ [PUBLIC_ROSTER_STORAGE_KEY]: raw });
+    assert.deepEqual(loadPublicRosterState(storage), {
+      roster: { version: 1, entries: [] },
+      status: 'invalid'
+    });
+    assert.equal(storage.values.get(PUBLIC_ROSTER_STORAGE_KEY), raw);
+    assert.deepEqual(storage.writes, []);
+  }
+});
+
+rosterTest('saving a semantically invalid roster fails without overwriting its existing value', () => {
+  const { PUBLIC_ROSTER_STORAGE_KEY, savePublicRoster } = store;
+  const existing = JSON.stringify({ version: 1, entries: [{ id: 'keep', alias: 'Existing', role: 'member' }] });
+  const storage = memoryStorage({ [PUBLIC_ROSTER_STORAGE_KEY]: existing });
+
+  const result = savePublicRoster({
+    version: 1,
+    entries: [{ id: 'keep', alias: 'Existing', role: 'member' }, { id: 'bad', alias: 'Invalid role', role: 'admin' }]
+  }, storage);
+
+  assert.deepEqual(result, { ok: false, error: 'invalid-roster', roster: null });
+  assert.equal(storage.values.get(PUBLIC_ROSTER_STORAGE_KEY), existing);
+  assert.deepEqual(storage.writes, []);
+});
+
 rosterTest('normalizing keeps only a valid public alias and club role, dropping personal and financial fields', () => {
   const { normalizePublicRoster } = store;
   const roster = normalizePublicRoster({
@@ -176,6 +215,26 @@ rosterTest('removing one draft entry leaves the other entries intact', () => {
     entries: [{ id: 'club-2', alias: 'North Star', role: 'officer' }]
   });
   assert.equal(roster.entries.length, 2);
+});
+
+rosterTest('roster mutations reject an invalid starting roster rather than filtering its existing entries', () => {
+  const { addPublicRosterEntry, removePublicRosterEntry } = store;
+  const invalid = {
+    version: 1,
+    entries: [
+      { id: 'keep', alias: 'Existing', role: 'member' },
+      { id: 'bad', alias: 'Invalid role', role: 'admin' }
+    ]
+  };
+
+  assert.deepEqual(addPublicRosterEntry(invalid, { id: 'new', alias: 'New alias', role: 'officer' }), {
+    ok: false,
+    error: 'invalid-roster',
+    roster: null
+  });
+  assert.equal(removePublicRosterEntry(invalid, 'keep'), null);
+  assert.deepEqual(invalid.entries[0], { id: 'keep', alias: 'Existing', role: 'member' });
+  assert.deepEqual(invalid.entries[1], { id: 'bad', alias: 'Invalid role', role: 'admin' });
 });
 
 rosterTest('corrupt or unsupported saved data is left untouched instead of silently overwritten', () => {

@@ -920,11 +920,13 @@ function onPublicRosterSubmit(event) {
     role: $('public-roster-role').value
   });
   if (!result.ok) {
-    const message = result.error === 'roster-full'
-      ? 'This browser-local draft has reached its entry limit.'
-      : result.error === 'duplicate-id'
-        ? 'That local draft ID is already in use; please try again.'
-        : 'Enter a public alias of 1–40 characters and choose a listed club role.';
+    const message = result.error === 'invalid-roster'
+      ? 'The saved local draft is invalid, so no change was made.'
+      : result.error === 'roster-full'
+        ? 'This browser-local draft has reached its entry limit.'
+        : result.error === 'duplicate-id'
+          ? 'That local draft ID is already in use; please try again.'
+          : 'Enter a public alias of 1–40 characters and choose a listed club role.';
     setMessage('public-roster-message', message, 'error');
     return;
   }
@@ -949,7 +951,13 @@ function onPublicRosterRemove(event) {
   if (!entry) return;
   if (!window.confirm(`Remove “${entry.alias}” from this browser-local roster draft? This does not change the fictional sample roster or any shared club data.`)) return;
 
-  const saved = savePublicRoster(removePublicRosterEntry(state.publicRoster, entry.id), getBrowserStorage());
+  const updatedRoster = removePublicRosterEntry(state.publicRoster, entry.id);
+  if (!updatedRoster) {
+    setMessage('public-roster-message', 'The saved local draft is invalid, so no change was made.', 'error');
+    return;
+  }
+
+  const saved = savePublicRoster(updatedRoster, getBrowserStorage());
   if (!saved.ok) {
     setMessage('public-roster-message', 'Browser storage could not save this change; the draft entry was not removed.', 'error');
     return;

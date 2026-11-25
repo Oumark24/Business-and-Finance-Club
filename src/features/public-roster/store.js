@@ -72,6 +72,28 @@ export function normalizePublicRoster(value) {
   return { version: PUBLIC_ROSTER_SCHEMA_VERSION, entries };
 }
 
+function validatePublicRoster(value) {
+  if (
+    !isRecord(value)
+    || value.version !== PUBLIC_ROSTER_SCHEMA_VERSION
+    || !Array.isArray(value.entries)
+    || value.entries.length > MAX_ENTRIES
+  ) {
+    return null;
+  }
+
+  const entries = [];
+  const ids = new Set();
+  for (const candidate of value.entries) {
+    const entry = normalizeEntry(candidate);
+    if (!entry || ids.has(entry.id)) return null;
+    ids.add(entry.id);
+    entries.push(entry);
+  }
+
+  return { version: PUBLIC_ROSTER_SCHEMA_VERSION, entries };
+}
+
 export function loadPublicRosterState(storage) {
   const target = resolveStorage(storage);
   if (!target || typeof target.getItem !== 'function') {
@@ -92,15 +114,18 @@ export function loadPublicRosterState(storage) {
   } catch {
     return { roster: emptyRoster(), status: 'invalid' };
   }
-  if (!isRecord(parsed) || parsed.version !== PUBLIC_ROSTER_SCHEMA_VERSION || !Array.isArray(parsed.entries)) {
+  const roster = validatePublicRoster(parsed);
+  if (!roster) {
     return { roster: emptyRoster(), status: 'invalid' };
   }
 
-  return { roster: normalizePublicRoster(parsed), status: 'loaded' };
+  return { roster, status: 'loaded' };
 }
 
 export function savePublicRoster(roster, storage) {
-  const normalized = normalizePublicRoster(roster);
+  const normalized = validatePublicRoster(roster);
+  if (!normalized) return { ok: false, error: 'invalid-roster', roster: null };
+
   const target = resolveStorage(storage);
   if (!target || typeof target.setItem !== 'function') {
     return { ok: false, error: 'storage-unavailable', roster: normalized };
@@ -115,7 +140,9 @@ export function savePublicRoster(roster, storage) {
 }
 
 export function addPublicRosterEntry(roster, value) {
-  const current = normalizePublicRoster(roster);
+  const current = validatePublicRoster(roster);
+  if (!current) return { ok: false, error: 'invalid-roster', roster: null };
+
   const entry = normalizeEntry(value);
   if (!entry) return { ok: false, error: 'invalid-entry', roster: current };
   if (current.entries.some(({ id }) => id === entry.id)) {
@@ -132,7 +159,8 @@ export function addPublicRosterEntry(roster, value) {
 }
 
 export function removePublicRosterEntry(roster, id) {
-  const current = normalizePublicRoster(roster);
+  const current = validatePublicRoster(roster);
+  if (!current) return null;
   if (typeof id !== 'string' || !id) return current;
   return {
     version: PUBLIC_ROSTER_SCHEMA_VERSION,
