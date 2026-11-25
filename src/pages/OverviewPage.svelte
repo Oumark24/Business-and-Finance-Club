@@ -2,11 +2,13 @@
   import { onMount } from 'svelte';
   import { BUDGET_STRESS_POLICY_NOTE, simulateMonthlyBudgetStress } from '../sim/budget-stress.js';
   import { buildScenarioReflectionPrompt, getStudentOpportunity, loadStudentScenarioProgress, resolveStudentTwist, saveStudentScenarioProgress, SHARED_SCENARIO, SHARED_SCENARIOS } from '../sim/shared-scenarios.js';
+  import { getSavedScenarioIds } from '../sim/scenario-progress-summary.js';
 
   let currentBudget = null;
   let activeScenarioStudentId = '';
   let activeScenarioId = SHARED_SCENARIO.id;
   let scenarioProgress = null;
+  let savedScenarioIds = [];
   let scenarioChoiceId = '';
   let scenarioOpportunityResponse = '';
   let scenarioMessage = '';
@@ -97,6 +99,7 @@
     if (nextStudentId === activeScenarioStudentId) return;
 
     activeScenarioStudentId = nextStudentId;
+    savedScenarioIds = getSavedScenarioIds(getScenarioStorage(), nextStudentId);
     scenarioProgress = nextStudentId
       ? loadStudentScenarioProgress(getScenarioStorage(), nextStudentId, activeScenarioId)
       : null;
@@ -160,6 +163,7 @@
     }
 
     scenarioProgress = result.progress;
+    savedScenarioIds = getSavedScenarioIds(getScenarioStorage(), activeScenarioStudentId);
     scenarioMessage = 'Saved for this profile in this browser. Your wallet, savings, and activity are unchanged.';
     scenarioMessageIsError = false;
   }
@@ -520,7 +524,10 @@
           type="button"
           aria-pressed={activeScenarioId === scenario.id}
           onclick={() => selectScenario(scenario.id)}
-        >{scenario.title}</button>
+        >
+          <span>{scenario.title}</span>
+          {#if savedScenarioIds.includes(scenario.id)}<span class="shared-scenario-saved">Saved</span>{/if}
+        </button>
       {/each}
     </div>
 
@@ -783,6 +790,13 @@
   .shared-scenario-option:hover {
     background: var(--color-surface-raised);
     border-color: var(--color-text-accent);
+  }
+
+  .shared-scenario-saved {
+    margin-left: 8px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    white-space: nowrap;
   }
 
   .shared-scenario-option[aria-pressed="true"] {
