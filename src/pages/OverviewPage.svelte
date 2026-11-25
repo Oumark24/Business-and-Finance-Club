@@ -253,6 +253,12 @@
     </article>
   </div>
 
+  <nav class="overview-section-nav" aria-label="Overview sections">
+    <a class="btn btn-secondary" href="#economy-title">Monthly cash flow</a>
+    <a class="btn btn-secondary" href="#budget-stress-title">Budget stress test</a>
+    <a class="btn btn-secondary" href="#shared-scenario-title">Shared scenarios</a>
+  </nav>
+
   <section class="panel economy-card" aria-labelledby="economy-title">
     <div class="economy-heading">
       <div>
@@ -738,6 +744,19 @@
     margin: 12px 0 0;
     font-size: var(--font-size-sm);
     line-height: 1.5;
+  }
+
+  .overview-section-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 20px 0 24px;
+  }
+
+  #economy-title,
+  #budget-stress-title,
+  #shared-scenario-title {
+    scroll-margin-top: 96px;
   }
 
   .shared-scenario-card {
