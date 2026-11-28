@@ -2031,7 +2031,6 @@ function initialize() {
   });
   $('public-roster-form').addEventListener('submit', onPublicRosterSubmit);
   $('public-roster-list').addEventListener('click', onPublicRosterRemove);
-  document.addEventListener('mh-orbs:open-nav', () => setMobileNav(true));
   $('nav-backdrop').addEventListener('click', () => setMobileNav(false, { restoreFocus: true }));
   const navNav = $('portal-nav');
   let swipeTouchId = null;

@@ -29,6 +29,20 @@ function submit(formId) {
   form.dispatchEvent(new browserWindow.Event('submit', { bubbles: true, cancelable: true }));
 }
 
+function dispatchTouch(target, type, point, touches = [point]) {
+  const event = new browserWindow.Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperties(event, {
+    touches: { value: touches },
+    changedTouches: { value: [point] }
+  });
+  target.dispatchEvent(event);
+  return event;
+}
+
+function touch(identifier, clientX, clientY) {
+  return { identifier, clientX, clientY };
+}
+
 function formatOrbsForTest(cents) {
   const absolute = Math.abs(cents);
   return `◈${Math.floor(absolute / 100).toLocaleString('en-US')}.${String(absolute % 100).padStart(2, '0')}`;
@@ -970,7 +984,12 @@ test('desktop sidebar remains interactive while a closed mobile sidebar stays in
 
   nav.querySelector('[data-portal-target="overview"]').click();
   mobileViewport = true;
-  browserWindow.document.dispatchEvent(new browserWindow.CustomEvent('mh-orbs:open-nav'));
+  const edgeStart = touch(1, 48, 100);
+  dispatchTouch(browserWindow.document, 'touchstart', edgeStart);
+  const edgeMove = touch(1, 198, 100);
+  dispatchTouch(browserWindow.document, 'touchmove', edgeMove);
+  dispatchTouch(browserWindow.document, 'touchend', edgeMove, []);
+  assert.equal(nav.dataset.open, 'true');
   assert.equal(nav.hasAttribute('inert'), false);
   browserWindow.document.dispatchEvent(new browserWindow.KeyboardEvent('keydown', { key: 'Escape' }));
   assert.equal(nav.hasAttribute('inert'), true);

@@ -98,7 +98,7 @@ test('the mobile bottom bar keeps four destinations and removes the More menu bu
   assert.equal(browserWindow.document.querySelector('#nav-toggle, [data-mobile-nav-toggle]'), null, 'no top-bar replacement is rendered');
 });
 
-test('an inboard horizontal swipe opens a dimmed overlay while the app stays in place', () => {
+test('an inboard horizontal swipe opens a dimmed overlay while the app stays in place', async () => {
   const document = browserWindow.document;
   const nav = document.getElementById('portal-nav');
   const backdrop = document.getElementById('nav-backdrop');
@@ -138,7 +138,14 @@ test('an inboard horizontal swipe opens a dimmed overlay while the app stays in 
   assert.equal(document.body.classList.contains('menu-open'), false);
 
   document.dispatchEvent(new browserWindow.CustomEvent('mh-orbs:open-nav'));
-  assert.equal(nav.dataset.open, 'true', 'the programmatic event still opens the drawer');
+  assert.equal(nav.dataset.open, 'false', 'the removed More opener no longer opens the drawer');
+
+  const backdropEdgeStart = touch(8, 48, 100);
+  dispatchTouch(document, 'touchstart', backdropEdgeStart);
+  const backdropEdgeMove = touch(8, 198, 100);
+  dispatchTouch(document, 'touchmove', backdropEdgeMove);
+  dispatchTouch(document, 'touchend', backdropEdgeMove, []);
+  assert.equal(nav.dataset.open, 'true', 'an edge swipe opens the drawer for backdrop-close coverage');
   backdrop.click();
   assert.equal(nav.dataset.open, 'false', 'the dimmed backdrop closes the drawer');
   assert.equal(document.activeElement, homeButton, 'closing restores focus to the first quick route');
@@ -149,6 +156,9 @@ test('an inboard horizontal swipe opens a dimmed overlay while the app stays in 
   dispatchTouch(document, 'touchmove', secondEdgeMove);
   dispatchTouch(document, 'touchend', secondEdgeMove, []);
   assert.equal(nav.dataset.open, 'true', 'a second inboard edge swipe opens the drawer');
+  await new Promise((resolve) => browserWindow.setTimeout(resolve, 0));
+  const firstDrawerRoute = nav.querySelector('button[data-portal-target]:not([hidden])');
+  assert.equal(document.activeElement, firstDrawerRoute, 'opening moves focus into the drawer');
 
   const drawerStart = touch(1, 250, 180);
   dispatchTouch(nav, 'touchstart', drawerStart);
@@ -158,6 +168,7 @@ test('an inboard horizontal swipe opens a dimmed overlay while the app stays in 
   assert.equal(nav.style.transform, 'translateX(-130px)', 'the drawer tracks the finger');
   dispatchTouch(nav, 'touchend', drawerMove, []);
   assert.equal(nav.dataset.open, 'false', 'a leftward drawer swipe closes the menu');
+  assert.equal(document.activeElement, homeButton, 'swipe-close restores focus to the first quick route');
   assert.equal(backdrop.hidden, true);
   assert.equal(document.body.classList.contains('menu-open'), false);
   assert.equal(bottomNav.hasAttribute('inert'), false);
