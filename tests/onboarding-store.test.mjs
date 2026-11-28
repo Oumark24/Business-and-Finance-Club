@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  ONBOARDING_STORAGE_KEY,
+  ONBOARDING_LAST_PROFILE_KEY,
+  createPracticeProfile,
+  normalizeOnboardingState,
+  loadOnboardingState,
+  saveOnboardingState
+} from '../src/features/onboarding/store.js';
+
+class MemoryStorage {
+  values = new Map();
+  getItem(key) { return this.values.has(key) ? this.values.get(key) : null; }
+  setItem(key, value) { this.values.set(key, String(value)); }
+}
+
+function completeProfile(overrides = {}) {
+  return createPracticeProfile({
+    id: 'practice-one', alias: 'Sky', goals: ['saving', 'budgeting'],
+    boroughs: ['brooklyn'], neighborhoods: ['bushwick'], careers: ['tech'],
+    mode: 'light', accent: 'mint', step: 5, completed: true, ...overrides
+  });
+}
+
+test('an empty browser has no pre-seeded practice profiles or last profile', () => {
+  const loaded = loadOnboardingState(new MemoryStorage());
+  assert.deepEqual(loaded.state, { profiles: [], lastProfileId: null });
+  assert.equal(loaded.status, 'empty');
+});
+
+test('profile normalization caps nickname, goals and careers and filters non-NYC choices', () => {
+  const state = normalizeOnboardingState({
+    profiles: [{
+      id: 'practice-one', alias: '  A very long nickname that should be capped  ',
+      goals: ['budgeting', 'saving', 'investing', 'business'],
+      boroughs: ['brooklyn', 'manhattan', 'brooklyn', 'los-angeles'],
+      neighborhoods: ['bushwick', 'astoria', 'unknown'],
+      careers: ['finance', 'tech', 'creative'], mode: 'system', accent: 'neon',
+      step: 99, completed: true
+    }],
+    lastProfileId: 'missing-id'
+  });
+  assert.equal(state.profiles[0].alias.length, 24);
+  assert.deepEqual(state.profiles[0].goals, ['budgeting', 'saving', 'investing']);
+  assert.deepEqual(state.profiles[0].boroughs, ['brooklyn', 'manhattan']);
+  assert.deepEqual(state.profiles[0].neighborhoods, ['bushwick']);
+  assert.deepEqual(state.profiles[0].careers, ['finance', 'tech']);
+  assert.equal(state.profiles[0].mode, 'dark');
+  assert.equal(state.profiles[0].accent, 'gold');
+  assert.equal(state.profiles[0].step, 5);
+  assert.equal(state.profiles[0].completed, true);
+  assert.equal(state.lastProfileId, null);
+});
+
+test('open-to-anywhere is exclusive and has no neighborhood selections', () => {
+  const profile = createPracticeProfile({
+    id: 'practice-anywhere', alias: 'Ari', boroughs: ['anywhere', 'queens'],
+    neighborhoods: ['astoria']
+  });
+  assert.deepEqual(profile.boroughs, ['anywhere']);
+  assert.deepEqual(profile.neighborhoods, []);
+});
+
+test('an incomplete profile keeps its current step and the selected profile survives reload', () => {
+  const storage = new MemoryStorage();
+  const profile = createPracticeProfile({ id: 'practice-saved', alias: 'Nova', step: 4, careers: ['finance'] });
+  const saved = saveOnboardingState({ profiles: [profile], lastProfileId: profile.id }, storage);
+  assert.equal(saved.ok, true);
+  assert.equal(storage.getItem(ONBOARDING_LAST_PROFILE_KEY), profile.id);
+  const loaded = loadOnboardingState(storage);
+  assert.equal(loaded.status, 'loaded');
+  assert.equal(loaded.state.lastProfileId, profile.id);
+  assert.equal(loaded.state.profiles[0].step, 4);
+  assert.equal(loaded.state.profiles[0].completed, false);
+});
+
+test('the profile record is stored separately from the last-selected ID', () => {
+  const storage = new MemoryStorage();
+  const profile = completeProfile();
+  saveOnboardingState({ profiles: [profile], lastProfileId: profile.id }, storage);
+  assert.deepEqual(JSON.parse(storage.getItem(ONBOARDING_STORAGE_KEY)).profiles[0], profile);
+});
+
+test('malformed storage is ignored without inventing a tester profile', () => {
+  const storage = new MemoryStorage();
+  storage.setItem(ONBOARDING_STORAGE_KEY, '{bad json');
+  storage.setItem(ONBOARDING_LAST_PROFILE_KEY, 'test-student');
+  const loaded = loadOnboardingState(storage);
+  assert.equal(loaded.status, 'invalid');
+  assert.deepEqual(loaded.state, { profiles: [], lastProfileId: null });
+});
+
+test('unavailable browser storage returns an explicit non-persistence result', () => {
+  const saved = saveOnboardingState({ profiles: [completeProfile()], lastProfileId: 'practice-one' }, {
+    getItem() { throw new Error('blocked'); },
+    setItem() { throw new Error('blocked'); }
+  });
+  assert.equal(saved.ok, false);
+  assert.equal(saved.error, 'storage-unavailable');
+  const loaded = loadOnboardingState(null);
+  assert.equal(loaded.status, 'unavailable');
+  assert.deepEqual(loaded.state, { profiles: [], lastProfileId: null });
+});
+
+test('a profile without a nickname cannot be marked complete', () => {
+  assert.equal(createPracticeProfile({ id: 'practice-empty', completed: true }).completed, false);
+});
