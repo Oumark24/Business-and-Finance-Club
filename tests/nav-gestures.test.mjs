@@ -31,6 +31,7 @@ function touch(identifier, clientX, clientY) {
 
 before(async () => {
   browserWindow = new Window({ url: baseUrl });
+  browserWindow.happyDOM.setWindowSize({ width: 390, height: 844 });
   browserWindow.matchMedia = (media) => ({
     media,
     matches: media === '(max-width: 760px)',
@@ -68,6 +69,10 @@ before(async () => {
     appType: 'custom',
     logLevel: 'silent'
   });
+  const style = browserWindow.document.createElement('style');
+  style.textContent = (await Promise.all(['tokens.css', 'shell.css', 'responsive.css']
+    .map((name) => readFile(join(projectRoot, 'src/styles', name), 'utf8')))).join('\n');
+  browserWindow.document.head.append(style);
   const { render } = await vite.ssrLoadModule('svelte/server');
   const { default: ProductApp } = await vite.ssrLoadModule('/src/AuthenticatedApp.svelte');
   browserWindow.document.body.innerHTML = render(ProductApp).body;
@@ -84,43 +89,66 @@ after(async () => {
   }
 });
 
-test('the mobile bottom bar keeps four destinations and exposes an accessible More button', () => {
+test('the mobile bottom bar keeps four destinations and removes the More menu button', () => {
   const bottomNav = browserWindow.document.getElementById('mobile-bottom-nav');
   assert.ok(bottomNav, 'mobile bottom navigation is rendered');
-  assert.equal(bottomNav.querySelectorAll('button').length, 5);
-  const moreButton = bottomNav.querySelector('[data-mobile-nav-more]');
-  assert.ok(moreButton, 'More is a real button, not a passive swipe cue');
-  assert.equal(moreButton.textContent.trim(), 'More', 'the control has a visible accessible name');
-  assert.equal(moreButton.getAttribute('aria-controls'), 'portal-nav');
-  assert.equal(moreButton.getAttribute('aria-expanded'), 'false');
+  assert.equal(bottomNav.querySelectorAll('button').length, 4);
+  assert.equal(browserWindow.getComputedStyle(bottomNav).gridTemplateColumns, 'repeat(4, minmax(0, 1fr))', 'the four quick routes fill four equal columns');
+  assert.equal(bottomNav.querySelector('[data-mobile-nav-more]'), null, 'More is removed instead of kept as a hidden control');
+  assert.equal(browserWindow.document.querySelector('#nav-toggle, [data-mobile-nav-toggle]'), null, 'no top-bar replacement is rendered');
 });
 
-test('More, the open event, edge swipe, drawer swipe, and vertical drag update the real mobile navigation', () => {
+test('an inboard horizontal swipe opens a dimmed overlay while the app stays in place', () => {
   const document = browserWindow.document;
   const nav = document.getElementById('portal-nav');
   const backdrop = document.getElementById('nav-backdrop');
   const bottomNav = document.getElementById('mobile-bottom-nav');
   const page = document.querySelector('#portal-view > .portal-page');
-  assert.ok(nav && backdrop && bottomNav && page, 'navigation, backdrop, bottom bar, and page are rendered');
+  const topbar = document.querySelector('.app-shell > .topbar');
+  const homeButton = bottomNav?.querySelector('[data-portal-target="overview"]');
+  assert.ok(nav && backdrop && bottomNav && page && topbar && homeButton, 'navigation, backdrop, bottom bar, page, and top bar are rendered');
 
-  const moreButton = bottomNav.querySelector('[data-mobile-nav-more]');
-  assert.ok(moreButton);
-  moreButton.click();
-  assert.equal(nav.dataset.open, 'true', 'the visible More button opens the drawer');
-  assert.equal(moreButton.getAttribute('aria-expanded'), 'true');
-  assert.equal(backdrop.hidden, false);
-  assert.equal(bottomNav.hasAttribute('inert'), true);
-  backdrop.click();
-  assert.equal(nav.dataset.open, 'false', 'the backdrop closes the drawer');
-  assert.equal(moreButton.getAttribute('aria-expanded'), 'false');
-  assert.equal(document.activeElement, moreButton, 'closing restores focus to the More control');
-
-  document.dispatchEvent(new browserWindow.CustomEvent('mh-orbs:open-nav'));
-  assert.equal(nav.dataset.open, 'true', 'the programmatic event opens the drawer');
+  const edgeStart = touch(2, 48, 100);
+  dispatchTouch(document, 'touchstart', edgeStart);
+  const edgeMove = touch(2, 198, 100);
+  const edgeMoveEvent = dispatchTouch(document, 'touchmove', edgeMove);
+  assert.equal(edgeMoveEvent.defaultPrevented, true, 'a left-edge horizontal swipe is handled');
+  assert.equal(backdrop.hidden, false, 'the backdrop appears during the opening preview');
+  assert.equal(nav.style.transform, 'translateX(-70px)', 'the drawer preview tracks the opening swipe');
+  dispatchTouch(document, 'touchend', edgeMove, []);
+  assert.equal(nav.dataset.open, 'true', 'the edge swipe commits and opens the drawer');
   assert.equal(backdrop.hidden, false);
   assert.equal(document.body.classList.contains('menu-open'), true);
   assert.equal(bottomNav.hasAttribute('inert'), true);
   assert.equal(page.getAttribute('aria-hidden'), 'true');
+  assert.ok(['', 'none'].includes(browserWindow.getComputedStyle(topbar).transform), 'opening does not push the top bar sideways');
+  assert.ok(['', 'none'].includes(browserWindow.getComputedStyle(page).transform), 'the current page remains in place under the drawer');
+  assert.ok(['', 'none'].includes(browserWindow.getComputedStyle(bottomNav).transform), 'the quick navigation remains in place under the drawer');
+  assert.equal(browserWindow.getComputedStyle(backdrop).backgroundColor, 'rgba(2, 5, 12, 0.64)', 'a scrim dims the app beneath the overlay');
+
+  const cancelledDrawerTouch = touch(4, 160, 120);
+  dispatchTouch(nav, 'touchcancel', cancelledDrawerTouch, []);
+  assert.equal(nav.dataset.open, 'true', 'cancelling a drawer touch keeps the drawer open');
+  assert.equal(backdrop.hidden, false, 'cancelling a drawer touch keeps the backdrop visible');
+  assert.equal(bottomNav.hasAttribute('inert'), true, 'the bottom bar stays inert while the drawer is open');
+  assert.equal(page.getAttribute('aria-hidden'), 'true', 'the page stays hidden from assistive technology while open');
+
+  document.dispatchEvent(new browserWindow.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.equal(nav.dataset.open, 'false', 'Escape returns the drawer to its closed state');
+  assert.equal(document.body.classList.contains('menu-open'), false);
+
+  document.dispatchEvent(new browserWindow.CustomEvent('mh-orbs:open-nav'));
+  assert.equal(nav.dataset.open, 'true', 'the programmatic event still opens the drawer');
+  backdrop.click();
+  assert.equal(nav.dataset.open, 'false', 'the dimmed backdrop closes the drawer');
+  assert.equal(document.activeElement, homeButton, 'closing restores focus to the first quick route');
+
+  const secondEdgeStart = touch(7, 48, 100);
+  dispatchTouch(document, 'touchstart', secondEdgeStart);
+  const secondEdgeMove = touch(7, 198, 100);
+  dispatchTouch(document, 'touchmove', secondEdgeMove);
+  dispatchTouch(document, 'touchend', secondEdgeMove, []);
+  assert.equal(nav.dataset.open, 'true', 'a second inboard edge swipe opens the drawer');
 
   const drawerStart = touch(1, 250, 180);
   dispatchTouch(nav, 'touchstart', drawerStart);
@@ -134,27 +162,6 @@ test('More, the open event, edge swipe, drawer swipe, and vertical drag update t
   assert.equal(document.body.classList.contains('menu-open'), false);
   assert.equal(bottomNav.hasAttribute('inert'), false);
   assert.equal(page.hasAttribute('aria-hidden'), false);
-
-  const edgeStart = touch(2, 48, 100);
-  dispatchTouch(document, 'touchstart', edgeStart);
-  const edgeMove = touch(2, 198, 100);
-  const edgeMoveEvent = dispatchTouch(document, 'touchmove', edgeMove);
-  assert.equal(edgeMoveEvent.defaultPrevented, true, 'a left-edge horizontal swipe is handled');
-  assert.equal(backdrop.hidden, false, 'the backdrop appears during the opening preview');
-  assert.equal(nav.style.transform, 'translateX(-70px)', 'the drawer preview tracks the opening swipe');
-  dispatchTouch(document, 'touchend', edgeMove, []);
-  assert.equal(nav.dataset.open, 'true', 'the edge swipe commits and opens the drawer');
-  assert.equal(backdrop.hidden, false);
-
-  const cancelledDrawerTouch = touch(4, 160, 120);
-  dispatchTouch(nav, 'touchcancel', cancelledDrawerTouch, []);
-  assert.equal(nav.dataset.open, 'true', 'cancelling a drawer touch keeps the drawer open');
-  assert.equal(backdrop.hidden, false, 'cancelling a drawer touch keeps the backdrop visible');
-  assert.equal(bottomNav.hasAttribute('inert'), true, 'the bottom bar stays inert while the drawer is open');
-  assert.equal(page.getAttribute('aria-hidden'), 'true', 'the page stays hidden from assistive technology while open');
-
-  document.dispatchEvent(new browserWindow.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  assert.equal(nav.dataset.open, 'false', 'Escape returns the drawer to its closed state');
 
   const bezelStart = touch(5, 20, 100);
   dispatchTouch(document, 'touchstart', bezelStart);

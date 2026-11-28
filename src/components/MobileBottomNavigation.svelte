@@ -15,7 +15,4 @@
   <button class="mobile-nav-tab" type="button" data-member-only data-portal-target="activity">
     <Icon name="List" size={19} /><span>Activity</span>
   </button>
-  <button class="mobile-nav-tab" id="mobile-nav-more" type="button" data-mobile-nav-more aria-controls="portal-nav" aria-expanded="false">
-    <Icon name="CircleEllipsis" size={19} /><span>More</span>
-  </button>
 </nav>
