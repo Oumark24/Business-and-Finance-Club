@@ -16,6 +16,20 @@
   import { pageFromUrl, urlWithPage } from './lib/page-routes.js';
   import { readUiPrefs, rememberLastPage } from './lib/ui-prefs.js';
 
+  let showFirstRunHint = $state(false);
+
+  onMount(() => {
+    try {
+      const key = 'mh-orbs-first-run-hint:v1';
+      if (!window.localStorage.getItem(key)) {
+        window.localStorage.setItem(key, '1');
+        showFirstRunHint = true;
+      }
+    } catch {
+      /* The first-run hint is an enhancement; ignore storage failures. */
+    }
+  });
+
   onMount(() => {
     /* Resume the last visited page when arriving without an explicit route. */
     try {
@@ -68,6 +82,12 @@
     <div class="status-box demo-banner" role="note">
       <strong>Local learning simulation · browser only.</strong> Fictional profiles, balances, prices, and activity stay in this browser. Club roster entries also stay in this browser; the roster starts blank and is separate from simulation data. Nothing is shared or synced. Browser storage is not secure account storage. Do not enter personal or financial information.
     </div>
+    {#if showFirstRunHint}
+      <div class="status-box first-run-hint" id="first-run-hint">
+        <strong>New here?</strong> Move between pages with the side menu or the bottom bar, and open Look Studio to make MH Orbs yours. This tip shows only once.
+        <button class="btn btn-secondary" type="button" onclick={() => (showFirstRunHint = false)}>Got it</button>
+      </div>
+    {/if}
     <p class="small demo-storage-status" id="demo-storage-status" role="status" aria-live="polite" hidden></p>
     <section id="portal-view" aria-label="MH Orbs student and club tools">
       <SideNavigation />
