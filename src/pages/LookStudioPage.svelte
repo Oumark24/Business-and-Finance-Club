@@ -56,7 +56,7 @@
 
     event.preventDefault();
     activeTab = tabs[next];
-    event.currentTarget.querySelector('[data-look-tab="' + tabs[next] + '"]')?.focus();
+    event.currentTarget.querySelector(`[data-look-tab="${tabs[next]}"]`)?.focus();
   }
 
   function hslToHex(hue, saturation, lightness) {
