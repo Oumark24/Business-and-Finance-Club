@@ -249,10 +249,11 @@
           <legend>Visual style</legend>
           <div class="look-choice-grid">
             <button class="btn btn-secondary look-more-styles" type="button" onclick={() => (showAllStyles = !showAllStyles)}>{showAllStyles ? 'Show fewer styles' : 'More styles'}</button>
-      {#each (showAllStyles ? STYLE_CATALOG : STYLE_CATALOG.filter((style) => featuredStyleIds.includes(style.id))) as style (style.id)}
+      {#each STYLE_CATALOG as style (style.id)}
               <button
                 type="button"
                 class="look-choice"
+                class:look-choice-hidden={!showAllStyles && !featuredStyleIds.includes(style.id)}
                 data-look-setting="style"
                 data-look-value={style.id}
                 aria-pressed={style.id === 'liquid-glass'}

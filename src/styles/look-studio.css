@@ -1170,3 +1170,6 @@ button.look-saved-shortcut {
 @media (min-width: 961px) {
   .look-preview-column { position: sticky; top: 84px; align-self: start; }
 }
+
+/* Featured-style collapse keeps all 14 style controls mounted but hides the rest. */
+.look-choice-hidden { display: none !important; }

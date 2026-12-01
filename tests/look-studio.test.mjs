@@ -78,8 +78,8 @@ test('STYLE_CATALOG exposes the exact 14 named styles with unique ids', () => {
     'Neumorphism',
     'Claymorphism',
     'Neo-Brutalism',
-    'Cyberpunk',
-    'Y2K / Retro-Futurism',
+    'Night Circuit',
+    'Retro Chrome',
     'Bento Grid',
     'Aurora UI',
     'Isometric / Soft 3D'
