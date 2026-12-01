@@ -4,6 +4,53 @@
   import { buildScenarioReflectionPrompt, getStudentOpportunity, loadStudentScenarioProgress, resolveStudentTwist, saveStudentScenarioProgress, SHARED_SCENARIO, SHARED_SCENARIOS } from '../sim/shared-scenarios.js';
   import { getSavedScenarioIds } from '../sim/scenario-progress-summary.js';
 
+  /* Collapse long Overview sections on load; shortcut links expand their target first. */
+  onMount(() => {
+    const page = document.getElementById('overview-page');
+    if (!page || page.dataset.overviewCollapseReady === '1') return undefined;
+    page.dataset.overviewCollapseReady = '1';
+    const collapseGroup = (nodes, headingNode) => {
+      if (!nodes || !nodes.length) return null;
+      const details = document.createElement('details');
+      details.className = 'overview-collapse';
+      const summary = document.createElement('summary');
+      const chevron = document.createElement('span');
+      chevron.className = 'overview-collapse-chevron';
+      chevron.setAttribute('aria-hidden', 'true');
+      summary.append(chevron);
+      if (headingNode) summary.append(headingNode);
+      nodes[0].before(details);
+      details.append(summary, ...nodes);
+      return details;
+    };
+    const economy = page.querySelector('section.economy-card:not(.shared-scenario-card)');
+    const stress = page.querySelector('section.budget-stress-card');
+    const walletTitle = page.querySelector('#wallet-actions-title')?.closest('.section-title');
+    if (economy) collapseGroup([economy], economy.querySelector('#economy-title'));
+    if (stress) collapseGroup([stress], stress.querySelector('#budget-stress-title'));
+    if (walletTitle) {
+      const walletGrid = walletTitle.nextElementSibling;
+      collapseGroup(walletGrid ? [walletTitle, walletGrid] : [walletTitle], walletTitle);
+    }
+    const expandForId = (id) => {
+      if (!id) return;
+      const target = document.getElementById(id);
+      if (target) target.closest('details.overview-collapse')?.setAttribute('open', '');
+    };
+    const onClick = (event) => {
+      const link = event.target?.closest?.('a[href^="#"]');
+      if (link) expandForId(link.getAttribute('href').slice(1));
+    };
+    const onHashChange = () => expandForId(window.location.hash.slice(1));
+    document.addEventListener('click', onClick, true);
+    window.addEventListener('hashchange', onHashChange);
+    expandForId(window.location.hash.slice(1));
+    return () => {
+      document.removeEventListener('click', onClick, true);
+      window.removeEventListener('hashchange', onHashChange);
+    };
+  });
+
   let currentBudget = null;
   let activeScenarioStudentId = '';
   let activeScenarioId = SHARED_SCENARIO.id;

@@ -533,3 +533,16 @@
     font-size: var(--font-size-xs);
   }
 }
+
+/* Short screens: keep form fields and submit buttons clear of the fixed bottom bar. */
+@media (max-width: 760px) {
+  html {
+    scroll-padding-bottom: calc(104px + var(--safe-area-bottom, 0px));
+  }
+}
+
+@media (max-width: 760px) and (max-height: 720px) {
+  main.wrap {
+    padding-block: 22px calc(48px + 96px + var(--safe-area-bottom, 0px));
+  }
+}

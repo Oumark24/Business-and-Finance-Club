@@ -4,6 +4,7 @@
   import ConnectivityBanner from './components/ConnectivityBanner.svelte';
   import MobileBottomNavigation from './components/MobileBottomNavigation.svelte';
   import SideNavigation from './components/SideNavigation.svelte';
+  import OnboardingWelcome from './components/OnboardingWelcome.svelte';
   import TopBar from './components/TopBar.svelte';
   import ActivityPage from './pages/ActivityPage.svelte';
   import AdminPage from './pages/AdminPage.svelte';
@@ -82,9 +83,10 @@
     <div class="status-box demo-banner" role="note">
       <strong>Local learning simulation · browser only.</strong> Fictional profiles, balances, prices, and activity stay in this browser. Club roster entries also stay in this browser; the roster starts blank and is separate from simulation data. Nothing is shared or synced. Browser storage is not secure account storage. Do not enter personal or financial information.
     </div>
+    <OnboardingWelcome />
     {#if showFirstRunHint}
       <div class="status-box first-run-hint" id="first-run-hint">
-        <strong>New here?</strong> Move between pages with the side menu or the bottom bar, and open Look Studio to make MH Orbs yours. This tip shows only once.
+        <strong>New here?</strong> Switch pages with the four tabs in the bottom bar. On phones you can also swipe from the left screen edge to open the full menu (it lists every page), then swipe left or tap outside it to close. On wider screens the same menu is a side panel. Every control works with a keyboard or screen reader. Open Look Studio to make MH Orbs yours. This tip shows only once.
         <button class="btn btn-secondary" type="button" onclick={() => (showFirstRunHint = false)}>Got it</button>
       </div>
     {/if}

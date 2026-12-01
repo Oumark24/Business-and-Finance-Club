@@ -66,6 +66,7 @@
         </div>
 
         <p class="business-form-note">Startup and permits are charged once when you launch. The monthly P&amp;L includes sales, supplies, rent, and staff pay; it is pre-tax and does not add business taxes or loans.</p>
+        <p class="muted small" id="business-local-note">This setup saves and runs in this browser only; nothing is sent to the club.</p>
         <button class="btn btn-primary full" type="submit" id="business-submit">Launch business · ◈750.00</button>
         <p class="form-message" id="business-message" role="status" aria-live="polite"></p>
       </form>

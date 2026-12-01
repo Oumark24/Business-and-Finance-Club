@@ -28,7 +28,7 @@
           <div class="admin-member-controls"><button class="btn btn-primary" type="submit">Add alias to roster</button></div>
         </form>
         <div class="admin-roster-meta" id="public-roster-meta" aria-live="polite">0 entries · saved only in this browser · not shared</div>
-        <div class="activity-list" id="public-roster-list" aria-live="polite"><div class="empty">No members yet. Add a public alias to start the club roster.</div></div>
+        <div class="activity-list" id="public-roster-list" aria-live="polite"><div class="empty">No members yet. The roster starts empty until shared club storage is connected; add a public alias to begin.</div></div>
         <div class="form-message" id="public-roster-message" role="status" aria-live="polite"></div>
       </section>
     </div>

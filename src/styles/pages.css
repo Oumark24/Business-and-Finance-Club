@@ -1145,3 +1145,48 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Collapsible Overview sections; summary headings stay anchor targets. */
+.overview-collapse {
+  margin-block: 16px;
+  border: 1px solid var(--color-border-strong, rgba(127, 127, 127, 0.45));
+  border-radius: 14px;
+  overflow: clip;
+}
+
+.overview-collapse > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 14px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 600;
+}
+
+.overview-collapse > summary::-webkit-details-marker { display: none; }
+
+.overview-collapse > summary:hover { background: rgba(127, 127, 127, 0.1); }
+
+.overview-collapse > summary:focus-visible {
+  outline: 2px solid var(--color-border-strong, currentColor);
+  outline-offset: -2px;
+}
+
+.overview-collapse > summary .section-title { margin-block: 0; }
+
+.overview-collapse-chevron {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  font-size: 15px;
+  line-height: 1;
+}
+
+.overview-collapse-chevron::before { content: '+'; }
+
+.overview-collapse[open] > summary .overview-collapse-chevron::before { content: '\2212'; }
