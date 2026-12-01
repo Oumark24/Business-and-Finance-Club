@@ -618,11 +618,15 @@ test('mobile Savings submit clears the fixed nav in normal and memory-only stora
     }
     assert.equal(ready, true, 'Savings page and controller initialize at the requested mobile viewport');
 
+    // A fresh profile shows the one-time first-run hint above the portal; dismiss it
+    // so the measurements reflect the stable app layout rather than the transient tip.
+    await evaluate(send, `document.querySelector('#first-run-hint button')?.click()`);
+
     const normal = await evaluate(send, geometryExpression);
     assert.equal(normal.warningVisible, false, 'normal storage keeps the fallback warning hidden');
     assert.ok(normal.clearance >= 8, `normal storage should leave 8px clearance; got ${JSON.stringify(normal)}`);
 
-    const fallback = await evaluate(send, `(() => {
+    const fallback = await evaluate(send, `(async () => {
       const originalSetItemDescriptor = Object.getOwnPropertyDescriptor(Storage.prototype, 'setItem');
       let result;
       try {
@@ -633,6 +637,10 @@ test('mobile Savings submit clears the fixed nav in normal and memory-only stora
         document.querySelector('#savings-goal-name').value = 'Temporary QA goal';
         document.querySelector('#savings-goal-target').value = '25.00';
         document.querySelector('#savings-goal-form').requestSubmit();
+        // Let the portal page-in transition finish so the geometry is measured at rest.
+        await Promise.all(document.querySelector('#savings-page')
+          .getAnimations({ subtree: true })
+          .map((animation) => animation.finished.catch(() => {})));
         const button = document.querySelector('#savings-goal-submit').getBoundingClientRect();
         const nav = document.querySelector('.mobile-bottom-nav').getBoundingClientRect();
         const warning = document.querySelector('#demo-storage-status').getBoundingClientRect();

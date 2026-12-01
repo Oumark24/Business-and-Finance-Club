@@ -156,7 +156,8 @@
   }
 
   main.wrap.storage-unavailable #savings-page > #savings-goals-view > .section-title {
-    margin-top: 4px;
+    /* Keep readable warning spacing while the submit button still clears the fixed nav. */
+    margin-top: 18px;
   }
 
   #portal-view {

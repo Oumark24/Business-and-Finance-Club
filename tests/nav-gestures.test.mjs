@@ -42,7 +42,9 @@ before(async () => {
     removeEventListener() {},
     dispatchEvent() { return true; }
   });
-  browserWindow.requestAnimationFrame = (callback) => { callback(0); return 1; };
+  // A real timestamp past any animation start lets count-up/press rAF loops finish;
+  // a constant 0 would loop forever against performance.now()-based progress math.
+  browserWindow.requestAnimationFrame = (callback) => { callback(performance.now() + 1000); return 1; };
   browserWindow.cancelAnimationFrame = () => {};
   const fakeFetch = async () => { throw new Error('The navigation integration test must not make network requests.'); };
   browserWindow.fetch = fakeFetch;
@@ -148,7 +150,9 @@ test('an inboard horizontal swipe opens a dimmed overlay while the app stays in 
   assert.equal(nav.dataset.open, 'true', 'an edge swipe opens the drawer for backdrop-close coverage');
   backdrop.click();
   assert.equal(nav.dataset.open, 'false', 'the dimmed backdrop closes the drawer');
-  assert.equal(document.activeElement, homeButton, 'closing restores focus to the first quick route');
+  // Identity assertions use assert.ok with a boolean: node's assert.equal inspects
+  // happy-dom elements on failure, which can exhaust the process heap.
+  assert.ok(document.activeElement === homeButton, 'closing restores focus to the first quick route');
 
   const secondEdgeStart = touch(7, 48, 100);
   dispatchTouch(document, 'touchstart', secondEdgeStart);
@@ -158,7 +162,7 @@ test('an inboard horizontal swipe opens a dimmed overlay while the app stays in 
   assert.equal(nav.dataset.open, 'true', 'a second inboard edge swipe opens the drawer');
   await new Promise((resolve) => browserWindow.setTimeout(resolve, 0));
   const firstDrawerRoute = nav.querySelector('button[data-portal-target]:not([hidden])');
-  assert.equal(document.activeElement, firstDrawerRoute, 'opening moves focus into the drawer');
+  assert.ok(document.activeElement === firstDrawerRoute, 'opening moves focus into the drawer');
 
   const drawerStart = touch(1, 250, 180);
   dispatchTouch(nav, 'touchstart', drawerStart);
@@ -168,7 +172,7 @@ test('an inboard horizontal swipe opens a dimmed overlay while the app stays in 
   assert.equal(nav.style.transform, 'translateX(-130px)', 'the drawer tracks the finger');
   dispatchTouch(nav, 'touchend', drawerMove, []);
   assert.equal(nav.dataset.open, 'false', 'a leftward drawer swipe closes the menu');
-  assert.equal(document.activeElement, homeButton, 'swipe-close restores focus to the first quick route');
+  assert.ok(document.activeElement === homeButton, 'swipe-close restores focus to the first quick route');
   assert.equal(backdrop.hidden, true);
   assert.equal(document.body.classList.contains('menu-open'), false);
   assert.equal(bottomNav.hasAttribute('inert'), false);

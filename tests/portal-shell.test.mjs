@@ -96,13 +96,14 @@ test('Look Studio keeps its existing 14 style controls and accessible editor reg
   assert.equal(settingPaths.length, 28, 'all 14 style buttons and 14 appearance controls stay mounted');
   assert.equal(settingPaths.filter((path) => path === 'style').length, 14);
   assert.equal(new Set(settingPaths.filter((path) => path !== 'style')).size, 14);
-  const advancedSection = html.match(/<details\b[^>]*class="look-advanced"[^>]*>/)?.[0] ?? '';
+  // Svelte may append its scope hash to the class attribute, so match the class by name.
+  const advancedSection = html.match(/<details\b[^>]*class="[^"]*\blook-advanced\b[^"]*"[^>]*>/)?.[0] ?? '';
   assert.ok(advancedSection);
   assert.doesNotMatch(advancedSection, /\sopen(?:\s|=|>)/, 'page overrides are collapsed by default');
   assert.match(html, /data-look-style-description/);
   assert.equal([...html.matchAll(/data-look-output-for=/g)].length, 3);
   assert.equal([...html.matchAll(/data-look-output-suffix=" px"/g)].length, 3);
-  assert.match(html, /summary>Advanced: customize per page/);
+  assert.match(html, /<summary\b[^>]*>Advanced: customize per page<\/summary>/);
   assert.match(html, /data-look-page-scope-option="overview"/);
   assert.match(html, /data-look-scope/);
   assert.match(html, /id="look-message"[^>]*role="status"[^>]*aria-live="polite"/);

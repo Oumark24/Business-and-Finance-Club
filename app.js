@@ -2040,7 +2040,7 @@ function initialize() {
   let swipeTracking = false;
   const endSwipe = (commit) => {
     navNav.style.transition = '';
-    if (commit) setMobileNav(false, { restoreFocus: false });
+    if (commit) setMobileNav(false, { restoreFocus: true });
     else { navNav.style.transform = ''; navNav.style.opacity = ''; }
     swipeTouchId = null; swipeTracking = false;
   };
