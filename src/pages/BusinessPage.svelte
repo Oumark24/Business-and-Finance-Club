@@ -67,7 +67,7 @@
 
         <p class="business-form-note">Startup and permits are charged once when you launch. The monthly P&amp;L includes sales, supplies, rent, and staff pay; it is pre-tax and does not add business taxes or loans.</p>
         <p class="muted small" id="business-local-note">This setup saves and runs in this browser only; nothing is sent to the club.</p>
-        <button class="btn btn-primary full" type="submit" id="business-submit">Launch business · ◈750.00</button>
+        <button class="btn btn-primary full" type="submit" id="business-submit">Launch · ◈750.00</button>
         <p class="form-message" id="business-message" role="status" aria-live="polite"></p>
       </form>
 
@@ -136,7 +136,7 @@
           <label for="proposal-plan">What would your first steps be?</label>
           <textarea class="control" id="proposal-plan" name="operatingPlan" minlength="20" maxlength="1500" required></textarea>
         </div>
-        <button class="btn btn-primary full" type="submit" id="proposal-button">Save local idea</button>
+        <button class="btn btn-primary full" type="submit" id="proposal-button">Save idea</button>
         <div class="form-message" id="proposal-message" role="status" aria-live="polite"></div>
       </form>
       <section class="panel portfolio-card" aria-labelledby="proposal-list-title">

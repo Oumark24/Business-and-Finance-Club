@@ -723,7 +723,7 @@
           <input class="control" id="transfer-note" name="note" maxlength="240" placeholder="Optional">
         </div>
       </div>
-      <button class="btn btn-primary full" type="submit" id="transfer-button">Save practice transfer</button>
+      <button class="btn btn-primary full" type="submit" id="transfer-button">Transfer</button>
       <div class="form-message" id="transfer-message" role="status" aria-live="polite"></div>
     </form>
 
@@ -741,7 +741,7 @@
         <label for="move-amount">Amount (fictional Orbs)</label>
         <input class="control" id="move-amount" name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" required>
       </div>
-      <button class="btn btn-secondary full" type="submit" id="move-button">Save practice move</button>
+      <button class="btn btn-secondary full" type="submit" id="move-button">Move</button>
       <div class="form-message" id="move-message" role="status" aria-live="polite"></div>
     </form>
   </div>

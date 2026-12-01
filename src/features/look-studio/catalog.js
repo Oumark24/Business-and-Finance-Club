@@ -8,8 +8,8 @@ const styles = [
   { id: 'neumorphism', name: 'Neumorphism', description: 'Softly raised forms on a shared surface.' },
   { id: 'claymorphism', name: 'Claymorphism', description: 'Rounded, tactile forms with soft volume.' },
   { id: 'neo-brutalism', name: 'Neo-Brutalism', description: 'Bold outlines and confident blocks.' },
-  { id: 'cyberpunk', name: 'Cyberpunk', description: 'High-contrast color with a futuristic edge.' },
-  { id: 'y2k-retro-futurism', name: 'Y2K / Retro-Futurism', description: 'Playful chrome-era forms and bright accents.' },
+  { id: 'cyberpunk', name: 'Night Circuit', description: 'High-contrast color with a futuristic edge.' },
+  { id: 'y2k-retro-futurism', name: 'Retro Chrome', description: 'Playful chrome-era forms and bright accents.' },
   { id: 'bento-grid', name: 'Bento Grid', description: 'Modular panels arranged for quick scanning.' },
   { id: 'aurora-ui', name: 'Aurora UI', description: 'Soft bands of shifting, atmospheric color.' },
   { id: 'isometric-soft-3d', name: 'Isometric / Soft 3D', description: 'Gentle depth with geometric perspective.' }

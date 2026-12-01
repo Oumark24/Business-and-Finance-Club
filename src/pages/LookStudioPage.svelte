@@ -7,6 +7,8 @@
 
   let { hidden = true, currentPage } = $props();
   let activeTab = $state('style');
+  let showAllStyles = $state(false);
+  const featuredStyleIds = ['liquid-glass', 'minimalism', 'flat-design'];
 
   const tabs = ['style', 'color', 'details', 'saved'];
   const scopes = [
@@ -21,10 +23,10 @@
   ];
 
   const starterPalettes = [
-    { name: 'Golden Hour', primary: '#e8c477', secondary: '#8bb4cf', accent: '#8ed0cb' },
-    { name: 'Campus Neon', primary: '#ff6ec7', secondary: '#7c5cff', accent: '#3ef0c0' },
+    { name: 'Midnight Gold', primary: '#e8c477', secondary: '#8bb4cf', accent: '#8ed0cb' },
+    { name: 'Orchid', primary: '#ff6ec7', secondary: '#7c5cff', accent: '#3ef0c0' },
     { name: 'Deep Ocean', primary: '#4fa3ff', secondary: '#2e5f9e', accent: '#9be7d0' },
-    { name: 'Sunset Pop', primary: '#ff8a5c', secondary: '#c4559e', accent: '#ffd166' },
+    { name: 'Amber Dusk', primary: '#ff8a5c', secondary: '#c4559e', accent: '#ffd166' },
     { name: 'Mint Study', primary: '#5ad0a5', secondary: '#3f7d8c', accent: '#d9f26f' },
     { name: 'Berry Night', primary: '#b46cff', secondary: '#5e4bd8', accent: '#ff9db8' },
     { name: 'Steel Focus', primary: '#9fb4c7', secondary: '#5c7185', accent: '#d5e2ec' },
@@ -246,7 +248,8 @@
         <fieldset class="look-group">
           <legend>Visual style</legend>
           <div class="look-choice-grid">
-            {#each STYLE_CATALOG as style (style.id)}
+            <button class="btn btn-secondary look-more-styles" type="button" onclick={() => (showAllStyles = !showAllStyles)}>{showAllStyles ? 'Show fewer styles' : 'More styles'}</button>
+      {#each (showAllStyles ? STYLE_CATALOG : STYLE_CATALOG.filter((style) => featuredStyleIds.includes(style.id))) as style (style.id)}
               <button
                 type="button"
                 class="look-choice"
@@ -295,7 +298,7 @@
             </div>
           </div>
           <div class="look-palette-grid" aria-label="Starter palettes">
-            {#each starterPalettes as palette (palette.name)}
+            {#each starterPalettes.slice(0, 5) as palette (palette.name)}
               <button class="look-palette-button" type="button" aria-label={'Apply the ' + palette.name + ' palette'} onclick={() => applyPalette(palette)}>
                 <span class="look-palette-swatches" aria-hidden="true">
                   <span style={'background:' + palette.primary}></span>

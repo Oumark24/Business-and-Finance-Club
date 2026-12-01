@@ -621,7 +621,7 @@ function renderEconomy() {
   document.querySelector('.property-current-equity-row').hidden = !property;
   $('property-buy-button').hidden = Boolean(property);
   $('property-buy-button').disabled = Boolean(property) || !nextMonthId || purchaseShortfallCents > 0;
-  $('property-buy-button').textContent = `Buy in simulation · ${formatOrbs(propertyPreview.downPaymentCents)} down`;
+  $('property-buy-button').textContent = `Buy · ${formatOrbs(propertyPreview.downPaymentCents)} down`;
   $('property-sell-button').hidden = !property;
   $('property-sell-button').textContent = `Sell at flat value · ${formatOrbs(currentEquityCents)} to wallet`;
   const ownerNextWalletCents = state.member.wallet_cents + ownerPolicy.netCashFlowCents;
@@ -763,7 +763,7 @@ function renderBusiness() {
   $('business-created-month').textContent = business ? formatGameMonth(business.createdMonthId) : 'Not started';
   $('business-last-month').textContent = business?.settlements[0]
     ? formatGameMonth(business.settlements[0].monthId) : 'No month posted';
-  $('business-submit').textContent = isActive ? 'Save operating plan' : `Launch business · ${formatOrbs(startupTotalCents)}`;
+  $('business-submit').textContent = isActive ? 'Save plan' : `Launch · ${formatOrbs(startupTotalCents)}`;
   renderBusinessForecast(plan, business);
   renderBusinessHistory(business);
 }
@@ -778,7 +778,7 @@ function onBusinessPlanInput() {
     const startupTotalCents = plan.startupCostCents + plan.permitFeeCents;
     $('business-launch-cost').textContent = formatOrbs(startupTotalCents);
     $('business-launch-summary').querySelector('span').textContent = `Launch cost · setup + permit · wallet ${formatOrbs(state.member.wallet_cents)}`;
-    $('business-submit').textContent = state.member.business ? 'Save operating plan' : `Launch business · ${formatOrbs(startupTotalCents)}`;
+    $('business-submit').textContent = state.member.business ? 'Save plan' : `Launch · ${formatOrbs(startupTotalCents)}`;
     renderBusinessForecast(plan, normalizeBusinessProfile(state.member.business));
     setMessage('business-message', '');
   } catch (error) {
@@ -1394,11 +1394,11 @@ function renderAll() {
   $('activity-title').textContent = 'Simulation activity';
   $('transfer-title').textContent = 'Record a practice transfer';
   $('move-title').textContent = 'Move between wallet and savings';
-  $('transfer-button').textContent = 'Save practice transfer';
-  $('move-button').textContent = 'Save practice move';
+  $('transfer-button').textContent = 'Transfer';
+  $('move-button').textContent = 'Move';
   $('trade-button').disabled = false;
-  $('trade-button').textContent = 'Save fictional trade';
-  $('proposal-button').textContent = 'Save practice idea';
+  $('trade-button').textContent = 'Place trade';
+  $('proposal-button').textContent = 'Save idea';
   $('market-disclaimer').textContent = 'This finance-learning simulation uses fictional assets and prices. Trades update only this browser’s simulation data; there is no live market, brokerage, bank connection, cash, or real-money transaction.';
   $('proposal-disclaimer').textContent = 'Simulation only: ideas stay in this browser. They are not submitted for club review, approval, funding, or launch.';
   $('proposal-intro').textContent = 'Describe a business idea for the simulation. It is stored only in this browser; no club leader receives or reviews it.';
@@ -1424,7 +1424,7 @@ function editGoal(goal) {
   $('savings-goal-name').value = goal.goal_name;
   const target = Number(goal.target_cents);
   $('savings-goal-target').value = `${Math.floor(target / 100)}.${String(target % 100).padStart(2, '0')}`;
-  $('savings-goal-submit').textContent = 'Save local changes';
+  $('savings-goal-submit').textContent = 'Save goal';
   $('savings-goal-cancel').hidden = false;
   setMessage('savings-goal-message', 'Editing this browser-local savings target only.');
   $('savings-goal-name').focus();

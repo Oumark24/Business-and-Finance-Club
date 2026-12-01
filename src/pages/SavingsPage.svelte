@@ -1,8 +1,16 @@
+<script>
+  import { onMount } from 'svelte';
+  import { tick } from 'svelte';
+
+  let goalFormOpen = $state(true);
+</script>
+
 <section class="portal-page" id="savings-page" data-portal-page="savings" hidden aria-label="Savings">
   <section id="savings-goals-view" aria-labelledby="savings-goals-title">
     <div class="section-title"><h2 id="savings-goals-title">Savings goals</h2><span class="muted small" id="goal-section-note">Practice targets · browser only</span></div>
+    <div class="section-title savings-form-toggle"><button class="btn btn-secondary" type="button" onclick={() => (goalFormOpen = !goalFormOpen)}>{goalFormOpen ? 'Hide form' : '+ New goal'}</button></div>
     <div class="grid cards-two">
-      <form class="panel form-card" id="savings-goal-form">
+      <form class="panel form-card" id="savings-goal-form" hidden={!goalFormOpen}>
         <h3>Set a savings target</h3>
         <div class="card-intro">Create or edit a fictional target. To fund it, use the contribution control on a goal below; contributions move Orbs from your wallet into savings.</div>
         <div class="field">

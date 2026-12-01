@@ -36,7 +36,7 @@
         </div>
         <div class="trade-estimate" id="trade-estimate" role="status" aria-live="polite">Choose a fictional practice asset.</div>
         <div class="card-intro" id="market-fee-note">Practice fee: 0.50% per trade. The amount is calculated locally.</div>
-        <button class="btn btn-primary full" type="submit" id="trade-button">Save fictional trade</button>
+        <button class="btn btn-primary full" type="submit" id="trade-button">Place trade</button>
         <div class="form-message" id="trade-message" role="status" aria-live="polite"></div>
       </form>
     </div>
