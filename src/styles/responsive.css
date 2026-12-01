@@ -260,7 +260,7 @@
     font-weight: 700;
     line-height: 1.1;
     text-align: center;
-    transition: color var(--duration-standard) var(--ease-standard), background-color var(--duration-standard) var(--ease-standard), border-color var(--duration-standard) var(--ease-standard);
+    transition: color var(--duration-standard) var(--ease-standard), background-color var(--duration-standard) var(--ease-standard), border-color var(--duration-standard) var(--ease-standard), transform 120ms var(--ease-standard);
   }
 
   .mobile-nav-tab[aria-current="page"] {

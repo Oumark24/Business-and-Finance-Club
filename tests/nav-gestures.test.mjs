@@ -164,6 +164,15 @@ test('an inboard horizontal swipe opens a dimmed overlay while the app stays in 
   const firstDrawerRoute = nav.querySelector('button[data-portal-target]:not([hidden])');
   assert.ok(document.activeElement === firstDrawerRoute, 'opening moves focus into the drawer');
 
+  const rubberStart = touch(9, 250, 180);
+  dispatchTouch(nav, 'touchstart', rubberStart);
+  const rubberMove = touch(9, 290, 181);
+  dispatchTouch(nav, 'touchmove', rubberMove);
+  assert.equal(nav.style.transform, 'translateX(14px)', 'dragging past the open edge rubber-bands with resistance');
+  dispatchTouch(nav, 'touchend', rubberMove, []);
+  assert.equal(nav.dataset.open, 'true', 'a rightward pull does not close the drawer');
+  assert.equal(nav.style.transform, '', 'release springs the drawer back open');
+
   const drawerStart = touch(1, 250, 180);
   dispatchTouch(nav, 'touchstart', drawerStart);
   const drawerMove = touch(1, 120, 181);

@@ -2038,8 +2038,12 @@ function initialize() {
   let swipeStartY = 0;
   let swipeStartAt = 0;
   let swipeTracking = false;
+  let swipeLastX = 0;
+  let swipeLastAt = 0;
   const endSwipe = (commit) => {
     navNav.style.transition = '';
+    const backdrop = $('nav-backdrop');
+    if (backdrop) backdrop.style.opacity = '';
     if (commit) setMobileNav(false, { restoreFocus: true });
     else { navNav.style.transform = ''; navNav.style.opacity = ''; }
     swipeTouchId = null; swipeTracking = false;
@@ -2050,6 +2054,7 @@ function initialize() {
     swipeStartX = event.changedTouches[0].clientX;
     swipeStartY = event.changedTouches[0].clientY;
     swipeStartAt = Date.now(); swipeTracking = false;
+    swipeLastX = swipeStartX; swipeLastAt = swipeStartAt;
   }, { passive: true });
   navNav.addEventListener('touchmove', (event) => {
     if (swipeTouchId === null) return;
@@ -2064,10 +2069,22 @@ function initialize() {
     }
     if (swipeTracking) {
       event.preventDefault();
-      const clamped = Math.min(0, dx);
+      const width = navNav.offsetWidth || 320;
+      // Rubber-band past either end instead of stopping hard at the edge.
+      let offset = dx;
+      if (offset > 0) offset *= 0.35;
+      else if (offset < -width) offset = -width + (offset + width) * 0.35;
       navNav.style.transition = 'none';
-      navNav.style.transform = `translateX(${clamped}px)`;
-      navNav.style.opacity = String(Math.max(0.3, 1 + clamped / 420));
+      navNav.style.transform = `translateX(${offset}px)`;
+      navNav.style.opacity = String(Math.max(0.3, 1 + Math.min(0, offset) / 420));
+      const backdrop = $('nav-backdrop');
+      if (backdrop) {
+        backdrop.hidden = false;
+        backdrop.style.transition = 'none';
+        backdrop.style.opacity = String(Math.max(0, Math.min(1, 1 + offset / width)));
+      }
+      swipeLastX = touch.clientX;
+      swipeLastAt = Date.now();
     }
   }, { passive: false });
   const onSwipeEnd = (event) => {
@@ -2076,7 +2093,12 @@ function initialize() {
     if (!touch) return;
     const dx = touch.clientX - swipeStartX;
     const elapsed = Date.now() - swipeStartAt;
-    endSwipe(swipeTracking && (dx < -72 || (dx < -24 && elapsed < 220)));
+    const velocity = swipeLastAt > swipeStartAt
+      ? (touch.clientX - swipeLastX) / Math.max(1, Date.now() - swipeLastAt)
+      : 0;
+    // Commit past the distance threshold, on a quick flick, or when the finger
+    // is still carrying closing momentum at release.
+    endSwipe(swipeTracking && (dx < -56 || (dx < -24 && elapsed < 220) || (dx < 0 && velocity < -0.45)));
   };
   navNav.addEventListener('touchend', onSwipeEnd);
   navNav.addEventListener('touchcancel', () => endSwipe(false));
