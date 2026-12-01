@@ -37,7 +37,6 @@ jobs:
 
       - name: Test application
         run: npm test
-        continue-on-error: true
       - name: Set up GitHub Pages
         uses: actions/configure-pages@v5
 

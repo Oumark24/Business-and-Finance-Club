@@ -11,6 +11,7 @@
     page.dataset.overviewCollapseReady = '1';
     const collapseGroup = (nodes, headingNode) => {
       if (!nodes || !nodes.length) return null;
+      const anchor = nodes[0];
       const details = document.createElement('details');
       details.className = 'overview-collapse';
       const summary = document.createElement('summary');
@@ -18,9 +19,9 @@
       chevron.className = 'overview-collapse-chevron';
       chevron.setAttribute('aria-hidden', 'true');
       summary.append(chevron);
+      anchor.before(details);
       if (headingNode) summary.append(headingNode);
-      nodes[0].before(details);
-      details.append(summary, ...nodes);
+      details.append(summary, ...nodes.filter((node) => node !== headingNode));
       return details;
     };
     const economy = page.querySelector('section.economy-card:not(.shared-scenario-card)');
