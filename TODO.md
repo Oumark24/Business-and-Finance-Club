@@ -96,7 +96,7 @@
 
 **Prompt:** Build Task 3 after Task 2 only. Add a small deterministic, per-profile fictional life-background model and a clear way for the student to understand their starting circumstances. Cover age 19–20, born/moved NYC origins, varied family dynamics and starting financial class/resources. Respect the content/privacy guardrails in SCOPE.md; do not derive anything from real participants, promise salaries, or add a backend. Add focused repeatability, diversity, validation, and reload tests. Commit and push only this task after checks pass.
 
-### Task 4 — Choice-driven opportunities and life events (**PLANNED; depends on Tasks 2–3**)
+### Task 4 — Choice-driven opportunities and life events (**DONE** — commit `40f8583`; verified 2026-12-01)
 
 **Goal:** Move from isolated prompt choices to an understandable ongoing fictional life in which choices and random events can change outcomes.
 
