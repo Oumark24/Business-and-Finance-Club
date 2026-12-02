@@ -144,7 +144,7 @@
 
 **Prompt:** Implement Task 6 only. Add a small fictional data model and user-facing analysis for personal, neighborhood, borough, NYC, and broader-market scales. Label invented values as fictional; do not fetch live data or infer a participant's address. Keep personal state and any group aggregation separate and preserve the admin-only class-analytics boundary. Test aggregation, empty/missing layers, and clear labels.
 
-### Task 7 — Student businesses and peer marketplace (**PLANNED; depends on Tasks 2 and 6**)
+### Task 7 — Student businesses and peer marketplace (**DONE** — commit `3016f2c`; verified 2026-12-01)
 
 **Goal:** Evolve the current one-business P&L and local idea form into a student-run fictional products/services market.
 
