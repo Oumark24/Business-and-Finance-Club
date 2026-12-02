@@ -74,6 +74,12 @@ import {
   requestLoan
 } from './src/sim/banking.js';
 import {
+  PROGRESS_NOTE,
+  calculateClassInsights,
+  calculatePersonalProgress,
+  describeClassInsights
+} from './src/sim/progress-insights.js';
+import {
   ONBOARDING_LAST_PROFILE_KEY,
   ONBOARDING_STORAGE_KEY,
   loadOnboardingState
@@ -1325,6 +1331,83 @@ function renderProfile() {
   $('profile-wealth-tier').textContent = `Fictional tier · ${wealth.socialClass.label}`;
   $('profile-net-worth-metric').dataset.sign = wealth.netWorthCents < 0 ? 'negative' : 'positive';
   $('profile-wealth-policy').textContent = wealth.socialClassPolicyNote;
+  renderPersonalProgress();
+}
+
+const PERSONAL_PROGRESS_LABELS = [
+  ['months-settled', 'Months settled', (progress) => String(progress.monthsSettled)],
+  ['latest-cash-flow', 'Latest month’s net cash flow', (progress) => progress.latestNetCashFlowCents === null ? 'No month settled yet' : formatSignedOrbs(progress.latestNetCashFlowCents)],
+  ['goals', 'Savings goals funded', (progress) => `${progress.fundedGoalsCount} of ${progress.savingsGoalsCount}`],
+  ['trades', 'Practice trades placed', (progress) => String(progress.tradesCount)],
+  ['business', 'Business months settled', (progress) => String(progress.businessMonthsSettled)],
+  ['life-events', 'Fictional life events resolved', (progress) => String(progress.lifeEventsResolved)],
+  ['purchases', 'Marketplace purchases', (progress) => String(progress.marketplacePurchases)],
+  ['loan', 'Fictional loan balance', (progress) => progress.loanRemainingCents === null ? 'None' : formatOrbs(progress.loanRemainingCents)]
+];
+
+function renderPersonalProgress() {
+  const metrics = $('personal-progress-metrics');
+  if (!metrics) return;
+  let progress;
+  try {
+    progress = calculatePersonalProgress(state.member);
+  } catch {
+    metrics.replaceChildren();
+    return;
+  }
+  metrics.replaceChildren(...PERSONAL_PROGRESS_LABELS.map(([key, label, format]) => {
+    const row = document.createElement('div');
+    row.className = 'economy-metric';
+    row.dataset.personalProgress = key;
+    const term = document.createElement('dt');
+    term.textContent = label;
+    const value = document.createElement('dd');
+    value.textContent = format(progress);
+    row.append(term, value);
+    return row;
+  }));
+}
+
+function renderAdminInsights() {
+  const metrics = $('class-insights-metrics');
+  if (!metrics) return;
+  // Model-level gate: cohort figures are computed only for an admin viewer.
+  const insights = calculateClassInsights(state.demo?.members ?? [], state.member?.role);
+  metrics.replaceChildren();
+  const copyButton = $('insight-copy');
+  if (!insights.ok) {
+    setMessage('insight-copy-status', '');
+    if (copyButton) copyButton.hidden = true;
+    return;
+  }
+  if (insights.empty) {
+    if (copyButton) copyButton.hidden = true;
+    metrics.replaceChildren(Object.assign(document.createElement('div'), {
+      className: 'empty',
+      textContent: 'No local simulation profiles yet, so there is nothing to aggregate.'
+    }));
+    return;
+  }
+  if (copyButton) copyButton.hidden = false;
+  const rows = [
+    ['Local fictional profiles', String(insights.localProfileCount)],
+    ['Settled months in total', String(insights.totalMonthsSettled)],
+    ['Average settled months per profile', String(insights.averageMonthsSettled)],
+    ['Practice trades in total', String(insights.totalTrades)],
+    ['Marketplace purchases in total', String(insights.totalMarketplacePurchases)]
+  ];
+  metrics.replaceChildren(...rows.map(([label, value]) => {
+    const row = document.createElement('div');
+    row.className = 'economy-metric';
+    row.dataset.classInsight = 'true';
+    const term = document.createElement('dt');
+    term.textContent = label;
+    const valueNode = document.createElement('dd');
+    valueNode.textContent = value;
+    row.append(term, valueNode);
+    return row;
+  }));
+  if (copyButton) copyButton.dataset.insightSummary = describeClassInsights(insights) ?? '';
 }
 
 function renderCashCushion() {
@@ -1614,6 +1697,7 @@ function renderAll() {
   renderProfile();
   renderBalances();
   renderEconomy();
+  renderAdminInsights();
   renderCashCushion();
   renderLearningGoals();
   renderCityMarket();
@@ -2688,6 +2772,17 @@ function initialize() {
   });
   $('marketplace-draft-form').addEventListener('submit', onMarketplaceDraftSubmit);
   $('banking-panel').addEventListener('submit', onBankingSubmit);
+  $('insight-copy').addEventListener('click', async () => {
+    const summary = $('insight-copy')?.dataset.insightSummary;
+    if (!summary) return;
+    setMessage('insight-copy-status', '');
+    try {
+      await window.navigator.clipboard.writeText(summary);
+      setMessage('insight-copy-status', 'Aggregate summary copied. It contains no names, identities, or rankings.', 'success');
+    } catch {
+      setMessage('insight-copy-status', 'Clipboard is unavailable here; select the figures above to share them manually.', 'error');
+    }
+  });
   $('economy-setup-form').addEventListener('submit', onEconomySetupSubmit);
   $('economy-setup-dismiss').addEventListener('click', onEconomySetupDismiss);
   $('economy-setup-edit').addEventListener('click', onEconomySetupEdit);

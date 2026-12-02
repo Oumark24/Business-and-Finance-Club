@@ -1850,3 +1850,63 @@ test('fictional loan requests show full terms, stay pending, and never grant cas
   assert.equal(browserWindow.document.getElementById('banking-panel').dataset.bankingMode, 'pending');
   assert.equal(networkCalls, 0);
 });
+
+test('personal progress stays per profile and admin class insights aggregate without exposing members', async () => {
+  await reloadAppWithCurrentStorage();
+
+  const metrics = browserWindow.document.getElementById('personal-progress-metrics');
+  const rows = () => [...metrics.querySelectorAll('[data-personal-progress]')];
+  const rowValue = (key) => rows().find((row) => row.dataset.personalProgress === key)?.querySelector('dd')?.textContent;
+  assert.ok(browserWindow.document.getElementById('personal-progress-panel'), 'the personal progress panel renders');
+  assert.ok(browserWindow.document.getElementById('personal-progress-title'), 'the progress panel has an accessible title');
+  assert.ok(rows().length >= 6, 'personal progress lists its metric rows');
+
+  browserWindow.document.getElementById('trade-symbol').value = 'ORB';
+  browserWindow.document.getElementById('trade-side').value = 'buy';
+  browserWindow.document.getElementById('trade-shares').value = '1';
+  submit('trade-form');
+  assert.equal(rowValue('trades'), '1', 'placing a practice trade updates the personal progress count');
+
+  await reloadAppWithCurrentStorage();
+  assert.equal(
+    [...browserWindow.document.getElementById('personal-progress-metrics').querySelectorAll('[data-personal-progress]')]
+      .find((row) => row.dataset.personalProgress === 'trades')?.querySelector('dd')?.textContent,
+    '1',
+    'personal progress persists with the profile'
+  );
+
+  const persona = browserWindow.document.getElementById('demo-persona-select');
+  persona.value = 'sample-jordan';
+  persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  assert.equal(
+    [...browserWindow.document.getElementById('personal-progress-metrics').querySelectorAll('[data-personal-progress]')]
+      .find((row) => row.dataset.personalProgress === 'trades')?.querySelector('dd')?.textContent,
+    '0',
+    'another profile sees its own counts, not the previous profile’s'
+  );
+
+  persona.value = 'test-admin';
+  persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  browserWindow.document.getElementById('admin-nav-tab').click();
+  const insightMetrics = browserWindow.document.getElementById('class-insights-metrics');
+  assert.ok(insightMetrics.querySelector('[data-class-insight]'), 'admin sees aggregate insight rows');
+  const insightText = insightMetrics.textContent;
+  assert.match(insightText, /Local fictional profiles/);
+  assert.match(insightText, /Practice trades in total/);
+  assert.doesNotMatch(insightText, /Test Student|Sample Jordan|test-student|sample-jordan/, 'aggregates contain no member ids or names');
+  const copyButton = browserWindow.document.getElementById('insight-copy');
+  assert.equal(copyButton.hidden, false, 'the shareable summary is offered to admins');
+  assert.ok(copyButton.dataset.insightSummary.length > 0, 'the summary text is prepared for copying');
+  assert.ok(browserWindow.document.getElementById('insight-copy-status'), 'copy feedback has its own status region');
+
+  persona.value = 'test-student';
+  persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  browserWindow.document.getElementById('admin-nav-tab').click();
+  assert.equal(
+    browserWindow.document.getElementById('class-insights-metrics').children.length,
+    0,
+    'a non-admin viewer sees no aggregate figures'
+  );
+  assert.equal(browserWindow.document.getElementById('insight-copy').hidden, true, 'the copy control is hidden from non-admins');
+  assert.equal(networkCalls, 0);
+});

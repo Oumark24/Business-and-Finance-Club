@@ -54,6 +54,19 @@
         <article class="panel admin-setting-card"><h3>Reset is available</h3><span class="admin-module-copy">Use Reset simulation data in the header to restore fictional profiles and balances. Saved scenario plans for each profile and Look Studio settings are kept.</span></article>
         <article class="panel admin-setting-card"><h3>No remote controls</h3><span class="admin-module-copy">This page does not configure or control any real club service or account.</span></article>
       </div>
+      <section class="panel member-card" id="class-insights-panel" aria-labelledby="class-insights-title">
+        <div class="section-title">
+          <h2 id="class-insights-title">Simulation class insights</h2>
+          <span class="admin-module-status limited">Admin-only · aggregates</span>
+        </div>
+        <p class="card-intro" id="class-insights-intro">Whole-cohort figures for the fictional local simulation, shown here only. They contain no names, identities, or rankings and cannot be seen from student views.</p>
+        <dl class="economy-metrics" id="class-insights-metrics" aria-label="Fictional simulation class aggregates"></dl>
+        <div class="admin-member-controls">
+          <button class="btn btn-secondary" id="insight-copy" type="button">Copy shareable summary</button>
+        </div>
+        <p class="form-message" id="insight-copy-status" role="status" aria-live="polite"></p>
+        <p class="economy-policy-note">Aggregates describe only this browser’s fictional simulation. Sharing beyond this browser is an admin action; student views never include these figures.</p>
+      </section>
     </div>
   </section>
 </section>

@@ -15,6 +15,18 @@
     </div>
     <p class="economy-policy-note">Each local profile starts with an invented, fictional life story — age, origin, family, and starting resources. It is not based on any real person and says nothing about real club members.</p>
   </section>
+  <section class="panel" id="personal-progress-panel" aria-labelledby="personal-progress-title">
+    <div class="economy-heading">
+      <div>
+        <p class="economy-kicker">MY PROGRESS · FICTIONAL</p>
+        <h2 id="personal-progress-title">My learning progress</h2>
+        <p class="card-intro">Only this profile’s own saved simulation data. Other profiles’ data stays out of student views, and nothing here is ranked or shared.</p>
+      </div>
+    </div>
+    <dl class="economy-metrics" id="personal-progress-metrics" aria-label="This profile’s fictional learning progress"></dl>
+    <p class="economy-policy-note">Progress is fictional and local to this browser; it is not a club record or real financial advice.</p>
+  </section>
+
   <section class="panel economy-card" aria-labelledby="profile-wealth-title">
     <div class="economy-heading">
       <div>
