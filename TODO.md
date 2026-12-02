@@ -34,7 +34,7 @@
 
 ## Queue
 
-### Task 1 — Align reset behavior with the local data it promises to clear (**READY**)
+### Task 1 — Align reset behavior with the local data it promises to clear (**DONE** — commit `c95c444`, pushed; verified 2026-12-01)
 
 **Goal:** Fix a confirmed mismatch: the reset confirmation says local roster entries are cleared, but `resetLocalDemo()` removes only the simulation state while the public roster uses a separate storage key.
 
