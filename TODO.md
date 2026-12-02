@@ -192,7 +192,7 @@
 
 **Prompt:** Implement Task 9 only after the owner has decided the action categories, thresholds, and reviewer roles. If those decisions are still open, stop this task and report exactly what is needed; do not invent policy. Ordinary peer trades must remain instant. Build a local-only approval prototype for allowed consequential requests, with reasons and an audit trail, and label its non-security boundary. Test the state machine and bypass path.
 
-### Task 10 — Personal progress and admin-only class insights (**PLANNED; depends on Tasks 2, 5, and 6**)
+### Task 10 — Personal progress and admin-only class insights (**DONE** — commit f76117b; verified 2026-12-02)
 
 **Goal:** Help students analyze their own progress and provide aggregate class insight only in the Admin area.
 
