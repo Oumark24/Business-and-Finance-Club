@@ -51,6 +51,7 @@ import { calculateMemberWealth } from './src/sim/wealth-economy.js';
 import { calculateSavingsPlan } from './src/sim/savings-planner.js';
 import { createLifeBackground, describeLifeBackground, normalizeLifeBackground } from './src/sim/life-background.js';
 import { getNextLifeEvent, normalizeLifeEventState, resolveLifeEventChoice, emptyLifeEventState } from './src/sim/life-events.js';
+import { calculateGoalProgress, describeGoalProgress, LEARNING_GOALS_NOTES } from './src/sim/learning-goals.js';
 import {
   ONBOARDING_LAST_PROFILE_KEY,
   ONBOARDING_STORAGE_KEY
@@ -1392,6 +1393,96 @@ function renderCashCushion() {
   );
 }
 
+const GOAL_TITLES = {
+  'positive-cash-flow': 'Goal 1 · Keep monthly cash flow positive',
+  'one-month-reserve': 'Goal 2 · Build a reserve of one month of bills',
+  'stress-test': 'Goal 3 · Stress-test income drop and cost increase'
+};
+
+function renderLearningGoals() {
+  const overview = $('overview-page');
+  if (!overview) return;
+  let card = overview.querySelector('.learning-goals-card');
+  if (!card) {
+    card = document.createElement('section');
+    card.className = 'panel economy-card learning-goals-card';
+    card.setAttribute('aria-labelledby', 'learning-goals-title');
+
+    const heading = document.createElement('div');
+    heading.className = 'economy-heading';
+    const copy = document.createElement('div');
+    const kicker = document.createElement('p');
+    kicker.className = 'economy-kicker';
+    kicker.textContent = 'LEARNING GOALS · FICTIONAL';
+    const title = document.createElement('h2');
+    title.id = 'learning-goals-title';
+    title.textContent = 'Your three learning goals';
+    const intro = document.createElement('p');
+    intro.className = 'card-intro';
+    intro.textContent = 'The three club learning goals, measured from this profile’s current fictional data. They update as your profile changes and are saved nowhere on their own.';
+    copy.append(kicker, title, intro);
+    const badge = document.createElement('span');
+    badge.className = 'pill economy-policy-label';
+    badge.textContent = 'Read-only tracking';
+    heading.append(copy, badge);
+
+    const list = document.createElement('div');
+    list.className = 'learning-goals-list';
+    for (const goalId of ['positive-cash-flow', 'one-month-reserve', 'stress-test']) {
+      const row = document.createElement('div');
+      row.className = 'learning-goal-row';
+      row.dataset.learningGoal = goalId;
+      const label = document.createElement('h3');
+      label.textContent = GOAL_TITLES[goalId];
+      const value = document.createElement('p');
+      value.className = 'learning-goal-value';
+      const message = document.createElement('p');
+      message.className = 'economy-policy-note';
+      message.setAttribute('data-learning-goal-message', goalId);
+      row.append(label, value, message);
+      list.append(row);
+    }
+
+    const note = document.createElement('p');
+    note.className = 'economy-policy-note';
+    note.textContent = `${LEARNING_GOALS_NOTES.scope} Sliders in the stress test below are temporary and change nothing on their own.`;
+    card.append(heading, list, note);
+    overview.querySelector('.cash-cushion-card')?.after(card);
+  }
+
+  const economy = normalizeEconomyProfile(state.member.economy);
+  const policy = calculateMonthlyPolicy(
+    economy.boroughId, economy.jobId, economy.apartmentId, economy.property, economy.career
+  );
+  const walletCents = Math.max(0, state.member.wallet_cents);
+  const unassignedSavingsCents = Math.max(0, Math.max(0, state.member.savings_cents) - assignedGoalSavingsCents(state.member));
+  const incomeReductionBps = Math.round(Number($('budget-stress-income')?.value ?? 0) * 100);
+  const billIncreaseBps = Math.round(Number($('budget-stress-bills')?.value ?? 0) * 100);
+  let progress;
+  try {
+    progress = calculateGoalProgress({
+      policy,
+      availableReserveCents: walletCents + unassignedSavingsCents,
+      incomeReductionBps,
+      billIncreaseBps
+    });
+  } catch {
+    return;
+  }
+  const messages = describeGoalProgress(progress);
+  const [cashFlow, reserve, stressTest] = progress.goals;
+
+  const cashFlowNode = card.querySelector('[data-learning-goal="positive-cash-flow"] .learning-goal-value');
+  cashFlowNode.textContent = `${formatSignedOrbs(cashFlow.valueCents)} per month after scenario bills`;
+  const reserveNode = card.querySelector('[data-learning-goal="one-month-reserve"] .learning-goal-value');
+  reserveNode.textContent = `${formatOrbs(reserve.valueCents)} of ${formatOrbs(reserve.targetCents)} · ${reserve.percent}% of one month of bills`;
+  const stressNode = card.querySelector('[data-learning-goal="stress-test"] .learning-goal-value');
+  stressNode.textContent = `Shortfall before shock: ${formatOrbs(stressTest.baselineShortfallCents)} → under the current shock: ${formatOrbs(stressTest.stressedShortfallCents)}`;
+  for (const [goalId, message] of [['positive-cash-flow', messages[0]], ['one-month-reserve', messages[1]], ['stress-test', messages[2]]]) {
+    card.querySelector(`[data-learning-goal-message="${goalId}"]`).textContent = message;
+  }
+}
+
 function renderAll() {
   syncStateFromDemo();
   $('portal-view').hidden = false;
@@ -1405,6 +1496,7 @@ function renderAll() {
   renderBalances();
   renderEconomy();
   renderCashCushion();
+  renderLearningGoals();
   renderBusiness();
   renderRecipientOptions();
   renderActivity();
@@ -2168,6 +2260,8 @@ function initialize() {
   $('transfer-form').addEventListener('submit', onTransfer);
   $('move-form').addEventListener('submit', onMove);
   $('life-event-form').addEventListener('submit', onLifeEventSubmit);
+  $('budget-stress-income')?.addEventListener('input', renderLearningGoals);
+  $('budget-stress-bills')?.addEventListener('input', renderLearningGoals);
   $('economy-setup-form').addEventListener('submit', onEconomySetupSubmit);
   $('economy-setup-dismiss').addEventListener('click', onEconomySetupDismiss);
   $('economy-setup-edit').addEventListener('click', onEconomySetupEdit);

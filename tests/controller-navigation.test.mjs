@@ -1696,3 +1696,45 @@ test('a fictional life event settles once for its profile with a visible wallet 
   assert.ok(!jordan.lifeEvents.resolved.includes(pendingId), 'one profile’s resolution does not leak into another profile');
   assert.equal(networkCalls, 0);
 });
+
+test('the three learning goals track the active profile and react to the temporary stress sliders', async () => {
+  await reloadAppWithCurrentStorage();
+  const card = browserWindow.document.querySelector('.learning-goals-card');
+  assert.ok(card, 'the learning goals card renders on the Overview page');
+
+  const student = storedDemo().members.find((member) => member.id === 'test-student');
+  const reserveRow = card.querySelector('[data-learning-goal="one-month-reserve"] .learning-goal-value');
+  const unassignedSavings = Math.max(0, student.savings_cents);
+  assert.match(reserveRow.textContent, new RegExp(`${formatOrbsForTest(Math.max(0, student.wallet_cents) + unassignedSavings).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} of`));
+
+  // The stress sliders stay temporary: moving one changes goal 3's display but no balances.
+  const walletBefore = student.wallet_cents;
+  const incomeSlider = browserWindow.document.getElementById('budget-stress-income');
+  incomeSlider.value = '100';
+  incomeSlider.dispatchEvent(new browserWindow.Event('input', { bubbles: true }));
+  assert.match(card.querySelector('[data-learning-goal="stress-test"] .learning-goal-value').textContent, /under the current shock: ◈[\d,.]+/);
+  assert.equal(storedDemo().members.find((member) => member.id === 'test-student').wallet_cents, walletBefore, 'sliders change no balances');
+
+  // Switching profiles re-measures the goals from the other profile's data.
+  browserWindow.document.getElementById('demo-persona-select').value = 'sample-riley';
+  browserWindow.document.getElementById('demo-persona-select').dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  const riley = storedDemo().members.find((member) => member.id === 'sample-riley');
+  const rileyCard = browserWindow.document.querySelector('.learning-goals-card');
+  assert.match(
+    rileyCard.querySelector('[data-learning-goal="one-month-reserve"] .learning-goal-value').textContent,
+    new RegExp(`${formatOrbsForTest(Math.max(0, riley.wallet_cents) + Math.max(0, riley.savings_cents)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} of`),
+    'goal progress follows the active profile'
+  );
+
+  await reloadAppWithCurrentStorage();
+  const reloadedCard = browserWindow.document.querySelector('.learning-goals-card');
+  const reloadedStudent = storedDemo().members.find((member) => member.id === 'test-student');
+  browserWindow.document.getElementById('demo-persona-select').value = 'test-student';
+  browserWindow.document.getElementById('demo-persona-select').dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  assert.match(
+    browserWindow.document.querySelector('.learning-goals-card [data-learning-goal="one-month-reserve"] .learning-goal-value').textContent,
+    new RegExp(`${formatOrbsForTest(Math.max(0, reloadedStudent.wallet_cents) + Math.max(0, reloadedStudent.savings_cents)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} of`),
+    'goal progress survives reload from the profile’s saved data'
+  );
+  assert.equal(networkCalls, 0);
+});
