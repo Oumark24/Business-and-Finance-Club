@@ -546,3 +546,21 @@
     padding-block: 22px calc(48px + 96px + var(--safe-area-bottom, 0px));
   }
 }
+
+/* Keep the icon-only reset control visually separate from the profile selector. */
+@media (max-width: 380px) {
+  #reset-demo-button {
+    position: relative;
+    margin-inline-start: 9px;
+  }
+
+  #reset-demo-button::before {
+    content: '';
+    position: absolute;
+    left: -5px;
+    top: 9px;
+    bottom: 9px;
+    width: 1px;
+    background: var(--color-border-strong, rgba(127, 127, 127, 0.45));
+  }
+}

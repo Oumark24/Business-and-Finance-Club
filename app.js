@@ -513,7 +513,11 @@ function renderCareer(economy) {
     outcome.className = 'muted small';
     outcome.textContent = completed
       ? `Completed · ${unlockedJob?.name ?? 'a new role'} unlocked`
-      : `${course.monthsRequired} successful payroll months · unlocks ${unlockedJob?.name ?? 'a new role'}`;
+      : active
+        ? `${career.activeMonths} of ${course.monthsRequired} months done · next milestone: payroll month ${career.activeMonths + 1} of ${course.monthsRequired}`
+        : prerequisiteComplete
+          ? `0 of ${course.monthsRequired} months done · start the course, then post payroll month 1 of ${course.monthsRequired}`
+          : `${course.monthsRequired} successful payroll months · unlocks ${unlockedJob?.name ?? 'a new role'} · first finish ${prerequisite?.name ?? 'the prerequisite course'}`;
     article.append(title, description, outcome);
 
     if (active) {
@@ -757,7 +761,7 @@ function renderBusiness() {
   $('business-month-link-wrap').hidden = !isActive;
   $('business-history-section').hidden = !isActive;
   $('business-launch-cost').textContent = formatOrbs(startupTotalCents);
-  $('business-launch-summary').querySelector('span').textContent = `Launch cost · setup + permit · wallet ${formatOrbs(state.member.wallet_cents)}`;
+  $('business-launch-summary').querySelector('span').textContent = `Launch cost ${formatOrbs(startupTotalCents)} · wallet ${formatOrbs(state.member.wallet_cents)} · remaining after launch ${formatOrbs(Math.max(0, state.member.wallet_cents - startupTotalCents))}`;
   $('business-startup-record').textContent = formatOrbs(business ? business.startupCostCents + business.permitFeeCents : startupTotalCents);
   $('business-cash-balance').textContent = formatOrbs(business?.cashCents || 0);
   $('business-created-month').textContent = business ? formatGameMonth(business.createdMonthId) : 'Not started';
@@ -1955,7 +1959,7 @@ function setDemoPersona(memberId) {
 }
 
 function resetLocalDemo() {
-  if (!window.confirm('Reset this browser’s MH Orbs simulation data to its initial state? Saved scenario plans for each profile and Look Studio settings will be kept.')) return;
+  if (!window.confirm('Reset this browser’s simulation data to its initial state? This clears: wallet and savings balances, savings goals, transfers, trades, business and payroll history, roster entries, and the simulated month. This keeps: each profile’s saved scenario plans and Look Studio appearance settings. Nothing was ever shared with the club.')) return;
   try { window.localStorage.removeItem(STORAGE_KEY); state.storageAvailable = true; }
   catch { state.storageAvailable = false; }
   state.demo = freshDemoState();

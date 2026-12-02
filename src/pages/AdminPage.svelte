@@ -25,6 +25,7 @@
             <div class="field"><label for="public-roster-alias">Public alias</label><input class="control" id="public-roster-alias" type="text" maxlength="40" autocomplete="off" required></div>
             <div class="field"><label for="public-roster-role">Club role</label><select class="control" id="public-roster-role"><option value="member">Member</option><option value="officer">Officer</option><option value="treasurer">Treasurer</option></select></div>
           </div>
+          <p class="muted small" id="public-roster-role-note">Member, Officer, and Treasurer are labels for the roster entry only; they do not grant or enforce permissions in this simulation.</p>
           <div class="admin-member-controls"><button class="btn btn-primary" type="submit">Add alias to roster</button></div>
         </form>
         <div class="admin-roster-meta" id="public-roster-meta" aria-live="polite">0 entries · saved only in this browser · not shared</div>

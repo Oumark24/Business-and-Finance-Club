@@ -408,9 +408,12 @@
       </div>
 
       <div class="shared-scenario-actions">
-        <button class="btn btn-primary" id="shared-scenario-save" type="submit" disabled={!activeScenarioStudentId || scenarioSaving}>
+        <button class="btn btn-primary" id="shared-scenario-save" type="submit" disabled={!activeScenarioStudentId || scenarioSaving || !scenarioChoiceId || !['accept', 'skip'].includes(scenarioOpportunityResponse)}>
           {scenarioSaving ? 'Saving…' : 'Save and see outcome'}
         </button>
+        {#if !scenarioChoiceId || !['accept', 'skip'].includes(scenarioOpportunityResponse)}
+          <p class="muted small" id="shared-scenario-missing">Two choices are still open: pick a first step and decide whether to use the opportunity.</p>
+        {/if}
         <p class="shared-scenario-local-note" id="shared-scenario-local-note">Saved only for this profile in this browser. Your wallet, savings, and activity stay unchanged.</p>
       </div>
       <p class="form-message shared-scenario-message" id="shared-scenario-message" class:error={scenarioMessageIsError} class:success={!!scenarioMessage && !scenarioMessageIsError} role="status" aria-live="polite" aria-atomic="true">{scenarioMessage}</p>
