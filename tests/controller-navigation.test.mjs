@@ -1765,3 +1765,58 @@ test('the fictional NYC market context keeps its layers separate on mobile', asy
   }
   assert.equal(networkCalls, 0);
 });
+
+test('the local marketplace sells fixture listings for wallet Orbs and keeps drafts untradable', async () => {
+  await reloadAppWithCurrentStorage();
+  const listingSelect = browserWindow.document.getElementById('marketplace-listing');
+  const quantitySelect = browserWindow.document.getElementById('marketplace-quantity');
+  const posterId = 'fixture-ami-poster';
+
+  listingSelect.value = posterId;
+  listingSelect.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  assert.match(browserWindow.document.getElementById('marketplace-quote').textContent, /fictional/i);
+  assert.equal([...quantitySelect.options].map((option) => option.value).join(','), '1,2', 'quantity options follow the remaining fixture stock');
+
+  const walletBefore = storedDemo().members.find((member) => member.id === 'test-student').wallet_cents;
+  quantitySelect.value = '2';
+  submit('marketplace-buy-form');
+  const afterBuy = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(afterBuy.wallet_cents, walletBefore - 1600, 'the wallet pays exactly price × quantity');
+  assert.equal(afterBuy.marketplace.purchases.length, 1);
+  assert.equal(afterBuy.marketplace.purchases[0].totalCents, 1600);
+  assert.ok(afterBuy.activity.some((entry) => entry.kind === 'marketplace-purchase' && entry.amount_cents === -1600));
+  assert.match(browserWindow.document.getElementById('marketplace-message').textContent, /this browser only/i);
+
+  // Stock is exhausted per buyer; a further purchase is rejected without changes.
+  submit('marketplace-buy-form');
+  assert.equal(storedDemo().members.find((member) => member.id === 'test-student').wallet_cents, walletBefore - 1600, 'a sold-out purchase moves no Orbs');
+  assert.match(browserWindow.document.getElementById('marketplace-message').textContent, /sold out/i);
+
+  // Profile isolation: another profile sees full fixture stock and no purchases.
+  browserWindow.document.getElementById('demo-persona-select').value = 'sample-jordan';
+  browserWindow.document.getElementById('demo-persona-select').dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  browserWindow.document.getElementById('marketplace-listing').value = posterId;
+  browserWindow.document.getElementById('marketplace-listing').dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  assert.equal([...browserWindow.document.getElementById('marketplace-quantity').options].length, 2, 'another profile keeps its own stock view');
+  assert.equal(storedDemo().members.find((member) => member.id === 'sample-jordan').marketplace.purchases.length, 0);
+
+  // Drafts save but never become tradable.
+  browserWindow.document.getElementById('demo-persona-select').value = 'test-student';
+  browserWindow.document.getElementById('demo-persona-select').dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  browserWindow.document.getElementById('marketplace-draft-name').value = 'Sticker pack';
+  browserWindow.document.getElementById('marketplace-draft-kind').value = 'product';
+  browserWindow.document.getElementById('marketplace-draft-price').value = '3.00';
+  browserWindow.document.getElementById('marketplace-draft-stock').value = '5';
+  submit('marketplace-draft-form');
+  const drafts = storedDemo().members.find((member) => member.id === 'test-student').marketplace.listings;
+  assert.equal(drafts.length, 1);
+  assert.equal(drafts[0].tradable, false, 'drafts are not tradable');
+  assert.match(browserWindow.document.getElementById('marketplace-draft-message').textContent, /cannot trade|launch-review/i);
+  assert.match(browserWindow.document.querySelector('#marketplace-draft-list').textContent, /Not tradable yet/i);
+
+  await reloadAppWithCurrentStorage();
+  const reloadedDrafts = storedDemo().members.find((member) => member.id === 'test-student').marketplace;
+  assert.equal(reloadedDrafts.listings.length, 1, 'drafts persist across reload');
+  assert.equal(reloadedDrafts.purchases.length, 1, 'purchases persist across reload');
+  assert.equal(networkCalls, 0);
+});

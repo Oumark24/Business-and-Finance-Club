@@ -104,6 +104,54 @@
     </section>
   </section>
 
+  <section class="panel business-simulator" id="marketplace-section" aria-labelledby="marketplace-title">
+    <div class="section-title"><h2 id="marketplace-title">Local student marketplace</h2><span class="muted small">Fictional · browser-local</span></div>
+    <p class="card-intro" id="marketplace-intro">Buy from clearly fictional local classmate profiles using this profile’s fictional wallet. Ordinary purchases need no approval. Buyers and sellers exist only in this browser.</p>
+    <form id="marketplace-buy-form" class="business-setup-form">
+      <div class="field">
+        <label for="marketplace-listing">Listing</label>
+        <select class="control" id="marketplace-listing"></select>
+      </div>
+      <div class="field">
+        <label for="marketplace-quantity">Quantity</label>
+        <select class="control" id="marketplace-quantity"></select>
+      </div>
+      <p class="muted small" id="marketplace-quote">Choose a listing to see the fictional price.</p>
+      <button class="btn btn-primary full" type="submit" id="marketplace-buy-button">Buy with fictional Orbs</button>
+      <p class="form-message" id="marketplace-message" role="status" aria-live="polite"></p>
+    </form>
+    <div class="business-history-list" id="marketplace-purchases"><div class="empty">No purchases yet.</div></div>
+  </section>
+
+  <section class="panel business-simulator" id="marketplace-drafts-section" aria-labelledby="marketplace-drafts-title">
+    <div class="section-title"><h2 id="marketplace-drafts-title">My draft listings</h2><span class="muted small">Drafts only · not tradable yet</span></div>
+    <p class="card-intro" id="marketplace-drafts-intro">Draft a fictional product or service for the future market. Drafts stay private to this browser and cannot become tradable listings until the owner-decided launch-review workflow exists.</p>
+    <form id="marketplace-draft-form" class="business-setup-form">
+      <div class="field">
+        <label for="marketplace-draft-name">Listing name</label>
+        <input class="control" id="marketplace-draft-name" maxlength="60" autocomplete="off" required>
+      </div>
+      <div class="field">
+        <label for="marketplace-draft-kind">Kind</label>
+        <select class="control" id="marketplace-draft-kind">
+          <option value="product">Product</option>
+          <option value="service">Service</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="marketplace-draft-price">Price (fictional Orbs)</label>
+        <input class="control" id="marketplace-draft-price" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" required>
+      </div>
+      <div class="field" id="marketplace-draft-stock-field">
+        <label for="marketplace-draft-stock">Stock (products only)</label>
+        <input class="control" id="marketplace-draft-stock" type="number" min="0" max="999" step="1" inputmode="numeric" value="1">
+      </div>
+      <button class="btn btn-secondary full" type="submit" id="marketplace-draft-button">Save draft listing</button>
+      <p class="form-message" id="marketplace-draft-message" role="status" aria-live="polite"></p>
+    </form>
+    <div class="business-history-list" id="marketplace-draft-list"><div class="empty">No draft listings yet.</div></div>
+  </section>
+
   <section id="proposals-view" aria-labelledby="proposals-title">
     <div class="section-title"><h2 id="proposals-title">Business ideas</h2><span class="muted small">Local only · no review workflow</span></div>
     <div class="grid cards-two">

@@ -54,6 +54,16 @@ import { getNextLifeEvent, normalizeLifeEventState, resolveLifeEventChoice, empt
 import { calculateGoalProgress, describeGoalProgress, LEARNING_GOALS_NOTES } from './src/sim/learning-goals.js';
 import { buildCityMarketLayers, CITY_MARKET_NOTE, NEIGHBORHOOD_MARKET_FIXTURES } from './src/sim/city-market.js';
 import {
+  MARKET_LISTINGS,
+  MARKETPLACE_NOTE,
+  applyPurchase,
+  emptyMarketplaceState,
+  getTradableListing,
+  normalizeMarketplaceState,
+  quotePurchase,
+  validateListingDraft
+} from './src/sim/marketplace.js';
+import {
   ONBOARDING_LAST_PROFILE_KEY,
   ONBOARDING_STORAGE_KEY,
   loadOnboardingState
@@ -205,6 +215,7 @@ function freshDemoState() {
     business: null,
     economy: freshEconomyProfile(),
     lifeEvents: emptyLifeEventState(),
+    marketplace: emptyMarketplaceState(),
     activity: [{
       id: `sample-opening-${member.id}`,
       kind: 'opening',
@@ -272,6 +283,7 @@ function normalizeDemoState(value) {
     member.business = normalizeBusinessProfile(member.business);
     member.lifeBackground = normalizeLifeBackground(member.lifeBackground);
     member.lifeEvents = normalizeLifeEventState(member.lifeEvents);
+    member.marketplace = normalizeMarketplaceState(member.marketplace);
   }
   const storedActiveId = value.active_member_id === 'demo-student' ? 'test-student'
     : value.active_member_id === 'demo-admin' ? 'test-admin' : value.active_member_id;
@@ -1594,6 +1606,7 @@ function renderAll() {
   renderLearningGoals();
   renderCityMarket();
   renderBusiness();
+  renderMarketplace();
   renderRecipientOptions();
   renderActivity();
   renderMarket();
@@ -2219,6 +2232,7 @@ function createLocalProfile() {
     economy: freshEconomyProfile(),
     lifeEvents: emptyLifeEventState(),
     lifeBackground,
+    marketplace: emptyMarketplaceState(),
     activity: [{ id: `opening-${id}`, kind: 'opening', memo: 'Fictional starting balance', amount_cents: lifeBackground.startingWalletCents, created_at: now }]
   });
   state.demo.active_member_id = id;
@@ -2233,6 +2247,182 @@ function setDemoPersona(memberId) {
   state.adminActivePanel = 'members';
   renderLocalState('Switched the local learning profile. This view does not sign you in or grant real permissions.');
   showPortalPage('overview');
+}
+
+function purchasedQuantityFor(member, listingId) {
+  return member.marketplace.purchases
+    .filter((purchase) => purchase.listingId === listingId)
+    .reduce((total, purchase) => total + purchase.quantity, 0);
+}
+
+function remainingStockFor(member, listing) {
+  return listing.stock - purchasedQuantityFor(member, listing.id);
+}
+
+function renderMarketplace() {
+  const form = $('marketplace-buy-form');
+  if (!form) return;
+  const listingSelect = $('marketplace-listing');
+  const quantitySelect = $('marketplace-quantity');
+  const previousListing = listingSelect.value;
+  const options = MARKET_LISTINGS.map((listing) => {
+    const remaining = remainingStockFor(state.member, listing);
+    return createOption(
+      remaining > 0
+        ? `${listing.name} · ${listing.sellerName} · ${formatOrbs(listing.unitPriceCents)} · ${remaining} left`
+        : `${listing.name} · ${listing.sellerName} · sold out for this profile`,
+      listing.id
+    );
+  });
+  listingSelect.replaceChildren(...options);
+  const selected = MARKET_LISTINGS.some((listing) => listing.id === previousListing) ? previousListing : MARKET_LISTINGS[0].id;
+  listingSelect.value = selected;
+  updateMarketplaceQuantityOptions(quantitySelect, selected, Number(quantitySelect.value) || 1);
+  renderMarketplacePurchases();
+  renderMarketplaceDrafts();
+}
+
+function updateMarketplaceQuantityOptions(quantitySelect, listingId, preferred = 1) {
+  const listing = getTradableListing(listingId);
+  const remaining = listing ? remainingStockFor(state.member, listing) : 0;
+  const quantities = remaining > 0
+    ? Array.from({ length: remaining }, (_, index) => index + 1)
+    : [0];
+  quantitySelect.replaceChildren(...quantiesToOptions(quantities));
+  quantitySelect.value = quantities.includes(preferred) ? String(preferred) : String(quantities[0]);
+  const quote = $('marketplace-quote');
+  if (!listing || remaining <= 0) {
+    quote.textContent = remaining <= 0
+      ? 'This listing is sold out for this profile. Fixture stock is limited per buyer in this browser.'
+      : 'Choose a listing to see the fictional price.';
+    return;
+  }
+  quote.textContent = `${listing.name} · ${listing.sellerName}: ${formatOrbs(listing.unitPriceCents)} each — ${listing.tradeoff} ${MARKETPLACE_NOTE}`;
+}
+
+function quantiesToOptions(quantities) {
+  return quantities.map((quantity) => createOption(String(quantity), String(quantity)));
+}
+
+function renderMarketplacePurchases() {
+  const list = $('marketplace-purchases');
+  if (!list) return;
+  const purchases = state.member.marketplace.purchases;
+  if (!purchases.length) {
+    list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No purchases yet. Everything stays in this browser.' }));
+    return;
+  }
+  const fragment = document.createDocumentFragment();
+  for (const purchase of [...purchases].reverse()) {
+    const listing = MARKET_LISTINGS.find(({ id }) => id === purchase.listingId);
+    const row = document.createElement('div');
+    row.className = 'business-history-row';
+    const info = document.createElement('div');
+    info.className = 'business-history-info';
+    info.textContent = `${listing?.name ?? purchase.listingId} × ${purchase.quantity} from ${listing?.sellerName ?? 'a fictional classmate'}`;
+    const amount = document.createElement('strong');
+    amount.textContent = `−${formatOrbs(purchase.totalCents)}`;
+    row.append(info, amount);
+    fragment.append(row);
+  }
+  list.replaceChildren(fragment);
+}
+
+function renderMarketplaceDrafts() {
+  const list = $('marketplace-draft-list');
+  if (!list) return;
+  const drafts = state.member.marketplace.listings;
+  if (!drafts.length) {
+    list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No draft listings yet. Drafts stay in this browser and cannot trade yet.' }));
+    return;
+  }
+  const fragment = document.createDocumentFragment();
+  for (const draft of drafts) {
+    const row = document.createElement('div');
+    row.className = 'business-history-row';
+    const info = document.createElement('div');
+    info.className = 'business-history-info';
+    info.textContent = `Draft: ${draft.name} (${draft.kind}) · ${formatOrbs(draft.unitPriceCents)}${draft.stock !== null ? ` · stock ${draft.stock}` : ''}`;
+    const badge = document.createElement('span');
+    badge.className = 'pill economy-policy-label';
+    badge.textContent = 'Not tradable yet';
+    row.append(info, badge);
+    fragment.append(row);
+  }
+  list.replaceChildren(fragment);
+}
+
+function onMarketplaceBuy(event) {
+  event.preventDefault();
+  const listingId = $('marketplace-listing').value;
+  const quantity = Number($('marketplace-quantity').value);
+  const listing = getTradableListing(listingId);
+  if (listing && remainingStockFor(state.member, listing) <= 0) {
+    setMessage('marketplace-message', 'That listing is sold out for this profile in this browser; nothing was changed.', 'error');
+    return;
+  }
+  const result = applyPurchase(
+    state.member.marketplace,
+    listingId,
+    quantity,
+    state.member.wallet_cents,
+    normalizeEconomyProfile(state.member.economy).currentMonthId
+  );
+  if (!result.ok) {
+    const messages = {
+      'insufficient-funds': `This profile’s wallet has only ${formatOrbs(state.member.wallet_cents)}; the purchase needs ${formatOrbs(result.totalCents)}. No Orbs were moved.`,
+      'out-of-stock': 'That listing is sold out for this profile in this browser; nothing was changed.',
+      'invalid-quantity': 'Choose a quantity of at least one.',
+      'not-tradable': 'Draft listings cannot trade until the planned launch-review workflow exists.',
+      'unknown-listing': 'That listing is not available; nothing was changed.'
+    };
+    setMessage('marketplace-message', messages[result.error] ?? 'The purchase could not be completed; nothing was changed.', 'error');
+    return;
+  }
+  state.member.wallet_cents -= result.totalCents;
+  state.member.marketplace = result.state;
+  addActivity(state.member, 'marketplace-purchase', `Bought ${result.listing.name} from ${result.listing.sellerName} (fictional)`, -result.totalCents);
+  renderLocalState();
+  setMessage('marketplace-message', `Practice purchase complete in this browser only: −${formatOrbs(result.totalCents)}. No real money, delivery, or contact was involved.`, 'success');
+}
+
+function onMarketplaceDraftSubmit(event) {
+  event.preventDefault();
+  const kind = $('marketplace-draft-kind').value;
+  let unitPriceCents;
+  try { unitPriceCents = parseCents($('marketplace-draft-price').value); }
+  catch (error) { setMessage('marketplace-draft-message', error.message, 'error'); return; }
+  const stockValue = Number($('marketplace-draft-stock').value);
+  const draft = validateListingDraft({
+    id: createId('draft').slice('draft-'.length),
+    sellerId: state.member.id,
+    name: $('marketplace-draft-name').value,
+    kind,
+    unitPriceCents,
+    stock: kind === 'product' ? stockValue : null
+  });
+  if (!draft.ok) {
+    const messages = {
+      'invalid-name': 'Enter a listing name of 2–60 characters.',
+      'invalid-kind': 'Choose product or service.',
+      'invalid-price': 'Enter a fictional price greater than zero.',
+      'invalid-stock': 'Products need a whole-number stock between 0 and 999.'
+    };
+    setMessage('marketplace-draft-message', messages[draft.error] ?? 'The draft could not be saved.', 'error');
+    return;
+  }
+  if (state.member.marketplace.listings.length >= 12) {
+    setMessage('marketplace-draft-message', 'This profile has reached its draft-listing limit.', 'error');
+    return;
+  }
+  state.member.marketplace = {
+    ...state.member.marketplace,
+    listings: [...state.member.marketplace.listings, draft.listing]
+  };
+  $('marketplace-draft-form').reset();
+  renderLocalState();
+  renderMarketplaceDrafts();
+  setMessage('marketplace-draft-message', 'Draft saved in this browser only. It cannot trade until the launch-review workflow exists.', 'success');
 }
 
 function renderLifeEvents() {
@@ -2358,6 +2548,14 @@ function initialize() {
   $('life-event-form').addEventListener('submit', onLifeEventSubmit);
   $('budget-stress-income')?.addEventListener('input', renderLearningGoals);
   $('budget-stress-bills')?.addEventListener('input', renderLearningGoals);
+  $('marketplace-buy-form').addEventListener('submit', onMarketplaceBuy);
+  $('marketplace-listing').addEventListener('change', () => {
+    updateMarketplaceQuantityOptions($('marketplace-quantity'), $('marketplace-listing').value, 1);
+  });
+  $('marketplace-quantity').addEventListener('change', () => {
+    updateMarketplaceQuantityOptions($('marketplace-quantity'), $('marketplace-listing').value, Number($('marketplace-quantity').value) || 1);
+  });
+  $('marketplace-draft-form').addEventListener('submit', onMarketplaceDraftSubmit);
   $('economy-setup-form').addEventListener('submit', onEconomySetupSubmit);
   $('economy-setup-dismiss').addEventListener('click', onEconomySetupDismiss);
   $('economy-setup-edit').addEventListener('click', onEconomySetupEdit);
