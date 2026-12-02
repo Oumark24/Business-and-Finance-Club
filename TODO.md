@@ -128,7 +128,7 @@
 
 **Prompt:** Implement Task 5 only. Preserve the three approved goals verbatim in scope. Connect existing monthly cash flow, available reserve, and stress simulation to profile-specific progress. The reserve target must equal one month of that profile's scenario bills. Do not write stress-slider changes into balances or add goals/rankings in place of the approved set. Test positive/zero/negative cash flow, reserve below/equal/above one month of bills, both shocks, profile isolation, and reload.
 
-### Task 6 — NYC neighborhood, borough, city, and market layers (**PLANNED; depends on Tasks 2–3**)
+### Task 6 — NYC neighborhood, borough, city, and market layers (**DONE** — commit `f9ef327`; verified 2026-12-01)
 
 **Goal:** Extend current borough-level fictional policies into clearly separated geographic/economic analysis layers.
 
