@@ -1,0 +1,79 @@
+# MH Orbs Product Scope
+
+`PRODUCT.md` is the stable purpose and project boundary. This document is the detailed agreement for the next frontend increments. `TODO.md` is the source-checked, sequential implementation queue and copy-ready handoff for O1.
+
+## What we are building
+
+Build MH Orbs as a real Business & Finance Club platform with a substantial learning simulation—not a demo-only product. Preserve the current Svelte/Vite app and its Overview, Savings, Investing, Business, Activity, Profile, Admin, and Look Studio pages. Students should be able to use it between meetings to make choices, explore trade-offs, learn core concepts, and see their fictional circumstances change.
+
+The simulation centers on a fictional 19–20-year-old college student living in NYC. Individual lives can differ in whether the student was born in the city or moved there, family dynamics, starting resources, neighborhood interests, career lens, choices, opportunities, and random life events. Those differences should allow realistic paths from very poor to very wealthy, without stereotyping people or promising a particular career or salary. Keep all financial values and rules clearly fictional.
+
+## Learning and simulation requirements
+
+- **Personal finance:** Teach income, expenses, cash flow, saving, reserves, investment risk, assets, liabilities, borrowing, and trade-offs using fictional amounts.
+- **Business:** Support student-run fictional product and service businesses, business planning, operating costs, revenue, and eventually a peer marketplace. The current one-business simulator and local idea form are starting points, not the finished market.
+- **Markets and scale:** A student's personal life/account remains individual. Related simulation activity may connect across personal, neighborhood, borough, NYC, and broader-market scales. Do not represent today's browser-local records as connected across participants or devices.
+- **Jobs and opportunities:** Include age-appropriate work and opportunities as part of the fictional life. Use career paths and choices; do not guarantee specific careers, salaries, or employment.
+- **Events and agency:** Choices matter, while luck and random life events can change circumstances. Outcomes should be understandable and replayable enough for learning. Do not invent the overall turn cadence: an explicit manual one-month advance exists today, but the future rules for time advancement, shared state, and between-meeting activity remain open.
+- **Three approved goals (use these, not substitutes):** (1) positive monthly cash flow after scenario bills; (2) a reserve equal to one month of those bills; and (3) an income-drop/cost-increase stress test that shows how the shortfall changes. The stress test may remain an estimate and must not silently change balances.
+- **Approvals:** Ordinary student-to-student trades do not require admin approval. Build realistic review for consequential or exceptional actions such as business launches, loans, high-value assets, and investment moves. Keep thresholds, action categories, reviewer rules, and any limits on who can approve open until explicitly decided; do not silently invent a universal dollar cutoff.
+
+## Identity, onboarding, and privacy
+
+- The development roster stays blank. At launch, an admin-managed roster of about 30–35 real participants is the planning target. Keep the real-identity-to-pseudonym mapping private to authorized admins.
+- The intended first-run sequence is calm and personal: select the real participant identity, create an in-app pseudonym, then choose learning goals, NYC neighborhood interests (never an exact address), a career lens, and appearance/theme. Save progress, reopen the last profile, and provide visible profile-switch and reset controls.
+- The current public app has no authentication, backend, shared storage, or secure admin permissions. Do not collect, store, or simulate a secure real-identity mapping in browser storage. Until a later backend phase, develop only with clearly fictional local profiles and keep the real roster empty. The final real-identity selection and private mapping are therefore a future backend-dependent requirement, not a promise that the current frontend can securely deliver it.
+- The user is considering code-based identity verification and allowing pseudonym changes. Neither is settled; validate them before implementation.
+- Store no real financial details or other sensitive personal data in the simulation. Local role selection is not authorization. Clearly state that browser-local data can be read or changed by anyone using the same browser profile.
+- Reset/switch behavior must be visible, tested, and non-destructive to unrelated appearance settings. The intended reset contract preserves saved scenario plans and Look Studio preferences.
+
+## Analytics and sharing
+
+Students may inspect their own simulation data and progress. Whole-class analytics are admin-only and may be shared by an admin; they are not implemented in the current app.
+
+**Coordinator proposal — pending owner approval:** default the student view to personal progress only, with no peer ranking. If comparative or cohort context is later offered, make it anonymous and optional. Do not present this proposal as already approved.
+
+## Current implementation snapshot (verified against upstream application code at `origin/main` before this documentation update)
+
+The current app is a public, no-login Svelte 5/Vite frontend hosted on GitHub Pages. `src/AuthenticatedApp.svelte` mounts the eight existing product pages, notice banner, and local onboarding. The Vite base is `/Business-and-Finance-Club/`.
+
+`app.js` is the current browser-local controller and main simulation state. It seeds five explicitly fictional local practice personas, while the separate public roster in `src/features/public-roster/store.js` starts empty and stores only public aliases and club roles in local storage. Keep these two concepts separate: seeded fictional fixtures do not mean the club roster is populated.
+
+Existing code includes:
+
+- A local onboarding component and store (`src/components/OnboardingWelcome.svelte`, `src/features/onboarding/store.js`) for alias, goals, borough/neighborhood interests, career lenses, accent, and theme. These preferences persist locally, but the profile records are not yet the canonical simulation identities used by `app.js`.
+- Three shared educational prompts with per-ID choices, profile-specific opportunities/twists, and local progress (`src/sim/shared-scenarios.js`, `src/pages/OverviewPage.svelte`). The save action now requires both the first-step choice and the opportunity response; saving records scenario progress only and does not change wallet, savings, or activity. This is not yet a complete individual life history or a shared economy.
+- A manual monthly household model with fictional jobs, career courses and visible payroll/course milestones, borough rents, housing types, taxes, food, transit, utilities, savings interest, and month settlement (`src/sim/monthly-economy.js`).
+- A read-only pay-cut/bill-increase stress calculation and Overview controls (`src/sim/budget-stress.js`).
+- Savings goals and a contribution planner; fictional assets/trades; rent-versus-buy and mortgage/property equity; one local business with startup costs and monthly P&L; and a local wealth summary (`src/sim/savings-planner.js`, `src/sim/investing-economy.js`, `src/sim/property-economy.js`, `src/sim/small-business.js`, `src/sim/wealth-economy.js`). The business launch panel shows setup/permit costs, current wallet, and estimated wallet remaining after launch.
+- Responsive navigation, a local alias/role roster, and a customizable Look Studio. The Admin roster explicitly says Member, Officer, and Treasurer are labels only and do not grant permissions.
+
+**Confirmed reset mismatch:** The current reset confirmation says it clears local roster entries and keeps scenario plans and Look Studio settings. `resetLocalDemo()` clears the main simulation state and preserves scenario/Look Studio data, but it does not clear the separate `mh-orbs-public-roster:v1` key. The browser-local roster therefore persists despite the confirmation. This is the first task in `TODO.md`; no application code was changed in this documentation task.
+
+The current tests cover these modules, UI contracts, browser-local behavior, and static-build rules. The simulation has useful pieces, but approved goals are not yet one integrated persisted learning framework; onboarding does not create a complete simulation profile; businesses and roster are not shared; there is no peer marketplace, loan workflow, exceptional-action approval queue, neighborhood/NYC aggregate analysis, secure participant identity mapping, or admin class analytics.
+
+## Technical and delivery constraints
+
+- Frontend-only roadmap: do not add or connect a backend, database, hosted service, real account system, real-money movement, live market API, or remote submission in these tasks.
+- Keep models small and explicit, with a clean persistence boundary that can later be replaced by a backend adapter. Preserve existing data where practical; add migrations only when required and test them.
+- Do not restart or broadly rewrite `app.js` just for architectural neatness. Extract only the boundaries needed to deliver the next task safely.
+- Keep the product on GitHub Pages; do not switch hosting. Keep the existing base path, UI direction, accessibility, mobile behavior, and Lucide icon family.
+- Use a free/no-recurring-cost AI direction if AI is researched later, but no AI provider is approved and no AI is required for this frontend increment. Provide useful deterministic behavior without an API key.
+- Every task should remain independently reviewable, buildable, and pushable, with focused tests. Broader checks run at sensible milestones; do not skip essential verification.
+- Work on `main`, one task and one meaningful commit at a time. O1 is the sole writer in this phase. Do not have multiple agents edit/push the shared working tree concurrently. Revisit a coordinated multi-agent workflow only after the owner returns to that discussion.
+- A push to `main` invokes the existing GitHub Pages workflow. Leave that workflow unchanged; do not manually dispatch it or treat it as part of the task. The owner handles live-site testing and any workflow follow-up.
+
+## Open decisions — do not silently settle
+
+1. Whether/how game time advances beyond the current manual one-month control, and which state is individual versus connected.
+2. Code-based identity verification details; whether pseudonyms may later be changed; real identity and roster data handling under a secure backend.
+3. Exact role permissions, approval categories, and thresholds for loans, business launches, high-value assets, and investment moves.
+4. How individual histories connect to fictional market layers and what data is visible across those layers.
+5. The coordinator's student analytics proposal (personal-only by default, no ranks; optional anonymous comparisons) requires owner approval before product decisions depend on it.
+6. AI provider/architecture and a sustainable no-recurring-paid-API approach.
+7. Exact content distributions and narrative examples for origin, family dynamics, starting financial class, and random events. Keep varied and respectful; escalate choices that change the approved product direction.
+8. Backend stack, authentication, security/privacy model, and deployment architecture. These belong to a later, separately approved phase.
+
+## Order-of-magnitude effort estimate
+
+The reset-scope correction is roughly **1–3 focused engineering hours**. The next task—making onboarding profiles canonical for the existing local simulation—is roughly **6–12 focused hours** if current storage migrations and tests behave normally. Including these first two tasks, the full remaining frontend roadmap is roughly **40–85 focused AI-agent engineering hours**, excluding owner decision delays and live release review. The secure backend, real identity mapping, shared cross-device transactions, and authorization are a separate phase, roughly **40–80+ additional hours** after the stack and policies are chosen. These are planning ranges, not delivery promises; agent speed and test failures can change them. One overnight run may complete the first task and some follow-up work, but should not be assumed to finish the whole frontend or backend.
