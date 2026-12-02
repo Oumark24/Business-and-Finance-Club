@@ -8,7 +8,12 @@
       <div class="member-fact"><span>View</span><strong id="profile-role">Member · simulation only</strong></div>
       <div class="member-fact"><span>Internal simulation key</span><div class="id-row"><strong id="profile-id">test-student</strong><button class="copy-btn" id="copy-id" type="button">Copy simulation key</button></div><p class="form-message" id="copy-id-status" role="status" aria-live="polite" aria-atomic="true"></p></div>
       <div class="member-fact"><span>Storage</span><strong id="account-access-value">Browser-local only · no account or sign-in</strong></div>
+      <div class="member-fact" id="life-background-fact" hidden>
+        <span>Life background · fictional</span>
+        <strong id="life-background-value"></strong>
+      </div>
     </div>
+    <p class="economy-policy-note">Each local profile starts with an invented, fictional life story — age, origin, family, and starting resources. It is not based on any real person and says nothing about real club members.</p>
   </section>
   <section class="panel economy-card" aria-labelledby="profile-wealth-title">
     <div class="economy-heading">

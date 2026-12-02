@@ -49,6 +49,7 @@ import {
 } from './src/sim/investing-economy.js';
 import { calculateMemberWealth } from './src/sim/wealth-economy.js';
 import { calculateSavingsPlan } from './src/sim/savings-planner.js';
+import { createLifeBackground, describeLifeBackground, normalizeLifeBackground } from './src/sim/life-background.js';
 import {
   ONBOARDING_LAST_PROFILE_KEY,
   ONBOARDING_STORAGE_KEY
@@ -264,6 +265,7 @@ function normalizeDemoState(value) {
     member.activity = Array.isArray(member.activity) ? member.activity : [];
     member.economy = normalizeEconomyProfile(member.economy);
     member.business = normalizeBusinessProfile(member.business);
+    member.lifeBackground = normalizeLifeBackground(member.lifeBackground);
   }
   const storedActiveId = value.active_member_id === 'demo-student' ? 'test-student'
     : value.active_member_id === 'demo-admin' ? 'test-admin' : value.active_member_id;
@@ -1264,6 +1266,12 @@ function renderProfile() {
   $('profile-role').textContent = `${profileRole} · local simulation profile`;
   $('profile-id').textContent = state.member.id;
   $('account-access-value').textContent = 'Browser-local only · no account or sign-in';
+  const lifeBackgroundNode = $('life-background-value');
+  if (lifeBackgroundNode) {
+    const description = describeLifeBackground(state.member.lifeBackground);
+    lifeBackgroundNode.textContent = description ?? 'No fictional life background saved for this profile yet.';
+    $('life-background-fact').hidden = !description;
+  }
   $('user-email').textContent = `${state.member.display_name} · local profile`;
   $('user-avatar').textContent = state.member.display_name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() || '').join('') || 'D';
   const wealth = calculateMemberWealth({
@@ -1999,12 +2007,14 @@ function createLocalProfile() {
   }
   const id = createId('practice');
   const now = new Date().toISOString();
+  // One stable fictional life per profile, derived deterministically from its ID.
+  const lifeBackground = createLifeBackground(id);
   state.demo.members.push({
     id,
     display_name: 'New local profile',
     role: 'member',
-    wallet_cents: 150000,
-    savings_cents: 0,
+    wallet_cents: lifeBackground.startingWalletCents,
+    savings_cents: lifeBackground.startingSavingsCents,
     created_at: now,
     goals: [],
     positions: [],
@@ -2013,7 +2023,8 @@ function createLocalProfile() {
     proposals: [],
     business: null,
     economy: freshEconomyProfile(),
-    activity: [{ id: `opening-${id}`, kind: 'opening', memo: 'Fictional starting balance', amount_cents: 150000, created_at: now }]
+    lifeBackground,
+    activity: [{ id: `opening-${id}`, kind: 'opening', memo: 'Fictional starting balance', amount_cents: lifeBackground.startingWalletCents, created_at: now }]
   });
   state.demo.active_member_id = id;
   state.adminActivePanel = 'members';

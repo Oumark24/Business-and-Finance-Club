@@ -1499,32 +1499,37 @@ test('locally created profiles hold independent simulation data across switching
   browserWindow.document.getElementById('new-profile-button').click();
   const profileA = select.value;
   assert.match(profileA, /^practice-/, 'creating a profile selects a locally created practice profile');
-  assert.equal(storedDemo().members.find((member) => member.id === profileA).wallet_cents, 150000);
+  const memberACreated = storedDemo().members.find((member) => member.id === profileA);
+  const savedA = memberACreated.lifeBackground;
+  const startingWalletA = memberACreated.wallet_cents;
+  assert.equal(startingWalletA, savedA.startingWalletCents, 'the starting wallet comes from the fictional life background');
 
   browserWindow.document.getElementById('move-direction').value = 'wallet_to_savings';
   browserWindow.document.getElementById('move-amount').value = '500.00';
   submit('move-form');
   let memberA = storedDemo().members.find((member) => member.id === profileA);
-  assert.equal(memberA.wallet_cents, 100000);
-  assert.equal(memberA.savings_cents, 50000);
+  assert.equal(memberA.wallet_cents, startingWalletA - 50000);
+  assert.equal(memberA.savings_cents, savedA.startingSavingsCents + 50000);
 
   browserWindow.document.getElementById('new-profile-button').click();
   const profileB = select.value;
   assert.match(profileB, /^practice-/);
   assert.notEqual(profileB, profileA);
-  assert.equal(storedDemo().members.find((member) => member.id === profileB).wallet_cents, 150000);
-  assert.equal(storedDemo().members.find((member) => member.id === profileB).savings_cents, 0);
+  const memberB = storedDemo().members.find((candidate) => candidate.id === profileB);
+  const startingWalletB = memberB.wallet_cents;
+  assert.equal(startingWalletB, memberB.lifeBackground.startingWalletCents, 'profile B starts with its own fictional background wallet');
+  assert.equal(memberB.savings_cents, memberB.lifeBackground.startingSavingsCents);
 
   select.value = profileA;
   select.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
   memberA = storedDemo().members.find((member) => member.id === profileA);
-  assert.equal(memberA.wallet_cents, 100000, 'switching back to the first profile restores its wallet');
-  assert.equal(memberA.savings_cents, 50000, 'switching back to the first profile restores its savings');
-  assert.equal(browserWindow.document.getElementById('wallet-balance').textContent, '◈1,000.00');
+  assert.equal(memberA.wallet_cents, startingWalletA - 50000, 'switching back to the first profile restores its wallet');
+  assert.equal(memberA.savings_cents, savedA.startingSavingsCents + 50000, 'switching back to the first profile restores its savings');
+  assert.equal(browserWindow.document.getElementById('wallet-balance').textContent, formatOrbsForTest(startingWalletA - 50000));
 
   await reloadAppWithCurrentStorage();
   const reloadedSelect = browserWindow.document.getElementById('demo-persona-select');
-  for (const [profileId, wallet, savings] of [[profileA, 100000, 50000], [profileB, 150000, 0]]) {
+  for (const [profileId, wallet, savings] of [[profileA, startingWalletA - 50000, savedA.startingSavingsCents + 50000], [profileB, startingWalletB, memberB.lifeBackground.startingSavingsCents]]) {
     reloadedSelect.value = profileId;
     reloadedSelect.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
     const member = storedDemo().members.find((candidate) => candidate.id === profileId);
@@ -1621,4 +1626,36 @@ test('unreadable saved simulation data is reported and left unmodified', async (
   assert.notEqual(browserWindow.localStorage.getItem(DEMO_KEY), corrupt, 'a confirmed reset clears the unreadable data and saves fresh defaults');
   assert.equal(networkCalls, 0);
   browserWindow.document.getElementById('reset-demo-button').click();
+});
+
+test('a locally created profile keeps a stable fictional life background across reloads', async () => {
+  await reloadAppWithCurrentStorage();
+  const select = browserWindow.document.getElementById('demo-persona-select');
+  browserWindow.document.getElementById('new-profile-button').click();
+  const practiceId = select.value;
+  const saved = storedDemo().members.find((member) => member.id === practiceId).lifeBackground;
+  assert.ok(saved, 'a created profile has a fictional life background');
+  assert.ok([19, 20].includes(saved.age));
+  assert.ok(['born-in-nyc', 'moved-to-nyc'].includes(saved.originId));
+
+  // The Profile page describes the background as clearly fictional.
+  browserWindow.document.getElementById('profile-nav-tab')?.click();
+  const description = browserWindow.document.getElementById('life-background-value').textContent;
+  assert.match(description, /^Fictional (19|20)-year-old ·/);
+  assert.match(description, /luck/i);
+  assert.equal(browserWindow.document.getElementById('life-background-fact').hidden, false);
+
+  await reloadAppWithCurrentStorage();
+  const reloaded = storedDemo().members.find((member) => member.id === practiceId).lifeBackground;
+  assert.deepEqual(reloaded, saved, 'the same seed reproduces the same life after reload');
+  browserWindow.document.getElementById('profile-nav-tab')?.click();
+  assert.equal(browserWindow.document.getElementById('life-background-value').textContent, description);
+
+  // Fixture development profiles have no created life background.
+  browserWindow.document.getElementById('demo-persona-select').value = 'test-student';
+  browserWindow.document.getElementById('demo-persona-select').dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  browserWindow.document.getElementById('profile-nav-tab')?.click();
+  assert.equal(storedDemo().members.find((member) => member.id === 'test-student').lifeBackground, null);
+  assert.equal(browserWindow.document.getElementById('life-background-fact').hidden, true, 'fixtures show no created life background');
+  assert.equal(networkCalls, 0);
 });
