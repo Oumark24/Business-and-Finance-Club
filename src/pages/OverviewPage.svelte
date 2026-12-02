@@ -748,6 +748,14 @@
       <button class="btn btn-secondary full" type="submit" id="move-button">Move</button>
       <div class="form-message" id="move-message" role="status" aria-live="polite"></div>
     </form>
+
+    <form class="panel form-card" id="life-event-form">
+      <h3 id="life-event-title">This month’s fictional life event</h3>
+      <div class="card-intro" id="life-event-description">Events belong to this profile only and stay in this browser.</div>
+      <fieldset class="field" id="life-event-choices" aria-label="Fictional event choices"></fieldset>
+      <button class="btn btn-primary full" type="submit" id="life-event-submit">Resolve event</button>
+      <div class="form-message" id="life-event-message" role="status" aria-live="polite"></div>
+    </form>
   </div>
 </section>
 

@@ -50,6 +50,7 @@ import {
 import { calculateMemberWealth } from './src/sim/wealth-economy.js';
 import { calculateSavingsPlan } from './src/sim/savings-planner.js';
 import { createLifeBackground, describeLifeBackground, normalizeLifeBackground } from './src/sim/life-background.js';
+import { getNextLifeEvent, normalizeLifeEventState, resolveLifeEventChoice, emptyLifeEventState } from './src/sim/life-events.js';
 import {
   ONBOARDING_LAST_PROFILE_KEY,
   ONBOARDING_STORAGE_KEY
@@ -200,6 +201,7 @@ function freshDemoState() {
     proposals: [],
     business: null,
     economy: freshEconomyProfile(),
+    lifeEvents: emptyLifeEventState(),
     activity: [{
       id: `sample-opening-${member.id}`,
       kind: 'opening',
@@ -266,6 +268,7 @@ function normalizeDemoState(value) {
     member.economy = normalizeEconomyProfile(member.economy);
     member.business = normalizeBusinessProfile(member.business);
     member.lifeBackground = normalizeLifeBackground(member.lifeBackground);
+    member.lifeEvents = normalizeLifeEventState(member.lifeEvents);
   }
   const storedActiveId = value.active_member_id === 'demo-student' ? 'test-student'
     : value.active_member_id === 'demo-admin' ? 'test-admin' : value.active_member_id;
@@ -956,6 +959,7 @@ function renderActivity() {
     move: 'arrow-left-right', trade: 'chart-no-axes-combined', transfer: 'arrow-right-left', opening: 'arrow-right-left',
     paycheck: 'banknote', tax: 'receipt', rent: 'house', transit: 'train-front', food: 'shopping-basket', utilities: 'receipt',
     'business-startup': 'banknote', 'business-settlement': 'banknote',
+    'life-event': 'arrow-right-left',
     'property-purchase': 'house', 'property-payment': 'house', 'property-sale': 'receipt'
   };
   const iconMap = { ArrowLeftRight, ArrowRightLeft, ChartNoAxesCombined, Banknote, Receipt, House, TrainFront, ShoppingBasket };
@@ -973,6 +977,7 @@ function renderActivity() {
       paycheck: 'Fictional game paycheck', tax: 'In-app tax withholding', rent: 'Simulated room-share rent',
       transit: 'Simulated transit bill', food: 'Simulated food bill', utilities: 'Simulated utilities bill',
       'business-startup': 'Fictional business launch cost', 'business-settlement': 'Fictional monthly business P&L',
+      'life-event': 'Fictional life event',
       'property-purchase': 'Fictional local property down payment', 'property-payment': 'Fictional monthly mortgage, tax, and upkeep',
       'property-sale': 'Fictional local property sale'
     }[entry.kind] || 'Local activity';
@@ -1410,6 +1415,7 @@ function renderAll() {
   renderProposals();
   renderSavingsGoals();
   renderSavingsPlanner();
+  renderLifeEvents();
   if (state.member.role === 'admin') {
     renderPublicRoster();
   }
@@ -2023,6 +2029,7 @@ function createLocalProfile() {
     proposals: [],
     business: null,
     economy: freshEconomyProfile(),
+    lifeEvents: emptyLifeEventState(),
     lifeBackground,
     activity: [{ id: `opening-${id}`, kind: 'opening', memo: 'Fictional starting balance', amount_cents: lifeBackground.startingWalletCents, created_at: now }]
   });
@@ -2038,6 +2045,73 @@ function setDemoPersona(memberId) {
   state.adminActivePanel = 'members';
   renderLocalState('Switched the local learning profile. This view does not sign you in or grant real permissions.');
   showPortalPage('overview');
+}
+
+function renderLifeEvents() {
+  const form = $('life-event-form');
+  if (!form) return;
+  const eventState = state.member.lifeEvents;
+  // One fictional event per profile per simulated month; the month control
+  // stays manual, so events appear only when the month changes.
+  const monthIsFresh = eventState.lastResolvedMonthId !== state.member.economy.currentMonthId;
+  const next = monthIsFresh ? getNextLifeEvent(state.member.id, state.member.economy.currentMonthId, eventState.resolved) : null;
+  const title = $('life-event-title');
+  const description = $('life-event-description');
+  const choices = $('life-event-choices');
+  const submit = $('life-event-submit');
+  if (!next) {
+    form.dataset.lifeEventId = '';
+    title.textContent = 'No new fictional life event right now';
+    description.textContent = 'Advance the fictional month to meet the next event. Events belong to this profile only and stay in this browser.';
+    choices.replaceChildren();
+    submit.hidden = true;
+    return;
+  }
+  form.dataset.lifeEventId = next.id;
+  title.textContent = next.title;
+  description.textContent = next.description;
+  choices.replaceChildren(...next.choices.map((choice, index) => {
+    const row = document.createElement('label');
+    row.className = 'onboarding-option';
+    const input = document.createElement('input');
+    input.type = 'radio';
+    input.name = 'life-event-choice';
+    input.value = choice.id;
+    if (index === 0) input.checked = true;
+    const text = document.createElement('span');
+    text.textContent = `${choice.label} — ${choice.tradeoff}`;
+    row.append(input, text);
+    return row;
+  }));
+  submit.hidden = false;
+}
+
+function onLifeEventSubmit(event) {
+  event.preventDefault();
+  const form = $('life-event-form');
+  const eventId = form?.dataset.lifeEventId;
+  const choice = form?.querySelector('input[name="life-event-choice"]:checked');
+  if (!eventId || !choice) {
+    setMessage('life-event-message', 'There is no pending fictional event to respond to right now.', 'error');
+    return;
+  }
+  if (!choice.value) {
+    setMessage('life-event-message', 'Choose how to respond to this fictional event first.', 'error');
+    return;
+  }
+
+  const result = resolveLifeEventChoice(state.member.lifeEvents.resolved, eventId, choice.value);
+  if (!result.ok) {
+    setMessage('life-event-message', 'This event was already resolved or is unavailable; nothing was changed.', 'error');
+    return;
+  }
+
+  state.member.wallet_cents += result.walletDeltaCents;
+  state.member.lifeEvents.resolved = result.resolvedIds;
+  state.member.lifeEvents.lastResolvedMonthId = state.member.economy.currentMonthId;
+  addActivity(state.member, 'life-event', result.memo, result.walletDeltaCents);
+  renderLocalState();
+  setMessage('life-event-message', `Fictional outcome: your wallet changed by ${formatSignedOrbs(result.walletDeltaCents)}. Events belong to this profile and stay in this browser.`, 'success');
 }
 
 function resetLocalDemo() {
@@ -2093,6 +2167,7 @@ function initialize() {
   $('reset-demo-button').addEventListener('click', resetLocalDemo);
   $('transfer-form').addEventListener('submit', onTransfer);
   $('move-form').addEventListener('submit', onMove);
+  $('life-event-form').addEventListener('submit', onLifeEventSubmit);
   $('economy-setup-form').addEventListener('submit', onEconomySetupSubmit);
   $('economy-setup-dismiss').addEventListener('click', onEconomySetupDismiss);
   $('economy-setup-edit').addEventListener('click', onEconomySetupEdit);

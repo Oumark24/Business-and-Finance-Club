@@ -15,6 +15,7 @@ import {
   createPracticeProfile,
   saveOnboardingState
 } from '../src/features/onboarding/store.js';
+import { getLifeEventById as LIFE_EVENT_BY_ID } from '../src/sim/life-events.js';
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url));
 const configFile = fileURLToPath(new URL('../vite.config.js', import.meta.url));
@@ -1657,5 +1658,41 @@ test('a locally created profile keeps a stable fictional life background across 
   browserWindow.document.getElementById('profile-nav-tab')?.click();
   assert.equal(storedDemo().members.find((member) => member.id === 'test-student').lifeBackground, null);
   assert.equal(browserWindow.document.getElementById('life-background-fact').hidden, true, 'fixtures show no created life background');
+  assert.equal(networkCalls, 0);
+});
+
+test('a fictional life event settles once for its profile with a visible wallet consequence', async () => {
+  await reloadAppWithCurrentStorage();
+  const form = browserWindow.document.getElementById('life-event-form');
+  const pendingId = form.dataset.lifeEventId;
+  assert.ok(pendingId, 'a pending fictional event is offered for the active profile');
+  const pending = LIFE_EVENT_BY_ID(pendingId);
+  assert.ok(pending, 'the pending event comes from the fictional catalog');
+  const walletBefore = storedDemo().members.find((member) => member.id === 'test-student').wallet_cents;
+
+  const chosen = pending.choices[0];
+  browserWindow.document.querySelector(`#life-event-choices input[value="${chosen.id}"]`).checked = true;
+  submit('life-event-form');
+
+  const member = storedDemo().members.find((candidate) => candidate.id === 'test-student');
+  assert.equal(member.wallet_cents, walletBefore + chosen.walletDeltaCents, 'resolving the event applies its fictional consequence once');
+  assert.ok(member.lifeEvents.resolved.includes(pendingId), 'the resolved event is recorded for this profile');
+  assert.ok(member.activity.some((entry) => entry.kind === 'life-event' && entry.amount_cents === chosen.walletDeltaCents), 'the outcome is visible in activity');
+  assert.match(browserWindow.document.getElementById('life-event-message').textContent, /wallet changed by/);
+  assert.equal(browserWindow.document.getElementById('life-event-form').dataset.lifeEventId, '', 'no second event is offered in the same month');
+  assert.equal(browserWindow.document.getElementById('life-event-submit').hidden, true);
+
+  await reloadAppWithCurrentStorage();
+  const reloadedMember = storedDemo().members.find((candidate) => candidate.id === 'test-student');
+  assert.equal(reloadedMember.wallet_cents, walletBefore + chosen.walletDeltaCents, 'the consequence survives reload');
+  assert.equal(browserWindow.document.getElementById('life-event-form').dataset.lifeEventId, '', 'the same event does not reappear after reload');
+
+  // A different profile still has its own pending event and no leakage.
+  browserWindow.document.getElementById('demo-persona-select').value = 'sample-jordan';
+  browserWindow.document.getElementById('demo-persona-select').dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  const jordanForm = browserWindow.document.getElementById('life-event-form');
+  assert.ok(jordanForm.dataset.lifeEventId, 'another profile has its own pending event');
+  const jordan = storedDemo().members.find((candidate) => candidate.id === 'sample-jordan');
+  assert.ok(!jordan.lifeEvents.resolved.includes(pendingId), 'one profile’s resolution does not leak into another profile');
   assert.equal(networkCalls, 0);
 });
