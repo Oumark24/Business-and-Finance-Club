@@ -80,7 +80,7 @@
 
 > Implement TODO.md Task 2 only. Read PRODUCT.md and SCOPE.md. First inspect the current `main` tree and keep all work on `main`; do not dispatch other agents. The concrete gap is that `OnboardingWelcome.svelte` saves `practice-${memberId}` records to `mh-orbs-onboarding-profiles:v1`, while `app.js` owns a separate `mh-orbs-local-demo-v1` member list and simulation state. Make one stable fictional local profile ID the source of truth for onboarding and simulation. Preserve old local saves safely, the existing fictional fixtures, separate scenario state, the blank real roster, all current privacy language, and Look Studio settings. Add focused tests proving two onboarding-created profiles remain isolated across switch/reload and that bad/unavailable storage does not destroy data. Do not add auth, backend, real participant identities, network requests, or a broad rewrite. Run the focused checks above, review the diff, commit this task alone, and push the verified commit to `origin/main`. The normal Pages workflow will start on push; do not manually trigger or modify it. Report SHA, checks, push, and any blocker.
 
-### Task 3 — Individual fictional origins and starting circumstances (**PLANNED; depends on Task 2**)
+### Task 3 — Individual fictional origins and starting circumstances (**DONE** — commit `c5951ae`; verified 2026-12-01)
 
 **Goal:** Give each local learner a distinct, respectful fictional starting life that can support different outcomes.
 
