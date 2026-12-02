@@ -1738,3 +1738,30 @@ test('the three learning goals track the active profile and react to the tempora
   );
   assert.equal(networkCalls, 0);
 });
+
+test('the fictional NYC market context keeps its layers separate on mobile', async () => {
+  await reloadAppWithCurrentStorage();
+  const card = browserWindow.document.querySelector('.city-market-card');
+  assert.ok(card, 'the NYC market context card renders on the Overview page');
+  assert.equal(card.getAttribute('aria-labelledby'), 'city-market-title');
+  assert.ok(browserWindow.document.getElementById('city-market-title'));
+  assert.match(card.textContent, /not real NYC prices|Fictional, invented indicators|fictional/i);
+
+  const layers = [...card.querySelectorAll('[data-city-market-layer]')];
+  assert.deepEqual(layers.map((layer) => layer.dataset.cityMarketLayer), ['personal', 'neighborhood', 'borough', 'city', 'market']);
+  const personal = layers[0];
+  const borough = layers[2];
+  const student = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.ok(personal.querySelector('dd').textContent.length > 0, 'the personal layer shows the profile’s own bills');
+  assert.ok(/fictional/i.test(borough.textContent), 'borough indicators are labeled fictional');
+  assert.ok(!borough.textContent.includes(String(student.wallet_cents)), 'personal figures do not bleed into the borough layer');
+
+  // The card stays present and labeled on the mobile viewport (the harness default).
+  assert.equal(mobileViewport, true);
+  assert.equal(card.hidden, false);
+  for (const layer of layers) {
+    assert.ok(layer.querySelector('dt').textContent.length > 0, 'each layer has a visible label');
+    assert.ok(layer.querySelector('.economy-policy-note').textContent.length > 0, 'each layer carries its fictional-note');
+  }
+  assert.equal(networkCalls, 0);
+});

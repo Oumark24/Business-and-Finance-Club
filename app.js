@@ -52,9 +52,11 @@ import { calculateSavingsPlan } from './src/sim/savings-planner.js';
 import { createLifeBackground, describeLifeBackground, normalizeLifeBackground } from './src/sim/life-background.js';
 import { getNextLifeEvent, normalizeLifeEventState, resolveLifeEventChoice, emptyLifeEventState } from './src/sim/life-events.js';
 import { calculateGoalProgress, describeGoalProgress, LEARNING_GOALS_NOTES } from './src/sim/learning-goals.js';
+import { buildCityMarketLayers, CITY_MARKET_NOTE, NEIGHBORHOOD_MARKET_FIXTURES } from './src/sim/city-market.js';
 import {
   ONBOARDING_LAST_PROFILE_KEY,
-  ONBOARDING_STORAGE_KEY
+  ONBOARDING_STORAGE_KEY,
+  loadOnboardingState
 } from './src/features/onboarding/store.js';
 import {
   PUBLIC_ROSTER_ROLE_OPTIONS,
@@ -1483,6 +1485,99 @@ function renderLearningGoals() {
   }
 }
 
+function onboardingNeighborhoodFor(member) {
+  // Onboarding records use the canonical profile ID for created profiles and
+  // practice-<memberId> for the fictional development fixtures.
+  const onboardingId = member.id.startsWith('practice-') ? member.id : `practice-${member.id}`;
+  const { state: onboarding } = loadOnboardingState();
+  const profile = onboarding.profiles.find((candidate) => candidate.id === onboardingId);
+  return profile?.neighborhoods[0] ?? null;
+}
+
+function renderCityMarket() {
+  const overview = $('overview-page');
+  if (!overview) return;
+  let card = overview.querySelector('.city-market-card');
+  if (!card) {
+    card = document.createElement('section');
+    card.className = 'panel economy-card city-market-card';
+    card.setAttribute('aria-labelledby', 'city-market-title');
+
+    const heading = document.createElement('div');
+    heading.className = 'economy-heading';
+    const copy = document.createElement('div');
+    const kicker = document.createElement('p');
+    kicker.className = 'economy-kicker';
+    kicker.textContent = 'NYC MARKET CONTEXT · FICTIONAL';
+    const title = document.createElement('h2');
+    title.id = 'city-market-title';
+    title.textContent = 'Fictional NYC market context';
+    const intro = document.createElement('p');
+    intro.className = 'card-intro';
+    intro.textContent = 'Your own fictional figures, shown beside invented neighborhood, borough, city, and broader-market indicators. Each layer stays separate.';
+    copy.append(kicker, title, intro);
+    const badge = document.createElement('span');
+    badge.className = 'pill economy-policy-label';
+    badge.textContent = 'Read-only context';
+    heading.append(copy, badge);
+
+    const list = document.createElement('dl');
+    list.className = 'economy-metrics';
+    list.setAttribute('aria-label', 'Fictional NYC market layers');
+    for (const layerId of ['personal', 'neighborhood', 'borough', 'city', 'market']) {
+      const metric = document.createElement('div');
+      metric.className = 'economy-metric';
+      metric.dataset.cityMarketLayer = layerId;
+      const term = document.createElement('dt');
+      const value = document.createElement('dd');
+      const note = document.createElement('p');
+      note.className = 'economy-policy-note';
+      metric.append(term, value, note);
+      list.append(metric);
+    }
+
+    const policy = document.createElement('p');
+    policy.className = 'economy-policy-note';
+    policy.textContent = `${CITY_MARKET_NOTE} Neighborhood interests are preferences from profile setup, never an address or a claim about where a real student lives. Whole-class figures stay out of student views.`;
+    card.append(heading, list, policy);
+    overview.querySelector('.learning-goals-card')?.after(card);
+  }
+
+  const economy = normalizeEconomyProfile(state.member.economy);
+  const policy = calculateMonthlyPolicy(
+    economy.boroughId, economy.jobId, economy.apartmentId, economy.property, economy.career
+  );
+  let layers;
+  try {
+    layers = buildCityMarketLayers({
+      boroughId: economy.boroughId,
+      neighborhoodId: onboardingNeighborhoodFor(state.member),
+      personalMonthlyBillsCents: policy.totalBillsCents
+    }).layers;
+  } catch {
+    return;
+  }
+
+  for (const layer of layers) {
+    const metric = card.querySelector(`[data-city-market-layer="${layer.id}"]`);
+    if (!metric) continue;
+    metric.querySelector('dt').textContent = layer.label;
+    const value = metric.querySelector('dd');
+    if (layer.id === 'personal') {
+      value.textContent = `${formatOrbs(layer.monthlyBillsCents)} in monthly household bills`;
+    } else if (layer.starterRentIndexCents !== undefined) {
+      const gigNote = layer.practiceGigIndex !== undefined
+        ? ` · practice-gig index ${layer.practiceGigIndex}` : '';
+      value.textContent = `Fictional starter-rent index ${formatOrbs(layer.starterRentIndexCents)}${gigNote}`;
+    } else if (layer.trendBps !== undefined) {
+      value.textContent = `Fictional trend: +${(layer.trendBps / 100).toFixed(2)}% per practice month, fixed in-app prices`;
+    } else {
+      value.textContent = 'Not available for this profile yet.';
+    }
+    metric.querySelector('.economy-policy-note').textContent = layer.note;
+  }
+}
+
 function renderAll() {
   syncStateFromDemo();
   $('portal-view').hidden = false;
@@ -1497,6 +1592,7 @@ function renderAll() {
   renderEconomy();
   renderCashCushion();
   renderLearningGoals();
+  renderCityMarket();
   renderBusiness();
   renderRecipientOptions();
   renderActivity();
