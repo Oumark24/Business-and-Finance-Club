@@ -625,19 +625,6 @@
       <span class="pill economy-policy-label">Read-only estimate</span>
     </div>
 
-    <p class="muted small">Quick fictional practice scenarios · temporary only; nothing is saved.</p>
-    <div class="economy-setup-actions" role="group" aria-label="Temporary fictional budget scenarios">
-      {#each budgetStressPresets as preset}
-        <button
-          class="btn btn-secondary"
-          type="button"
-          aria-label={`Apply ${preset.name}: ${preset.label}`}
-          aria-pressed={incomeReductionPercent === preset.incomeReductionPercent && billIncreasePercent === preset.billIncreasePercent}
-          onclick={() => applyBudgetStressPreset(preset)}
-        >{preset.label}</button>
-      {/each}
-    </div>
-
     <div class="budget-stress-controls" aria-label="Adjust fictional budget stress assumptions">
       <div class="property-case budget-stress-control">
         <div class="budget-stress-control-heading">
@@ -655,6 +642,19 @@
         <input class="budget-stress-range" id="budget-stress-bills" type="range" min="0" max="200" step="5" bind:value={billIncreasePercent}>
         <p class="muted small">Applied to current monthly household bills.</p>
       </div>
+    </div>
+
+    <p class="muted small">Quick fictional practice scenarios · temporary only; nothing is saved.</p>
+    <div class="economy-setup-actions" role="group" aria-label="Temporary fictional budget scenarios">
+      {#each budgetStressPresets as preset}
+        <button
+          class="btn btn-secondary"
+          type="button"
+          aria-label={`Apply ${preset.name}: ${preset.label}`}
+          aria-pressed={incomeReductionPercent === preset.incomeReductionPercent && billIncreasePercent === preset.billIncreasePercent}
+          onclick={() => applyBudgetStressPreset(preset)}
+        >{preset.label}</button>
+      {/each}
     </div>
 
     {#if budgetStressResult}

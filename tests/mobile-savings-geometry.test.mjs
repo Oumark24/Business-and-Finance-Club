@@ -478,7 +478,18 @@ test('budget-stress jump keeps the monthly-bills slider clear of fixed mobile na
       if (ready) break;
       await delay(50);
     }
-    assert.equal(ready, true, 'Overview and its budget controls initialize at the requested mobile viewport');
+    const readiness = await evaluate(send, `(() => {
+      const q = (selector) => document.querySelector(selector);
+      return {
+        overviewVisible: Boolean(q('#overview-page') && !q('#overview-page').hidden),
+        cashCushionCardAttached: Boolean(q('#overview-page')?.querySelector('.cash-cushion-card')),
+        budgetStressReady: Boolean(q('#budget-stress-results-title')),
+        viewport: [innerWidth, innerHeight],
+        startupError: q('#startup-status')?.textContent ?? null
+      };
+    })()`);
+    assert.equal(readiness.cashCushionCardAttached, true, `Overview keeps its dynamic cash-cushion card after collapsing the economy section; readiness=${JSON.stringify(readiness)}`);
+    assert.equal(ready, true, `Overview and its budget controls initialize at the requested mobile viewport; readiness=${JSON.stringify(readiness)}`);
 
     let previousLayout = null;
     let stableLayoutSamples = 0;

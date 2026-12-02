@@ -1319,7 +1319,9 @@ function renderCashCushion() {
     note.textContent = 'This read-only estimate adds non-negative wallet cash to savings not reserved for funded goals, then compares it with the current fictional household bills. It excludes future paychecks, business cash, and investments; no Orbs are moved.';
 
     card.append(heading, metrics, progressLabel, progress, note);
-    $('economy-title')?.closest('.economy-card')?.after(card);
+    const economySection = overview.querySelector('#economy-title')
+      ?.closest('details.overview-collapse, .economy-card');
+    economySection?.after(card);
   }
 
   const economy = normalizeEconomyProfile(state.member.economy);
