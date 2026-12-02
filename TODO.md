@@ -112,7 +112,7 @@
 
 **Prompt:** Build Task 4 only after the profile and life-background models exist. Add a testable choice/event cycle whose state, opportunities, and consequences belong to one local profile, remain reproducible after reload, and cannot settle twice. Keep agency, luck, age-appropriate content, and fictional NYC rules clear. Do not change the product's unresolved game-time cadence. Add focused tests, commit one task, and push after verification.
 
-### Task 5 — Integrate the three approved learning goals (**PLANNED; depends on Task 2**)
+### Task 5 — Integrate the three approved learning goals (**DONE** — commit `38387e4`; verified 2026-12-01)
 
 **Goal:** Make the three approved goals visible, personalized, and trackable without replacing them with unrelated onboarding preferences.
 
