@@ -176,7 +176,7 @@
 
 **Prompt:** Implement Task 8 only after its dependencies. Add a fictional, age-appropriate banking/loan learning flow with transparent assumptions and no real financial connection. Route any loan through a visible pending-review state; do not decide thresholds or reviewer permissions on your own—use a safe default/configuration point and note the unresolved decision. Test exact arithmetic, invalid/edge values, repayment, and no duplicate funding.
 
-### Task 9 — Consequential admin approval queue (**PLANNED; depends on Tasks 7–8 and the owner's policy decisions**)
+### Task 9 — Consequential admin approval queue (**BLOCKED** — needs owner decisions on action categories, thresholds, and reviewer roles; see BLOCKERS.md)
 
 **Goal:** Add a transparent review path for exceptional actions while preserving ordinary no-approval peer trades.
 
