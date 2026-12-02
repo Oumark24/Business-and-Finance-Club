@@ -20,7 +20,9 @@
   let message = $state('');
   let messageIsError = $state(false);
 
-  const profileIdFor = (memberId) => 'practice-' + memberId;
+  // Locally created simulation profiles already carry the practice- prefix; their
+  // onboarding record must reuse the same canonical profile ID.
+  const profileIdFor = (memberId) => (String(memberId).startsWith('practice-') ? memberId : 'practice-' + memberId);
   const availableNeighborhoods = $derived(NEIGHBORHOODS.filter((item) => boroughs.includes(item.borough)));
   const isStudentView = $derived(ready && currentMemberId !== 'test-admin');
 
@@ -99,6 +101,9 @@
     expanded = false;
     message = 'Profile saved in this browser only. Nothing is shared with the club.';
     messageIsError = false;
+    window.dispatchEvent(new CustomEvent('mh-orbs:local-profile-alias', {
+      detail: { memberId: currentMemberId, alias: profile.alias }
+    }));
   }
 
   onMount(() => {

@@ -50,6 +50,10 @@ import {
 import { calculateMemberWealth } from './src/sim/wealth-economy.js';
 import { calculateSavingsPlan } from './src/sim/savings-planner.js';
 import {
+  ONBOARDING_LAST_PROFILE_KEY,
+  ONBOARDING_STORAGE_KEY
+} from './src/features/onboarding/store.js';
+import {
   PUBLIC_ROSTER_ROLE_OPTIONS,
   PUBLIC_ROSTER_STORAGE_KEY,
   addPublicRosterEntry,
@@ -111,7 +115,8 @@ const state = {
   publicRosterStatus: 'empty',
   editingGoalId: null,
   adminActivePanel: 'members',
-  storageAvailable: true
+  storageAvailable: true,
+  savedDataUnreadable: false
 };
 let activePortalPage = 'overview';
 let economySetupOpen = false;
@@ -210,13 +215,20 @@ function setStorageNotice() {
   if (!node) return;
   const main = node.closest('main.wrap');
   if (main) main.classList.toggle('storage-unavailable', !state.storageAvailable);
-  node.hidden = state.storageAvailable;
-  node.textContent = state.storageAvailable
-    ? ''
-    : 'Browser storage is unavailable. Changes work in memory for this page only and will disappear when it closes.';
+  node.hidden = state.storageAvailable && !state.savedDataUnreadable;
+  node.textContent = !state.storageAvailable
+    ? 'Browser storage is unavailable. Changes work in memory for this page only and will disappear when it closes.'
+    : state.savedDataUnreadable
+      ? 'Saved simulation data in this browser could not be read, so this visit runs on the fictional defaults without saving. The saved data was left unchanged; use Reset simulation data to start over.'
+      : '';
 }
 
 function saveDemoState() {
+  if (state.savedDataUnreadable) {
+    state.storageAvailable = false;
+    setStorageNotice();
+    return false;
+  }
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state.demo));
     state.storageAvailable = true;
@@ -265,17 +277,25 @@ function normalizeDemoState(value) {
 }
 
 function loadDemoState() {
+  let raw = null;
   try {
-    const saved = window.localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      const normalized = normalizeDemoState(JSON.parse(saved));
+    raw = window.localStorage.getItem(STORAGE_KEY);
+    state.storageAvailable = true;
+  } catch {
+    state.storageAvailable = false;
+  }
+  if (raw !== null && String(raw).trim()) {
+    try {
+      const normalized = normalizeDemoState(JSON.parse(raw));
       if (normalized) {
         state.demo = normalized;
-        state.storageAvailable = true;
         return;
       }
-    }
-  } catch { state.storageAvailable = false; }
+    } catch { /* Fall through to the unreadable-data path. */ }
+    state.demo = freshDemoState();
+    state.savedDataUnreadable = true;
+    return;
+  }
   state.demo = freshDemoState();
   saveDemoState();
 }
@@ -1413,8 +1433,7 @@ function renderAll() {
   $('market-fee-note').textContent = 'Practice fee: 0.50% per trade. The amount is calculated locally from a fixed fictional price.';
   $('portal-status').className = 'status-box';
   $('portal-status').textContent = 'LOCAL LEARNING SIMULATION · BROWSER ONLY · Fictional profiles, balances, and activity stay in this browser; the club roster is separate and browser-local.';
-  const persona = $('demo-persona-select');
-  if (persona) persona.value = state.member.id;
+  renderProfileOptions();
   setStorageNotice();
 }
 
@@ -1950,9 +1969,60 @@ function onProposalSubmit(event) {
   setMessage('proposal-message', 'Saved in this browser only. This idea was not sent to club leaders.', 'success');
 }
 
+const LOCAL_PROFILE_LIMIT = 12;
+const FIXTURE_PROFILE_LABELS = {
+  'test-student': 'Student view',
+  'test-admin': 'Admin view',
+  'sample-jordan': 'Sample Jordan (practice)',
+  'sample-riley': 'Sample Riley (practice)',
+  'sample-casey': 'Sample Casey (practice)'
+};
+
+function renderProfileOptions() {
+  const select = $('demo-persona-select');
+  if (!select) return;
+  const ordered = [
+    ...state.demo.members.filter((member) => member.id === 'test-student'),
+    ...state.demo.members.filter((member) => ['sample-jordan', 'sample-riley', 'sample-casey'].includes(member.id)),
+    ...state.demo.members.filter((member) => member.id.startsWith('practice-')),
+    ...state.demo.members.filter((member) => member.id === 'test-admin')
+  ];
+  select.replaceChildren(...ordered.map((member) => createOption(FIXTURE_PROFILE_LABELS[member.id] ?? `${member.display_name} (local)`, member.id)));
+  select.value = state.member.id;
+}
+
+function createLocalProfile() {
+  const createdCount = state.demo.members.filter((member) => member.id.startsWith('practice-')).length;
+  if (createdCount >= LOCAL_PROFILE_LIMIT) {
+    renderLocalState('This browser has reached its local profile limit. Reset the simulation data or use an existing profile.');
+    return;
+  }
+  const id = createId('practice');
+  const now = new Date().toISOString();
+  state.demo.members.push({
+    id,
+    display_name: 'New local profile',
+    role: 'member',
+    wallet_cents: 150000,
+    savings_cents: 0,
+    created_at: now,
+    goals: [],
+    positions: [],
+    trades: [],
+    realized_investment_pl_cents: 0,
+    proposals: [],
+    business: null,
+    economy: freshEconomyProfile(),
+    activity: [{ id: `opening-${id}`, kind: 'opening', memo: 'Fictional starting balance', amount_cents: 150000, created_at: now }]
+  });
+  state.demo.active_member_id = id;
+  state.adminActivePanel = 'members';
+  renderLocalState('Created a new local learning profile in this browser. Finish its setup to choose a nickname, goals, and interests. Nothing is shared with the club.');
+  showPortalPage('overview');
+}
+
 function setDemoPersona(memberId) {
-  if (!['test-student', 'test-admin', 'sample-jordan', 'sample-riley', 'sample-casey'].includes(memberId)
-    || !state.demo.members.some((member) => member.id === memberId)) return;
+  if (typeof memberId !== 'string' || !state.demo.members.some((member) => member.id === memberId)) return;
   state.demo.active_member_id = memberId;
   state.adminActivePanel = 'members';
   renderLocalState('Switched the local learning profile. This view does not sign you in or grant real permissions.');
@@ -1960,11 +2030,14 @@ function setDemoPersona(memberId) {
 }
 
 function resetLocalDemo() {
-  if (!window.confirm('Reset this browser’s simulation data to its initial state? This clears: wallet and savings balances, savings goals, transfers, trades, business and payroll history, roster entries, and the simulated month. Saved scenario plans for each profile and Look Studio appearance settings are kept. Nothing was ever shared with the club.')) return;
+  if (!window.confirm('Reset this browser’s simulation data to its initial state? This clears: wallet and savings balances, savings goals, transfers, trades, business and payroll history, roster entries, locally created profiles and their setup, and the simulated month. Saved scenario plans for each profile and Look Studio appearance settings are kept. Nothing was ever shared with the club.')) return;
   try {
     window.localStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem(PUBLIC_ROSTER_STORAGE_KEY);
+    window.localStorage.removeItem(ONBOARDING_STORAGE_KEY);
+    window.localStorage.removeItem(ONBOARDING_LAST_PROFILE_KEY);
     state.storageAvailable = true;
+    state.savedDataUnreadable = false;
   } catch { state.storageAvailable = false; }
   state.demo = freshDemoState();
   state.adminActivePanel = 'members';
@@ -1995,6 +2068,17 @@ function initialize() {
   showPortalPage(pageFromUrl(window.location.href));
 
   $('demo-persona-select').addEventListener('change', (event) => setDemoPersona(event.currentTarget.value));
+  $('new-profile-button').addEventListener('click', createLocalProfile);
+  window.addEventListener('mh-orbs:local-profile-alias', (event) => {
+    const memberId = event.detail?.memberId;
+    const alias = typeof event.detail?.alias === 'string' ? event.detail.alias.trim().slice(0, 24) : '';
+    if (!alias || typeof memberId !== 'string' || !memberId.startsWith('practice-')) return;
+    const member = state.demo.members.find((candidate) => candidate.id === memberId);
+    if (!member) return;
+    member.display_name = alias;
+    saveDemoState();
+    renderProfileOptions();
+  });
   $('reset-demo-button').addEventListener('click', resetLocalDemo);
   $('transfer-form').addEventListener('submit', onTransfer);
   $('move-form').addEventListener('submit', onMove);

@@ -30,6 +30,9 @@
             <option value="test-admin">Admin view</option>
           </select>
         </label>
+        <button class="btn btn-secondary" id="new-profile-button" type="button" aria-label="Create a new local learning profile in this browser">
+          <span>New profile</span>
+        </button>
         <button class="btn btn-secondary" id="reset-demo-button" type="button" aria-label="Reset this browser’s simulation data">
           <Icon name="RefreshCw" size={16} />
           <span>Reset simulation data</span>

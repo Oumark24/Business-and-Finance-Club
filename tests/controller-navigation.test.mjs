@@ -8,7 +8,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { calculateMonthlyPolicy } from '../src/sim/monthly-economy.js';
 import { createPropertyProfile } from '../src/sim/property-economy.js';
-import { SHARED_SCENARIO, SHARED_SCENARIO_STORAGE_KEY, saveStudentScenarioProgress } from '../src/sim/shared-scenarios.js';
+import { SHARED_SCENARIO, SHARED_SCENARIO_STORAGE_KEY, loadStudentScenarioProgress, saveStudentScenarioProgress } from '../src/sim/shared-scenarios.js';
+import {
+  ONBOARDING_LAST_PROFILE_KEY,
+  ONBOARDING_STORAGE_KEY,
+  createPracticeProfile,
+  saveOnboardingState
+} from '../src/features/onboarding/store.js';
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url));
 const configFile = fileURLToPath(new URL('../vite.config.js', import.meta.url));
@@ -1484,4 +1490,135 @@ test('simulated sale returns flat-value equity to the wallet and retains the pos
   assert.equal(sold.activity.find((entry) => entry.kind === 'property-sale').amount_cents, 605376);
   assert.equal(browserWindow.document.getElementById('economy-rent').textContent, '−◈600.00');
   assert.equal(networkCalls, 0);
+});
+
+test('locally created profiles hold independent simulation data across switching and reloads', async () => {
+  await reloadAppWithCurrentStorage();
+  const select = browserWindow.document.getElementById('demo-persona-select');
+
+  browserWindow.document.getElementById('new-profile-button').click();
+  const profileA = select.value;
+  assert.match(profileA, /^practice-/, 'creating a profile selects a locally created practice profile');
+  assert.equal(storedDemo().members.find((member) => member.id === profileA).wallet_cents, 150000);
+
+  browserWindow.document.getElementById('move-direction').value = 'wallet_to_savings';
+  browserWindow.document.getElementById('move-amount').value = '500.00';
+  submit('move-form');
+  let memberA = storedDemo().members.find((member) => member.id === profileA);
+  assert.equal(memberA.wallet_cents, 100000);
+  assert.equal(memberA.savings_cents, 50000);
+
+  browserWindow.document.getElementById('new-profile-button').click();
+  const profileB = select.value;
+  assert.match(profileB, /^practice-/);
+  assert.notEqual(profileB, profileA);
+  assert.equal(storedDemo().members.find((member) => member.id === profileB).wallet_cents, 150000);
+  assert.equal(storedDemo().members.find((member) => member.id === profileB).savings_cents, 0);
+
+  select.value = profileA;
+  select.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  memberA = storedDemo().members.find((member) => member.id === profileA);
+  assert.equal(memberA.wallet_cents, 100000, 'switching back to the first profile restores its wallet');
+  assert.equal(memberA.savings_cents, 50000, 'switching back to the first profile restores its savings');
+  assert.equal(browserWindow.document.getElementById('wallet-balance').textContent, '◈1,000.00');
+
+  await reloadAppWithCurrentStorage();
+  const reloadedSelect = browserWindow.document.getElementById('demo-persona-select');
+  for (const [profileId, wallet, savings] of [[profileA, 100000, 50000], [profileB, 150000, 0]]) {
+    reloadedSelect.value = profileId;
+    reloadedSelect.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+    const member = storedDemo().members.find((candidate) => candidate.id === profileId);
+    assert.equal(member.wallet_cents, wallet, `${profileId} keeps its wallet after reload`);
+    assert.equal(member.savings_cents, savings, `${profileId} keeps its savings after reload`);
+    assert.equal(browserWindow.document.getElementById('wallet-balance').textContent, formatOrbsForTest(wallet));
+  }
+  assert.equal(networkCalls, 0);
+});
+
+test('scenario progress and onboarding setup key to the canonical local profile ID', async () => {
+  await reloadAppWithCurrentStorage();
+  const select = browserWindow.document.getElementById('demo-persona-select');
+  browserWindow.document.getElementById('new-profile-button').click();
+  const practiceId = select.value;
+
+  const scenarioSave = saveStudentScenarioProgress(
+    browserWindow.localStorage,
+    practiceId,
+    SHARED_SCENARIO.choices[0].id,
+    true
+  );
+  assert.equal(scenarioSave.ok, true, 'a locally created profile can save scenario progress under its own ID');
+  const reloaded = loadStudentScenarioProgress(browserWindow.localStorage, practiceId, SHARED_SCENARIO.id);
+  assert.ok(reloaded, 'saved progress reloads for the created profile');
+  assert.equal(reloaded.choiceId, SHARED_SCENARIO.choices[0].id);
+  assert.equal(loadStudentScenarioProgress(browserWindow.localStorage, 'test-student', SHARED_SCENARIO.id), null,
+    'fixture profiles do not inherit the created profile’s scenario progress');
+
+  const aliasEvent = new browserWindow.CustomEvent('mh-orbs:local-profile-alias', {
+    detail: { memberId: practiceId, alias: 'Nova' }
+  });
+  browserWindow.dispatchEvent(aliasEvent);
+  assert.equal(storedDemo().members.find((member) => member.id === practiceId).display_name, 'Nova');
+  assert.match([...browserWindow.document.querySelectorAll('#demo-persona-select option')]
+    .find((option) => option.value === practiceId).textContent, /Nova/);
+
+  browserWindow.dispatchEvent(new browserWindow.CustomEvent('mh-orbs:local-profile-alias', {
+    detail: { memberId: 'test-student', alias: 'Should Not Rename' }
+  }));
+  assert.equal(storedDemo().members.find((member) => member.id === 'test-student').display_name, 'Student',
+    'fictional development fixtures keep their names');
+  assert.equal(networkCalls, 0);
+});
+
+test('reset removes locally created profiles and their setup while keeping scenario progress and Look Studio', async () => {
+  await reloadAppWithCurrentStorage();
+  const select = browserWindow.document.getElementById('demo-persona-select');
+  browserWindow.document.getElementById('new-profile-button').click();
+  const practiceId = select.value;
+
+  const onboardingSave = saveOnboardingState({
+    profiles: [createPracticeProfile({ id: practiceId, alias: 'Nova', goals: ['saving'], boroughs: ['brooklyn'], step: 5, completed: true })],
+    lastProfileId: practiceId
+  }, browserWindow.localStorage);
+  assert.equal(onboardingSave.ok, true);
+
+  const scenarioSave = saveStudentScenarioProgress(browserWindow.localStorage, 'test-student', SHARED_SCENARIO.choices[0].id, true);
+  assert.equal(scenarioSave.ok, true);
+  const scenarioBefore = browserWindow.localStorage.getItem(SHARED_SCENARIO_STORAGE_KEY);
+  browserWindow.localStorage.setItem(LOOK_KEY, '{"keep":"look"}');
+
+  browserWindow.confirm = () => true;
+  browserWindow.document.getElementById('reset-demo-button').click();
+
+  const demo = storedDemo();
+  assert.equal(demo.members.length, 5, 'only the five fictional fixtures remain after reset');
+  assert.ok(!demo.members.some((member) => member.id.startsWith('practice-')), 'locally created profiles are cleared');
+  assert.equal(browserWindow.localStorage.getItem(ONBOARDING_STORAGE_KEY), null, 'local profile setup is cleared');
+  assert.equal(browserWindow.localStorage.getItem(ONBOARDING_LAST_PROFILE_KEY), null, 'the last-profile pointer is cleared');
+  assert.equal(browserWindow.localStorage.getItem(SHARED_SCENARIO_STORAGE_KEY), scenarioBefore, 'scenario progress is kept');
+  assert.equal(browserWindow.localStorage.getItem(LOOK_KEY), '{"keep":"look"}', 'Look Studio settings are kept');
+  assert.equal(browserWindow.document.getElementById('demo-persona-select').value, 'test-student');
+  assert.equal(networkCalls, 0);
+  browserWindow.localStorage.removeItem(SHARED_SCENARIO_STORAGE_KEY);
+});
+
+test('unreadable saved simulation data is reported and left unmodified', async () => {
+  await reloadAppWithCurrentStorage();
+  const corrupt = '{"version":1,"members":[not-valid-json';
+  browserWindow.localStorage.setItem(DEMO_KEY, corrupt);
+  await reloadAppWithCurrentStorage();
+
+  assert.equal(browserWindow.localStorage.getItem(DEMO_KEY), corrupt, 'the unreadable saved data is not overwritten');
+  const notice = browserWindow.document.getElementById('demo-storage-status');
+  assert.ok(notice, 'a storage notice exists');
+  assert.equal(notice.hidden, false, 'the unreadable data is reported to the student');
+  assert.match(notice.textContent, /could not be read/i);
+  assert.equal(browserWindow.document.getElementById('demo-persona-select').value, 'test-student',
+    'the visit still starts on the fictional defaults');
+
+  browserWindow.confirm = () => true;
+  browserWindow.document.getElementById('reset-demo-button').click();
+  assert.notEqual(browserWindow.localStorage.getItem(DEMO_KEY), corrupt, 'a confirmed reset clears the unreadable data and saves fresh defaults');
+  assert.equal(networkCalls, 0);
+  browserWindow.document.getElementById('reset-demo-button').click();
 });
