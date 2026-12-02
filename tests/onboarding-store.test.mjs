@@ -106,3 +106,33 @@ test('unavailable browser storage returns an explicit non-persistence result', (
 test('a profile without a nickname cannot be marked complete', () => {
   assert.equal(createPracticeProfile({ id: 'practice-empty', completed: true }).completed, false);
 });
+
+test('incomplete progress saves, resumes with its selections, and stays separate per profile', () => {
+  const storage = new MemoryStorage();
+  const partial = createPracticeProfile({
+    id: 'practice-one', alias: 'Nova', goals: ['budgeting'],
+    boroughs: ['brooklyn'], step: 4, completed: false
+  });
+  const other = createPracticeProfile({
+    id: 'practice-two', alias: 'Kai', goals: ['saving'],
+    boroughs: ['queens'], step: 5, completed: true
+  });
+  const saved = saveOnboardingState({ profiles: [partial, other], lastProfileId: partial.id }, storage);
+  assert.equal(saved.ok, true);
+  assert.equal(saved.state.profiles[0].completed, false, 'progress saves as incomplete');
+  assert.equal(saved.state.lastProfileId, 'practice-one', 'the in-progress profile is the one to resume');
+
+  const resumed = loadOnboardingState(storage);
+  assert.equal(resumed.status, 'loaded');
+  assert.equal(resumed.state.profiles[0].alias, 'Nova');
+  assert.deepEqual(resumed.state.profiles[0].goals, ['budgeting']);
+  assert.deepEqual(resumed.state.profiles[0].boroughs, ['brooklyn']);
+  assert.equal(resumed.state.profiles[0].completed, false, 'an in-progress setup does not present itself as complete');
+  assert.equal(resumed.state.lastProfileId, 'practice-one', 'the last local profile is offered for resume');
+
+  const completed = createPracticeProfile({ ...resumed.state.profiles[0], step: 5, completed: true });
+  const finished = saveOnboardingState({ profiles: [completed, other], lastProfileId: completed.id }, storage);
+  assert.equal(finished.ok, true);
+  assert.equal(finished.state.profiles[0].completed, true, 'resuming and finishing completes the setup');
+  assert.equal(finished.state.profiles.find((profile) => profile.id === 'practice-two').alias, 'Kai', 'other profiles stay untouched');
+});

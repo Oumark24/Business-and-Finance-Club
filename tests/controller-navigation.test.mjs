@@ -1910,3 +1910,33 @@ test('personal progress stays per profile and admin class insights aggregate wit
   assert.equal(browserWindow.document.getElementById('insight-copy').hidden, true, 'the copy control is hidden from non-admins');
   assert.equal(networkCalls, 0);
 });
+
+test('onboarding setup renders with goal, neighborhood, career, and appearance controls and no identity fields', async () => {
+  await reloadAppWithCurrentStorage();
+  const form = browserWindow.document.querySelector('.onboarding-welcome .onboarding-form');
+  assert.ok(form, 'the onboarding setup form renders for students');
+  assert.ok(browserWindow.document.getElementById('reset-demo-button'), 'a visible reset control stays reachable');
+
+  const alias = browserWindow.document.getElementById('onboarding-alias');
+  assert.ok([null, 'text'].includes(alias.getAttribute('type')), 'the nickname field is a plain text input');
+  assert.equal(alias.getAttribute('maxlength'), '24');
+  assert.equal(alias.getAttribute('autocomplete'), 'off');
+  assert.match(browserWindow.document.querySelector('.onboarding-welcome').textContent, /first name or nickname only/i);
+  assert.match(form.textContent, /Saved in this browser only; nothing is shared or synced\./);
+
+  const legends = [...form.querySelectorAll('fieldset legend')].map((legend) => legend.textContent);
+  assert.ok(legends.some((text) => /Goals/.test(text)), 'goal choices are grouped under a legend');
+  assert.ok(legends.some((text) => /boroughs of interest/i.test(text)), 'borough choices are grouped under a legend');
+  assert.ok(legends.some((text) => /Career/.test(text)), 'career choices are grouped under a legend');
+  assert.ok(legends.some((text) => /Appearance/.test(text)), 'appearance choices are grouped under a legend');
+  assert.match(browserWindow.document.querySelector('.onboarding-welcome').textContent, /NYC interests/, 'neighborhood interests are described in the intro');
+  for (const fieldset of form.querySelectorAll('fieldset')) {
+    assert.ok(fieldset.querySelector('input'), 'every choice fieldset contains keyboard-focusable inputs');
+  }
+
+  const inputTypes = [...form.querySelectorAll('input')].map((input) => input.getAttribute('type') ?? 'text');
+  assert.ok(inputTypes.every((type) => ['text', 'checkbox', 'radio'].includes(type)), 'onboarding collects no identity or address fields');
+  assert.doesNotMatch(form.textContent, /legal name|last name|date of birth|home address|social security/i);
+  assert.ok(browserWindow.document.getElementById('onboarding-save-progress'), 'an explicit save-progress control is offered before completion');
+  assert.equal(networkCalls, 0);
+});

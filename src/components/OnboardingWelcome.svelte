@@ -5,10 +5,11 @@
     createPracticeProfile, loadOnboardingState, saveOnboardingState
   } from '../features/onboarding/store.js';
 
-  let ready = $state(false);
   let expanded = $state(false);
   let dismissed = $state(false);
   let savedAlias = $state('');
+  let savedPartial = $state(false);
+  let savedPartialAlias = $state('');
   let currentMemberId = $state('test-student');
   let alias = $state('');
   let goals = $state([]);
@@ -24,7 +25,9 @@
   // onboarding record must reuse the same canonical profile ID.
   const profileIdFor = (memberId) => (String(memberId).startsWith('practice-') ? memberId : 'practice-' + memberId);
   const availableNeighborhoods = $derived(NEIGHBORHOODS.filter((item) => boroughs.includes(item.borough)));
-  const isStudentView = $derived(ready && currentMemberId !== 'test-admin');
+  // Rendered without an onMount gate so the fresh-setup form is present in
+  // server-rendered markup; refresh() settles the saved/resumed state after mount.
+  const isStudentView = $derived(currentMemberId !== 'test-admin');
 
   function fillFromProfile(profile) {
     alias = profile?.alias ?? '';
@@ -42,6 +45,9 @@
     const { state } = loadOnboardingState();
     const existing = state.profiles.find((item) => item.id === profileIdFor(currentMemberId));
     savedAlias = existing?.completed ? existing.alias : '';
+    savedPartial = Boolean(existing && !existing.completed
+      && (existing.alias || existing.goals.length || existing.boroughs.length || existing.careers.length));
+    savedPartialAlias = savedPartial ? existing.alias : '';
     expanded = false;
     dismissed = false;
     message = '';
@@ -82,6 +88,30 @@
     neighborhoods = neighborhoods.filter((id) => availableNeighborhoods.some((item) => item.id === id));
   }
 
+  function saveProgress() {
+    const trimmed = alias.trim();
+    if (!trimmed && !goals.length && !boroughs.length && !careers.length) {
+      setHint('Pick a nickname or at least one interest to save progress.');
+      return;
+    }
+    const { state } = loadOnboardingState();
+    const profiles = state.profiles.filter((item) => item.id !== profileIdFor(currentMemberId));
+    const profile = createPracticeProfile({
+      id: profileIdFor(currentMemberId),
+      alias: trimmed,
+      goals, boroughs, neighborhoods, careers, accent, mode,
+      step: 4,
+      completed: false
+    });
+    profiles.push(profile);
+    const result = saveOnboardingState({ profiles, lastProfileId: profile.id });
+    if (!result.ok) { setHint('This browser blocked saving, so the setup applies to this visit only.'); return; }
+    savedPartial = true;
+    savedPartialAlias = profile.alias;
+    expanded = false;
+    message = '';
+  }
+
   function saveProfile() {
     const trimmed = alias.trim();
     if (!trimmed) { setHint('Enter a nickname or first name only; do not use private information.'); return; }
@@ -98,6 +128,8 @@
     const result = saveOnboardingState({ profiles, lastProfileId: profile.id });
     if (!result.ok) { setHint('This browser blocked saving, so the setup applies to this visit only.'); return; }
     savedAlias = profile.alias;
+    savedPartial = false;
+    savedPartialAlias = '';
     expanded = false;
     message = 'Profile saved in this browser only. Nothing is shared with the club.';
     messageIsError = false;
@@ -108,25 +140,26 @@
 
   onMount(() => {
     refresh();
-    ready = true;
     const select = document.getElementById('demo-persona-select');
     select?.addEventListener('change', refresh);
     return () => select?.removeEventListener('change', refresh);
   });
 </script>
 
-{#if isStudentView && (dismissed || savedAlias) && !expanded}
+{#if isStudentView && (dismissed || savedAlias || savedPartial) && !expanded}
   <section class="status-box onboarding-welcome" aria-label="Student profile setup">
     <div class="onboarding-summary-row">
       <p>
         {#if savedAlias}
           <strong>Practicing as {savedAlias}.</strong> Your nickname, goals, NYC interests, career lens, and colors are saved in this browser only.
+        {:else if savedPartial}
+          <strong>Setup in progress{savedPartialAlias ? ` as ${savedPartialAlias}` : ''}.</strong> Your choices so far are saved in this browser only; finish anytime.
         {:else}
           <strong>Set up your student profile</strong> to pick a nickname, goals, NYC interests, a career lens, and colors.
         {/if}
       </p>
       <button class="btn btn-secondary" type="button" onclick={() => { dismissed = false; expanded = true; }}>
-        {savedAlias ? 'Edit setup' : 'Start setup'}
+        {savedAlias ? 'Edit setup' : savedPartial ? 'Resume setup' : 'Start setup'}
       </button>
     </div>
   </section>
@@ -177,7 +210,10 @@
       </fieldset>
       <div class="form-row">
         <button class="btn btn-primary" type="submit">Save profile</button>
-        {#if savedAlias}
+        {#if !savedAlias}
+          <button class="btn btn-secondary" id="onboarding-save-progress" type="button" onclick={saveProgress}>Save progress</button>
+        {/if}
+        {#if savedAlias || savedPartial}
           <button class="btn btn-secondary" type="button" onclick={() => { expanded = false; refresh(); }}>Cancel</button>
         {:else}
           <button class="btn btn-secondary" type="button" onclick={() => { expanded = false; dismissed = true; message = ''; }}>Skip for now</button>
