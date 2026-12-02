@@ -208,7 +208,7 @@
 
 **Prompt:** Implement Task 10 only. Add profile-specific student progress plus admin-only aggregate simulation insights. Enforce visibility in the model and UI (not only hidden styling). Do not create peer rankings. Do not add anonymous comparison unless the owner has approved the coordinator proposal. Use fictional simulation records only and test student/admin boundaries and empty cohorts.
 
-### Task 11 — Calm onboarding and local profile controls (**PLANNED; depends on Task 2**)
+### Task 11 — Calm onboarding and local profile controls (**DONE** — commit dbe8bad; verified 2026-12-02)
 
 **Goal:** Refine the existing onboarding into a clear, resumable flow while preserving the secure identity step for the later backend phase.
 
