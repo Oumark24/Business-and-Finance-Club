@@ -57,7 +57,7 @@
 
 > Implement TODO.md Task 1 only. Source evidence: the UI reset confirmation says local roster entries will be cleared, but `resetLocalDemo()` currently removes only `mh-orbs-local-demo-v1`; the separate roster key is `mh-orbs-public-roster:v1`. First extend the reset regression test to create a local roster entry and verify that confirmed reset clears it while preserving scenario progress and Look Studio settings; verify cancelling preserves both simulation and roster data. Then make the implementation and status message match the existing promise, with honest failure handling if browser storage cannot be changed. Do not add identity data, auth, backend, network calls, or unrelated UI work. Run the focused checks above, commit this fix alone, and push the verified commit to `origin/main`; leave the normal Pages workflow unchanged and do not manually dispatch it.
 
-### Task 2 — Canonical local learner profile and simulation state (**PLANNED; depends on Task 1**)
+### Task 2 — Canonical local learner profile and simulation state (**DONE** — commit `dac5107`; verified 2026-12-01)
 
 **Goal:** Make an onboarding-created fictional local profile the same durable identity used by the existing simulation, without adding a backend or collecting real identity.
 
