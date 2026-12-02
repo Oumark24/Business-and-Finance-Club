@@ -1,8 +1,9 @@
 # Blockers and known issues
 
-## Pre-existing failing test on `main` (not caused by Task 1)
+## Mobile scenario-save test timing (resolved locally; not pushed)
 
 - **Test:** `mobile scenario save reveals the complete outcome above the fixed navigation` in `tests/mobile-savings-geometry.test.mjs`.
-- **Status:** Open (observed 2026-12-01 while verifying TODO.md Task 1).
-- **Evidence:** Fails identically on clean `origin/main` (`6724e7d`) with `node --test --test-name-pattern "mobile scenario save reveals" tests/mobile-savings-geometry.test.mjs`; all other tests pass (`npm test`: 229/230). Unrelated to the reset fix; no code in that area was touched.
-- **Needed to unblock:** Owner decision or a small dedicated fix task for the mobile scenario-save scroll/geometry behavior. Not blocking the TODO.md queue.
+- **Status:** Fixed locally on `main` at `c0f080c`; changes are uncommitted and unpushed.
+- **Cause:** The browser test clicked both bound radio inputs and the Save button synchronously. Svelte had not yet rendered the enabled state, so the click hit a disabled button and no save occurred; the application save flow itself works.
+- **Evidence:** The test now waits for Save to become enabled before clicking it. The focused regression passed three consecutive runs, and the full `tests/mobile-savings-geometry.test.mjs` file passed (10/10).
+- **Needed to unblock:** None for this test; the fix is test-only. The full repository suite has not been rerun.

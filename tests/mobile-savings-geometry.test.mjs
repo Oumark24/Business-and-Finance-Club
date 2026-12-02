@@ -869,9 +869,17 @@ test('mobile scenario save reveals the complete outcome above the fixed navigati
     await evaluate(send, `(() => {
       document.querySelector('#shared-scenario-choice-trial-schedule').click();
       document.querySelector('#shared-scenario-opportunity-accept').click();
-      document.querySelector('#shared-scenario-save').click();
       return true;
     })()`);
+
+    let saveEnabled = false;
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      saveEnabled = await evaluate(send, `!document.querySelector('#shared-scenario-save')?.disabled`);
+      if (saveEnabled) break;
+      await delay(50);
+    }
+    assert.equal(saveEnabled, true, 'the selected plan enables Save after both choices render');
+    await evaluate(send, `document.querySelector('#shared-scenario-save').click()`);
 
     let saved = false;
     for (let attempt = 0; attempt < 120; attempt += 1) {
