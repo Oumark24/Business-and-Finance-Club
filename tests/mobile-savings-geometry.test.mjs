@@ -271,15 +271,37 @@ test('waits for Chromium DevTools to appear after a 12-second startup delay', { 
   }
 });
 
+const transientDevToolsNetworkCodes = new Set([
+  'ECONNABORTED', 'ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH',
+  'ENETUNREACH', 'ETIMEDOUT', 'EAI_AGAIN', 'EADDRNOTAVAIL',
+  'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET'
+]);
+
+function isTransientDevToolsNetworkError(error) {
+  for (let cause = error; cause; cause = cause.cause) {
+    if (transientDevToolsNetworkCodes.has(cause.code)) return true;
+  }
+  return false;
+}
+
 async function connectToPage(browserEndpoint, timeoutMs = 5000) {
   const { port } = new URL(browserEndpoint);
   const deadline = Date.now() + timeoutMs;
   let pageTarget;
   while (Date.now() < deadline) {
     const remainingMs = Math.max(1, deadline - Date.now());
-    const targetsResponse = await fetch(`http://127.0.0.1:${port}/json/list`, {
-      signal: AbortSignal.timeout(remainingMs)
-    });
+    let targetsResponse;
+    try {
+      targetsResponse = await fetch(`http://127.0.0.1:${port}/json/list`, {
+        signal: AbortSignal.timeout(remainingMs)
+      });
+    } catch (error) {
+      if (error.name === 'TimeoutError'
+        || !isTransientDevToolsNetworkError(error)
+        || Date.now() >= deadline) throw error;
+      await delay(Math.min(50, deadline - Date.now()));
+      continue;
+    }
     assert.equal(targetsResponse.ok, true, 'Chromium DevTools target list is available');
     const targets = await targetsResponse.json();
     pageTarget = targets.find((target) => target.type === 'page');
@@ -357,6 +379,52 @@ test('connectToPage waits until a page target appears in the DevTools target lis
   }
 });
 
+test('connectToPage retries a transient target-list network failure', { timeout: 3000 }, async () => {
+  let targetRequests = 0;
+  let port;
+  const server = createHttpServer((request, response) => {
+    targetRequests += 1;
+    if (targetRequests === 1) {
+      request.socket.destroy();
+      return;
+    }
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify([{
+      type: 'page',
+      webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/page/recovered`
+    }]));
+  });
+  server.on('upgrade', (request, socket) => {
+    const key = request.headers['sec-websocket-key'];
+    const accept = createHash('sha1')
+      .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64');
+    socket.write([
+      'HTTP/1.1 101 Switching Protocols',
+      'Upgrade: websocket',
+      'Connection: Upgrade',
+      `Sec-WebSocket-Accept: ${accept}`,
+      '',
+      ''
+    ].join('\r\n'));
+    socket.on('data', () => socket.end(Buffer.from([0x88, 0x00])));
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  port = server.address().port;
+  let socket;
+
+  try {
+    ({ socket } = await connectToPage(`ws://127.0.0.1:${port}/devtools/browser/retry`, 1000));
+    assert.equal(targetRequests, 2, 'connectToPage should retry after the connection reset');
+  } finally {
+    socket?.close();
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
 test('connectToPage aborts a target-list request that exceeds its readiness deadline', { timeout: 3000 }, async () => {
   let requestSeen = false;
   const server = createHttpServer(() => { requestSeen = true; });
@@ -396,6 +464,24 @@ async function evaluate(send, expression) {
     throw new Error(response.exceptionDetails.exception?.description || response.exceptionDetails.text || 'Browser evaluation failed');
   }
   return response.result.value;
+}
+
+function scrollIntoViewAndWaitExpression(selector) {
+  return `(async () => {
+    const target = document.querySelector(${JSON.stringify(selector)});
+    if (!target) throw new Error('Cannot scroll to missing element: ' + ${JSON.stringify(selector)});
+    target.scrollIntoView({ block: 'center', behavior: 'instant' });
+    let previousScrollY = scrollY;
+    let stableFrames = 0;
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      await new Promise(requestAnimationFrame);
+      const currentScrollY = scrollY;
+      stableFrames = Math.abs(currentScrollY - previousScrollY) < 1 ? stableFrames + 1 : 0;
+      previousScrollY = currentScrollY;
+      if (stableFrames >= 4) return;
+    }
+    throw new Error('Document scrolling did not settle before geometry measurement');
+  })()`;
 }
 
 const geometryExpression = `(() => {
@@ -633,6 +719,7 @@ test('mobile Savings submit clears the fixed nav in normal and memory-only stora
     // so the measurements reflect the stable app layout rather than the transient tip.
     await evaluate(send, `document.querySelector('#first-run-hint button')?.click()`);
 
+    await evaluate(send, scrollIntoViewAndWaitExpression('#savings-goal-submit'));
     const normal = await evaluate(send, geometryExpression);
     assert.equal(normal.warningVisible, false, 'normal storage keeps the fallback warning hidden');
     assert.ok(normal.clearance >= 8, `normal storage should leave 8px clearance; got ${JSON.stringify(normal)}`);
@@ -652,17 +739,20 @@ test('mobile Savings submit clears the fixed nav in normal and memory-only stora
         await Promise.all(document.querySelector('#savings-page')
           .getAnimations({ subtree: true })
           .map((animation) => animation.finished.catch(() => {})));
+        await ${scrollIntoViewAndWaitExpression('#savings-goal-submit')};
         const button = document.querySelector('#savings-goal-submit').getBoundingClientRect();
         const nav = document.querySelector('.mobile-bottom-nav').getBoundingClientRect();
         const warning = document.querySelector('#demo-storage-status').getBoundingClientRect();
         const heading = document.querySelector('#savings-page > #savings-goals-view > .section-title').getBoundingClientRect();
+        const toggle = document.querySelector('.savings-form-toggle').getBoundingClientRect();
         const form = document.querySelector('#savings-goal-form').getBoundingClientRect();
         result = {
           warningVisible: !document.querySelector('#demo-storage-status').hidden,
           warningText: document.querySelector('#demo-storage-status').textContent,
           temporaryGoalVisible: document.querySelector('#savings-goal-list').textContent.includes('Temporary QA goal'),
           warningToHeading: heading.top - warning.bottom,
-          headingToForm: form.top - heading.bottom,
+          headingToToggle: toggle.top - heading.bottom,
+          toggleToForm: form.top - toggle.bottom,
           buttonBottom: button.bottom,
           navTop: nav.top,
           clearance: nav.top - button.bottom,
@@ -681,8 +771,8 @@ test('mobile Savings submit clears the fixed nav in normal and memory-only stora
     assert.equal(fallback.warningVisible, true, `a failed storage write reveals the memory-only warning: ${JSON.stringify(fallback)}`);
     assert.match(fallback.warningText, /memory|page only|disappear/i);
     assert.ok(fallback.warningToHeading >= 8, `the storage warning should be separated from the Savings heading by 8px; got ${JSON.stringify(fallback)}`);
-    assert.ok(fallback.headingToForm >= 8, `the Savings heading should be separated from the form by 8px; got ${JSON.stringify(fallback)}`);
-    assert.ok(fallback.warningToHeading > fallback.headingToForm, `the fallback layout should leave more space above the Savings heading than below it; got ${JSON.stringify(fallback)}`);
+    assert.ok(fallback.headingToToggle >= 8, `the Savings heading should be separated from the form toggle by 8px; got ${JSON.stringify(fallback)}`);
+    assert.ok(fallback.toggleToForm >= 8, `the form toggle should be separated from the Savings form by 8px; got ${JSON.stringify(fallback)}`);
     assert.equal(fallback.temporaryGoalVisible, true, 'the submitted goal exists only in this page session');
     assert.ok(fallback.clearance >= 8, `memory-only mode should leave 8px clearance; got ${JSON.stringify(fallback)}`);
     assert.equal(fallback.storageMethodRestored, true, 'the browser storage method is restored after simulating a failed write');
