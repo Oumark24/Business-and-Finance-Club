@@ -160,7 +160,7 @@
 
 **Prompt:** Implement Task 7 only. Build on existing business math, not a replacement. Add fictional product/service listings and ordinary peer trades, which must not wait for admin approval. Until Task 9's owner-approved launch-review flow exists, keep new businesses as drafts and use only fictional development fixtures for tradable listings; never bypass business-launch approval. In the current no-backend app, keep all listings/counterparties local and visibly fictional; do not imply another student's device can see them. Make wallet, seller proceeds, inventory, and activity updates consistent and atomic. Test both success and failure paths and preserve the existing business P&L.
 
-### Task 8 — Fictional banking and loan learning flow (**PLANNED; depends on Tasks 2, 5, and 6**)
+### Task 8 — Fictional banking and loan learning flow (**DONE** — commit `81c4331`; verified 2026-12-02)
 
 **Goal:** Teach banking and borrowing trade-offs in the simulation without creating real financial services.
 
