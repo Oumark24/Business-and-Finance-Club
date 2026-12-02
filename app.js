@@ -51,6 +51,7 @@ import { calculateMemberWealth } from './src/sim/wealth-economy.js';
 import { calculateSavingsPlan } from './src/sim/savings-planner.js';
 import {
   PUBLIC_ROSTER_ROLE_OPTIONS,
+  PUBLIC_ROSTER_STORAGE_KEY,
   addPublicRosterEntry,
   createEmptyPublicRoster,
   loadPublicRosterState,
@@ -1959,12 +1960,21 @@ function setDemoPersona(memberId) {
 }
 
 function resetLocalDemo() {
-  if (!window.confirm('Reset this browser’s simulation data to its initial state? This clears: wallet and savings balances, savings goals, transfers, trades, business and payroll history, roster entries, and the simulated month. This keeps: each profile’s saved scenario plans and Look Studio appearance settings. Nothing was ever shared with the club.')) return;
-  try { window.localStorage.removeItem(STORAGE_KEY); state.storageAvailable = true; }
-  catch { state.storageAvailable = false; }
+  if (!window.confirm('Reset this browser’s simulation data to its initial state? This clears: wallet and savings balances, savings goals, transfers, trades, business and payroll history, roster entries, and the simulated month. Saved scenario plans for each profile and Look Studio appearance settings are kept. Nothing was ever shared with the club.')) return;
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(PUBLIC_ROSTER_STORAGE_KEY);
+    state.storageAvailable = true;
+  } catch { state.storageAvailable = false; }
   state.demo = freshDemoState();
   state.adminActivePanel = 'members';
-  renderLocalState('This browser’s simulation data has been reset. Saved scenario plans for each profile and Look Studio settings were kept.');
+  if (state.storageAvailable) {
+    state.publicRoster = createEmptyPublicRoster();
+    state.publicRosterStatus = 'empty';
+  }
+  renderLocalState(state.storageAvailable
+    ? 'This browser’s simulation data and local roster entries have been reset. Saved scenario plans for each profile and Look Studio settings were kept.'
+    : 'Browser storage could not be changed, so the saved simulation data and roster entries were not reset.');
   showPortalPage('overview');
 }
 

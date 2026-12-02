@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { calculateMonthlyPolicy } from '../src/sim/monthly-economy.js';
 import { createPropertyProfile } from '../src/sim/property-economy.js';
-import { SHARED_SCENARIO_STORAGE_KEY, saveStudentScenarioProgress } from '../src/sim/shared-scenarios.js';
+import { SHARED_SCENARIO, SHARED_SCENARIO_STORAGE_KEY, saveStudentScenarioProgress } from '../src/sim/shared-scenarios.js';
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url));
 const configFile = fileURLToPath(new URL('../vite.config.js', import.meta.url));
@@ -1055,6 +1055,61 @@ test('Admin opens on a blank club roster that stays separate from simulation and
   rosterRow.querySelector('[data-public-roster-remove]').click();
   assert.equal(JSON.parse(browserWindow.localStorage.getItem(rosterKey)).entries.length, 0);
   assert.match(browserWindow.document.querySelector('#public-roster-list .empty').textContent, /no members/i);
+  assert.equal(networkCalls, 0);
+});
+
+test('Confirmed reset clears the browser-local roster while cancel keeps both stores', async (context) => {
+  const rosterKey = 'mh-orbs-public-roster:v1';
+  const previousRoster = browserWindow.localStorage.getItem(rosterKey);
+  context.after(async () => {
+    if (previousRoster === null) browserWindow.localStorage.removeItem(rosterKey);
+    else browserWindow.localStorage.setItem(rosterKey, previousRoster);
+    await reloadAppWithCurrentStorage();
+  });
+
+  browserWindow.localStorage.removeItem(rosterKey);
+  await reloadAppWithCurrentStorage();
+
+  const scenarioSave = saveStudentScenarioProgress(
+    browserWindow.localStorage,
+    'sample-jordan',
+    SHARED_SCENARIO.choices[0].id,
+    true
+  );
+  assert.equal(scenarioSave.ok, true, 'scenario progress can be saved for the regression test');
+  const scenarioBefore = browserWindow.localStorage.getItem(SHARED_SCENARIO_STORAGE_KEY);
+  browserWindow.localStorage.setItem(LOOK_KEY, '{"version":1,"mode":"dark"}');
+  const lookBefore = browserWindow.localStorage.getItem(LOOK_KEY);
+
+  const persona = browserWindow.document.getElementById('demo-persona-select');
+  persona.value = 'test-admin';
+  persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  browserWindow.document.getElementById('admin-nav-tab').click();
+  browserWindow.document.getElementById('public-roster-alias').value = 'Atlas';
+  browserWindow.document.getElementById('public-roster-role').value = 'officer';
+  submit('public-roster-form');
+  assert.equal(JSON.parse(browserWindow.localStorage.getItem(rosterKey)).entries.length, 1, 'a roster entry exists before reset');
+
+  const demoBefore = browserWindow.localStorage.getItem(DEMO_KEY);
+  const rosterBefore = browserWindow.localStorage.getItem(rosterKey);
+
+  browserWindow.confirm = () => false;
+  browserWindow.document.getElementById('reset-demo-button').click();
+  assert.equal(browserWindow.localStorage.getItem(rosterKey), rosterBefore, 'cancelling preserves the roster entry');
+  assert.equal(browserWindow.localStorage.getItem(DEMO_KEY), demoBefore, 'cancelling preserves simulation data');
+  assert.equal(browserWindow.localStorage.getItem(SHARED_SCENARIO_STORAGE_KEY), scenarioBefore, 'cancelling preserves scenario progress');
+  assert.equal(browserWindow.localStorage.getItem(LOOK_KEY), lookBefore, 'cancelling preserves Look Studio settings');
+
+  browserWindow.confirm = () => true;
+  browserWindow.document.getElementById('reset-demo-button').click();
+  assert.equal(browserWindow.localStorage.getItem(rosterKey), null, 'confirmed reset clears the local roster');
+  assert.match(browserWindow.document.getElementById('portal-status').textContent, /roster entries have been reset/i);
+  persona.value = 'test-admin';
+  persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  browserWindow.document.getElementById('admin-nav-tab').click();
+  assert.match(browserWindow.document.querySelector('#public-roster-list .empty').textContent, /no members/i, 'the roster UI returns to its blank default');
+  assert.equal(browserWindow.localStorage.getItem(SHARED_SCENARIO_STORAGE_KEY), scenarioBefore, 'confirmed reset preserves scenario progress');
+  assert.equal(browserWindow.localStorage.getItem(LOOK_KEY), lookBefore, 'confirmed reset preserves Look Studio settings');
   assert.equal(networkCalls, 0);
 });
 
