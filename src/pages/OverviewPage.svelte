@@ -749,6 +749,13 @@
       <div class="form-message" id="move-message" role="status" aria-live="polite"></div>
     </form>
 
+    <form class="panel form-card" id="banking-panel">
+      <h3 id="banking-title">Fictional banking practice</h3>
+      <div class="card-intro" id="banking-intro">Explore a fictional loan with its full cost in plain language. Requests stay pending review; no Orbs are granted automatically.</div>
+      <div id="banking-body"></div>
+      <div class="form-message" id="banking-message" role="status" aria-live="polite"></div>
+    </form>
+
     <form class="panel form-card" id="life-event-form">
       <h3 id="life-event-title">This month’s fictional life event</h3>
       <div class="card-intro" id="life-event-description">Events belong to this profile only and stay in this browser.</div>

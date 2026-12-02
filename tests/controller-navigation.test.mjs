@@ -1820,3 +1820,33 @@ test('the local marketplace sells fixture listings for wallet Orbs and keeps dra
   assert.equal(reloadedDrafts.purchases.length, 1, 'purchases persist across reload');
   assert.equal(networkCalls, 0);
 });
+
+test('fictional loan requests show full terms, stay pending, and never grant cash automatically', async () => {
+  await reloadAppWithCurrentStorage();
+  const form = browserWindow.document.getElementById('banking-panel');
+  assert.ok(form, 'the banking panel renders on the Overview page');
+  assert.equal(form.dataset.bankingMode, 'request');
+  const terms = browserWindow.document.getElementById('banking-terms').textContent;
+  assert.match(terms, /borrow ◈200\.00/);
+  assert.match(terms, /repay ◈210\.00 total/);
+  assert.match(terms, /4 payments/);
+  assert.match(terms, /fictional/i);
+  assert.match(terms, /no real bank/i);
+
+  const walletBefore = storedDemo().members.find((member) => member.id === 'test-student').wallet_cents;
+  submit('banking-panel');
+  const afterRequest = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(afterRequest.wallet_cents, walletBefore, 'requesting a loan grants no Orbs');
+  assert.equal(afterRequest.banking.loan, null);
+  assert.equal(afterRequest.banking.requests[0].status, 'pending');
+  assert.equal(form.dataset.bankingMode, 'pending');
+  assert.match(browserWindow.document.getElementById('banking-body').textContent, /pending review/i);
+  assert.match(browserWindow.document.getElementById('banking-body').textContent, /open club decision/i);
+
+  await reloadAppWithCurrentStorage();
+  const reloaded = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(reloaded.banking.requests.length, 1, 'the pending request survives reload');
+  assert.equal(reloaded.banking.loan, null, 'no loan is activated after reload');
+  assert.equal(browserWindow.document.getElementById('banking-panel').dataset.bankingMode, 'pending');
+  assert.equal(networkCalls, 0);
+});

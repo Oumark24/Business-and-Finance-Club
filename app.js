@@ -64,6 +64,16 @@ import {
   validateListingDraft
 } from './src/sim/marketplace.js';
 import {
+  BANKING_NOTE,
+  LOAN_APPROVAL_DECISION_NOTE,
+  LOAN_OFFERS,
+  emptyLoanState,
+  makeLoanPayment,
+  normalizeLoanState,
+  quoteLoan,
+  requestLoan
+} from './src/sim/banking.js';
+import {
   ONBOARDING_LAST_PROFILE_KEY,
   ONBOARDING_STORAGE_KEY,
   loadOnboardingState
@@ -216,6 +226,7 @@ function freshDemoState() {
     economy: freshEconomyProfile(),
     lifeEvents: emptyLifeEventState(),
     marketplace: emptyMarketplaceState(),
+    banking: emptyLoanState(),
     activity: [{
       id: `sample-opening-${member.id}`,
       kind: 'opening',
@@ -284,6 +295,7 @@ function normalizeDemoState(value) {
     member.lifeBackground = normalizeLifeBackground(member.lifeBackground);
     member.lifeEvents = normalizeLifeEventState(member.lifeEvents);
     member.marketplace = normalizeMarketplaceState(member.marketplace);
+    member.banking = normalizeLoanState(member.banking);
   }
   const storedActiveId = value.active_member_id === 'demo-student' ? 'test-student'
     : value.active_member_id === 'demo-admin' ? 'test-admin' : value.active_member_id;
@@ -1607,6 +1619,7 @@ function renderAll() {
   renderCityMarket();
   renderBusiness();
   renderMarketplace();
+  renderBanking();
   renderRecipientOptions();
   renderActivity();
   renderMarket();
@@ -2233,6 +2246,7 @@ function createLocalProfile() {
     lifeEvents: emptyLifeEventState(),
     lifeBackground,
     marketplace: emptyMarketplaceState(),
+    banking: emptyLoanState(),
     activity: [{ id: `opening-${id}`, kind: 'opening', memo: 'Fictional starting balance', amount_cents: lifeBackground.startingWalletCents, created_at: now }]
   });
   state.demo.active_member_id = id;
@@ -2425,6 +2439,123 @@ function onMarketplaceDraftSubmit(event) {
   setMessage('marketplace-draft-message', 'Draft saved in this browser only. It cannot trade until the launch-review workflow exists.', 'success');
 }
 
+function renderBanking() {
+  const form = $('banking-panel');
+  if (!form) return;
+  const body = $('banking-body');
+  const banking = state.member.banking;
+  body.replaceChildren();
+
+  if (banking.loan) {
+    const loan = banking.loan;
+    form.dataset.bankingMode = 'pay';
+    const summary = document.createElement('p');
+    summary.textContent = `Active fictional loan: ${formatOrbs(loan.remainingCents)} left of ${formatOrbs(loan.totalCostCents)} total. Each payment leaves this profile’s wallet.`;
+    const field = document.createElement('div');
+    field.className = 'field';
+    const label = document.createElement('label');
+    label.setAttribute('for', 'banking-payment-amount');
+    label.textContent = 'Payment amount (fictional Orbs)';
+    const input = document.createElement('input');
+    input.className = 'control';
+    input.id = 'banking-payment-amount';
+    input.type = 'number';
+    input.min = '0.01';
+    input.step = '0.01';
+    input.inputMode = 'decimal';
+    input.value = `${Math.floor(loan.paymentCents / 100)}.${String(loan.paymentCents % 100).padStart(2, '0')}`;
+    field.append(label, input);
+    const button = document.createElement('button');
+    button.className = 'btn btn-primary full';
+    button.type = 'submit';
+    button.textContent = 'Make payment';
+    body.append(summary, field, button);
+    return;
+  }
+
+  if (banking.requests.length) {
+    form.dataset.bankingMode = 'pending';
+    const pending = document.createElement('p');
+    pending.textContent = 'Your loan request is pending review. No Orbs were granted, and none will be until a review is decided.';
+    const decision = document.createElement('p');
+    decision.className = 'economy-policy-note';
+    decision.textContent = LOAN_APPROVAL_DECISION_NOTE;
+    body.append(pending, decision);
+    return;
+  }
+
+  form.dataset.bankingMode = 'request';
+  const field = document.createElement('div');
+  field.className = 'field';
+  const label = document.createElement('label');
+  label.setAttribute('for', 'banking-offer');
+  label.textContent = 'Fictional loan offers';
+  const select = document.createElement('select');
+  select.className = 'control';
+  select.id = 'banking-offer';
+  select.replaceChildren(...LOAN_OFFERS.map((offer) => createOption(`${offer.label} · ${formatOrbs(offer.principalCents)}`, offer.id)));
+  field.append(label, select);
+  const terms = document.createElement('p');
+  terms.className = 'muted small';
+  terms.id = 'banking-terms';
+  const button = document.createElement('button');
+  button.className = 'btn btn-primary full';
+  button.type = 'submit';
+  button.textContent = 'Request loan (stays pending)';
+  body.append(field, terms, button);
+  updateBankingTerms(select.value, terms);
+  select.addEventListener('change', () => updateBankingTerms(select.value, terms));
+}
+
+function updateBankingTerms(offerId, terms) {
+  if (!terms) return;
+  const quote = quoteLoan(LOAN_OFFERS.find((offer) => offer.id === offerId));
+  if (!quote) return;
+  terms.textContent = `You would borrow ${formatOrbs(quote.principalCents)} at a fictional ${((quote.rateBps / 100).toFixed(2))}% practice rate and repay ${formatOrbs(quote.totalCostCents)} total: ${quote.months} payments of about ${formatOrbs(quote.paymentCents)}. Payments leave this profile’s wallet each month until the loan is repaid. ${BANKING_NOTE}`;
+}
+
+function onBankingSubmit(event) {
+  event.preventDefault();
+  const form = $('banking-panel');
+  if (form.dataset.bankingMode === 'request') {
+    const result = requestLoan(
+      state.member.banking,
+      form.querySelector('#banking-offer')?.value,
+      normalizeEconomyProfile(state.member.economy).currentMonthId
+    );
+    if (!result.ok) {
+      setMessage('banking-message', 'There is already a request or loan for this profile; nothing was changed.', 'error');
+      return;
+    }
+    state.member.banking = result.state;
+    renderLocalState();
+    setMessage('banking-message', 'Loan request saved as pending review in this browser. No Orbs were granted.', 'success');
+    return;
+  }
+
+  if (form.dataset.bankingMode !== 'pay') return;
+  let amount;
+  try { amount = parseCents(form.querySelector('#banking-payment-amount').value); }
+  catch (error) { setMessage('banking-message', error.message, 'error'); return; }
+  const result = makeLoanPayment(state.member.banking, amount, state.member.wallet_cents);
+  if (!result.ok) {
+    const messages = {
+      'insufficient-funds': `This profile’s wallet has only ${formatOrbs(state.member.wallet_cents)}; the payment needs ${formatOrbs(amount)}. No Orbs were moved.`,
+      'overpayment': 'That payment is more than the remaining fictional balance; nothing was changed.',
+      'invalid-amount': 'Enter a payment greater than zero.'
+    };
+    setMessage('banking-message', messages[result.error] ?? 'The payment could not be completed; nothing was changed.', 'error');
+    return;
+  }
+  state.member.wallet_cents -= amount;
+  state.member.banking = result.state;
+  addActivity(state.member, 'loan-payment', result.cleared ? 'Repaid the fictional practice loan in full' : 'Made a fictional loan payment', -amount);
+  renderLocalState();
+  setMessage('banking-message', result.cleared
+    ? `Fictional loan fully repaid. Your wallet paid the last ${formatOrbs(amount)}.`
+    : `Fictional payment made: −${formatOrbs(amount)}. Orbs stay in this browser only.`, 'success');
+}
+
 function renderLifeEvents() {
   const form = $('life-event-form');
   if (!form) return;
@@ -2556,6 +2687,7 @@ function initialize() {
     updateMarketplaceQuantityOptions($('marketplace-quantity'), $('marketplace-listing').value, Number($('marketplace-quantity').value) || 1);
   });
   $('marketplace-draft-form').addEventListener('submit', onMarketplaceDraftSubmit);
+  $('banking-panel').addEventListener('submit', onBankingSubmit);
   $('economy-setup-form').addEventListener('submit', onEconomySetupSubmit);
   $('economy-setup-dismiss').addEventListener('click', onEconomySetupDismiss);
   $('economy-setup-edit').addEventListener('click', onEconomySetupEdit);
