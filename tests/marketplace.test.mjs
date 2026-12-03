@@ -152,6 +152,17 @@ test('the practice-market ledger normalizes safely and migrates older per-profil
   const badSale = applyMarketSale(emptyMarketLedger(), { listingId: 'fixture-maria-lemonade', quantity: 0, totalCents: 250 });
   assert.equal(badSale.error, 'invalid-quantity');
   assert.deepEqual(badSale.state, emptyMarketLedger());
+
+  // The raw sale recorder enforces the shared fixture stock itself, so no
+  // future caller can record oversells even without the purchase-path quote.
+  const oversold = applyMarketSale(emptyMarketLedger(), { listingId: 'fixture-maria-lemonade', quantity: 5, totalCents: 1250 });
+  assert.equal(oversold.error, 'out-of-stock', 'a sale past the fixture stock is rejected');
+  assert.deepEqual(oversold.state, emptyMarketLedger(), 'a rejected sale records nothing');
+  const partSold = applyMarketSale(emptyMarketLedger(), { listingId: 'fixture-maria-lemonade', buyerId: 'test-student', quantity: 3, totalCents: 750 });
+  assert.equal(partSold.ok, true);
+  const overAfterPart = applyMarketSale(partSold.state, { listingId: 'fixture-maria-lemonade', quantity: 2, totalCents: 500 });
+  assert.equal(overAfterPart.error, 'out-of-stock', 'stock already consumed by earlier sales counts against a new sale');
+  assert.equal(quantitySoldFor(overAfterPart.state, 'fixture-maria-lemonade'), 3, 'the rejected sale left the ledger unchanged');
 });
 
 test('marketplace state is per profile and normalizes safely', () => {

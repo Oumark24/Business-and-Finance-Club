@@ -190,9 +190,14 @@ function recordMarketSale(ledger, { listingId, buyerId, quantity, totalCents, mo
 
 export function applyMarketSale(ledger, sale) {
   const current = normalizeMarketLedger(ledger);
-  if (!LISTING_BY_ID.has(sale?.listingId)) return { ok: false, error: 'unknown-listing', state: current };
+  const listing = LISTING_BY_ID.get(sale?.listingId);
+  if (!listing) return { ok: false, error: 'unknown-listing', state: current };
   if (!Number.isSafeInteger(sale.quantity) || sale.quantity <= 0) return { ok: false, error: 'invalid-quantity', state: current };
   if (!Number.isSafeInteger(sale.totalCents) || sale.totalCents < 0) return { ok: false, error: 'invalid-amount', state: current };
+  // Enforce the shared fixture stock here too, not just in the purchase-path
+  // quote: any caller of this recorder gets an atomic rejection instead of
+  // silently recording oversells.
+  if (sale.quantity > remainingMarketStock(current, listing)) return { ok: false, error: 'out-of-stock', state: current };
   return { ok: true, state: recordMarketSale(current, sale) };
 }
 
