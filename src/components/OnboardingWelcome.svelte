@@ -1,7 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import {
-    ACCENTS, BOROUGHS, CAREERS, GOALS, NEIGHBORHOODS,
+    ACCENTS, BOROUGHS, CAREERS, GOALS, LEARNING_INTERESTS, NEIGHBORHOODS,
     createPracticeProfile, loadOnboardingState, saveOnboardingState
   } from '../features/onboarding/store.js';
 
@@ -13,6 +13,7 @@
   let currentMemberId = $state('test-student');
   let alias = $state('');
   let goals = $state([]);
+  let interests = $state([]);
   let boroughs = $state([]);
   let neighborhoods = $state([]);
   let careers = $state([]);
@@ -32,6 +33,7 @@
   function fillFromProfile(profile) {
     alias = profile?.alias ?? '';
     goals = profile ? [...profile.goals] : [];
+    interests = profile ? [...profile.interests] : [];
     boroughs = profile ? [...profile.boroughs] : [];
     neighborhoods = profile ? [...profile.neighborhoods] : [];
     careers = profile ? [...profile.careers] : [];
@@ -46,7 +48,7 @@
     const existing = state.profiles.find((item) => item.id === profileIdFor(currentMemberId));
     savedAlias = existing?.completed ? existing.alias : '';
     savedPartial = Boolean(existing && !existing.completed
-      && (existing.alias || existing.goals.length || existing.boroughs.length || existing.careers.length));
+      && (existing.alias || existing.goals.length || existing.interests.length || existing.boroughs.length || existing.careers.length));
     savedPartialAlias = savedPartial ? existing.alias : '';
     expanded = false;
     dismissed = false;
@@ -61,8 +63,13 @@
 
   function toggleGoal(value) {
     if (goals.includes(value)) { goals = goals.filter((item) => item !== value); return; }
-    if (goals.length >= 3) { setHint('Choose up to 3 goals.'); return; }
     goals = [...goals, value];
+  }
+
+  function toggleInterest(value) {
+    if (interests.includes(value)) { interests = interests.filter((item) => item !== value); return; }
+    if (interests.length >= 3) { setHint('Choose up to 3 learning interests.'); return; }
+    interests = [...interests, value];
   }
 
   function toggleCareer(value) {
@@ -90,7 +97,7 @@
 
   function saveProgress() {
     const trimmed = alias.trim();
-    if (!trimmed && !goals.length && !boroughs.length && !careers.length) {
+    if (!trimmed && !goals.length && !interests.length && !boroughs.length && !careers.length) {
       setHint('Pick a nickname or at least one interest to save progress.');
       return;
     }
@@ -99,7 +106,7 @@
     const profile = createPracticeProfile({
       id: profileIdFor(currentMemberId),
       alias: trimmed,
-      goals, boroughs, neighborhoods, careers, accent, mode,
+      goals, interests, boroughs, neighborhoods, careers, accent, mode,
       step: 4,
       completed: false
     });
@@ -120,7 +127,7 @@
     const profile = createPracticeProfile({
       id: profileIdFor(currentMemberId),
       alias: trimmed,
-      goals, boroughs, neighborhoods, careers, accent, mode,
+      goals, interests, boroughs, neighborhoods, careers, accent, mode,
       step: 5,
       completed: true
     });
@@ -173,9 +180,15 @@
         <input class="control" id="onboarding-alias" maxlength="24" autocomplete="off" bind:value={alias} required>
       </div>
       <fieldset class="onboarding-set">
-        <legend>Goals (up to 3)</legend>
+        <legend>Club goals</legend>
         {#each GOALS as goal (goal.id)}
           <label class="onboarding-option"><input type="checkbox" checked={goals.includes(goal.id)} onchange={() => toggleGoal(goal.id)}> {goal.label}</label>
+        {/each}
+      </fieldset>
+      <fieldset class="onboarding-set">
+        <legend>Learning interests (optional, up to 3)</legend>
+        {#each LEARNING_INTERESTS as interest (interest.id)}
+          <label class="onboarding-option"><input type="checkbox" checked={interests.includes(interest.id)} onchange={() => toggleInterest(interest.id)}> {interest.label}</label>
         {/each}
       </fieldset>
       <fieldset class="onboarding-set">

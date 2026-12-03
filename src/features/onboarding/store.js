@@ -2,9 +2,16 @@ export const ONBOARDING_STORAGE_KEY = 'mh-orbs-onboarding-profiles:v1';
 export const ONBOARDING_LAST_PROFILE_KEY = 'mh-orbs-onboarding-last-profile:v1';
 export const ONBOARDING_SCHEMA_VERSION = 1;
 
+// The three club-approved finance goals, using the same IDs as the progress
+// model in src/sim/learning-goals.js so onboarding choices and tracked goals
+// cannot drift apart.
 export const GOALS = Object.freeze([
-  { id: 'budgeting', label: 'Budgeting for real life' },
-  { id: 'saving', label: 'Saving for a goal' },
+  { id: 'positive-cash-flow', label: 'Keep monthly cash flow positive after the scenario’s bills' },
+  { id: 'one-month-reserve', label: 'Build a reserve equal to one month of those bills' },
+  { id: 'stress-test', label: 'Run the income-drop/cost-increase stress test to see how the shortfall changes' }
+]);
+// Broader optional learning interests; never substitutes for the three goals.
+export const LEARNING_INTERESTS = Object.freeze([
   { id: 'investing', label: 'Understanding investing' },
   { id: 'business', label: 'Trying a business idea' },
   { id: 'career', label: 'Exploring work and income' },
@@ -47,6 +54,7 @@ export const ACCENTS = Object.freeze([
 ]);
 
 const GOAL_IDS = new Set(GOALS.map(({ id }) => id));
+const INTEREST_IDS = new Set(LEARNING_INTERESTS.map(({ id }) => id));
 const BOROUGH_IDS = new Set(BOROUGHS.map(({ id }) => id));
 const NEIGHBORHOOD_BY_ID = new Map(NEIGHBORHOODS.map((item) => [item.id, item]));
 const CAREER_IDS = new Set(CAREERS.map(({ id }) => id));
@@ -115,6 +123,7 @@ function normalizePracticeProfile(value) {
     id,
     alias,
     goals: uniqueAllowed(value.goals, GOAL_IDS, 3),
+    interests: uniqueAllowed(value.interests, INTEREST_IDS, 3),
     boroughs,
     neighborhoods,
     careers: uniqueAllowed(value.careers, CAREER_IDS, 2),

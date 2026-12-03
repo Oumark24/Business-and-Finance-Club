@@ -1608,7 +1608,7 @@ test('scenario progress and onboarding setup key to the canonical local profile 
   // The setup component files the seeded persona’s record under the canonical
   // practice-<memberId> onboarding ID, exactly as it does for created profiles.
   saveOnboardingState({
-    profiles: [createPracticeProfile({ id: 'practice-test-student', alias: 'Sage', goals: ['saving'], completed: true })],
+    profiles: [createPracticeProfile({ id: 'practice-test-student', alias: 'Sage', goals: ['positive-cash-flow'], completed: true })],
     lastProfileId: 'practice-test-student'
   }, browserWindow.localStorage);
   const seededRecord = JSON.parse(browserWindow.localStorage.getItem(ONBOARDING_STORAGE_KEY));
@@ -1627,17 +1627,17 @@ test('first-run onboarding saves alias and preferences to the active simulation 
   // The setup component saves under the canonical practice-<memberId> record
   // and asks the app to apply the alias to the selected simulation member.
   const canonicalId = (memberId) => (memberId.startsWith('practice-') ? memberId : `practice-${memberId}`);
-  const applySetup = (memberId, alias) => {
+  const applySetup = (memberId, alias, goals = [], interests = []) => {
     const { state } = loadOnboardingState(browserWindow.localStorage);
     const profiles = state.profiles.filter((profile) => profile.id !== canonicalId(memberId));
-    profiles.push(createPracticeProfile({ id: canonicalId(memberId), alias, goals: ['saving'], completed: true }));
+    profiles.push(createPracticeProfile({ id: canonicalId(memberId), alias, goals, interests, completed: true }));
     saveOnboardingState({ profiles, lastProfileId: canonicalId(memberId) }, browserWindow.localStorage);
     browserWindow.dispatchEvent(new browserWindow.CustomEvent('mh-orbs:local-profile-alias', {
       detail: { memberId, alias }
     }));
   };
 
-  applySetup('test-student', 'Rae');
+  applySetup('test-student', 'Rae', ['positive-cash-flow', 'one-month-reserve', 'stress-test']);
   assert.equal(storedDemo().members.find((member) => member.id === 'test-student').display_name, 'Rae');
 
   await reloadAppWithCurrentStorage();
@@ -1645,11 +1645,13 @@ test('first-run onboarding saves alias and preferences to the active simulation 
     'the seeded persona keeps its onboarding alias after reload');
   const raeRecord = loadOnboardingState(browserWindow.localStorage).state.profiles.find((profile) => profile.id === 'practice-test-student');
   assert.equal(raeRecord?.alias, 'Rae', 'the seeded persona’s setup survives reload under its canonical ID');
+  assert.deepEqual(raeRecord?.goals, ['positive-cash-flow', 'one-month-reserve', 'stress-test'],
+    'all three approved finance goals persist with the profile');
 
   browserWindow.document.getElementById('new-profile-button').click();
   const profileB = browserWindow.document.getElementById('demo-persona-select').value;
   assert.match(profileB, /^practice-/);
-  applySetup(profileB, 'Kai');
+  applySetup(profileB, 'Kai', ['stress-test'], ['investing']);
   assert.equal(storedDemo().members.find((member) => member.id === profileB).display_name, 'Kai');
   assert.equal(storedDemo().members.find((member) => member.id === 'test-student').display_name, 'Rae',
     'completing setup on a new profile does not rename the seeded persona');
@@ -1660,7 +1662,11 @@ test('first-run onboarding saves alias and preferences to the active simulation 
   assert.equal(storedDemo().members.find((member) => member.id === 'test-student').display_name, 'Rae',
     'switching profiles restores the seeded persona’s own alias');
   const kaiRecord = loadOnboardingState(browserWindow.localStorage).state.profiles.find((profile) => profile.id === profileB);
-  assert.equal(kaiRecord?.alias, 'Kai', 'each profile keeps its own setup record');
+  assert.deepEqual(kaiRecord?.goals, ['stress-test'], 'a partial goal selection persists for its own profile');
+  assert.deepEqual(kaiRecord?.interests, ['investing'], 'learning interests persist separately from goals');
+  assert.deepEqual(loadOnboardingState(browserWindow.localStorage).state.profiles.find((profile) => profile.id === 'practice-test-student').goals,
+    ['positive-cash-flow', 'one-month-reserve', 'stress-test'],
+    'switching profiles does not cross-apply goal selections');
   assert.equal(networkCalls, 0);
 });
 
@@ -1671,7 +1677,7 @@ test('reset removes locally created profiles and their setup while keeping scena
   const practiceId = select.value;
 
   const onboardingSave = saveOnboardingState({
-    profiles: [createPracticeProfile({ id: practiceId, alias: 'Nova', goals: ['saving'], boroughs: ['brooklyn'], step: 5, completed: true })],
+    profiles: [createPracticeProfile({ id: practiceId, alias: 'Nova', goals: ['one-month-reserve'], boroughs: ['brooklyn'], step: 5, completed: true })],
     lastProfileId: practiceId
   }, browserWindow.localStorage);
   assert.equal(onboardingSave.ok, true);
@@ -2013,8 +2019,14 @@ test('onboarding setup renders with goal, neighborhood, career, and appearance c
   assert.match(form.textContent, /Saved in this browser only; nothing is shared or synced\./);
 
   const legends = [...form.querySelectorAll('fieldset legend')].map((legend) => legend.textContent);
-  assert.ok(legends.some((text) => /Goals/.test(text)), 'goal choices are grouped under a legend');
+  assert.ok(legends.some((text) => /Club goals/.test(text)), 'the approved finance goals are grouped under a legend');
+  assert.ok(legends.some((text) => /Learning interests/.test(text)),
+    'broader learning interests are grouped separately from the approved goals');
   assert.ok(legends.some((text) => /boroughs of interest/i.test(text)), 'borough choices are grouped under a legend');
+  const goalsFieldset = [...form.querySelectorAll('fieldset')].find((fieldset) => /Club goals/.test(fieldset.querySelector('legend')?.textContent ?? ''));
+  assert.match(goalsFieldset?.textContent ?? '', /monthly cash flow positive after the scenario/, 'the cash-flow goal keeps its exact meaning');
+  assert.match(goalsFieldset?.textContent ?? '', /reserve equal to one month of those bills/, 'the reserve goal keeps its exact meaning');
+  assert.match(goalsFieldset?.textContent ?? '', /income-drop\/cost-increase stress test/, 'the stress-test goal keeps its exact meaning');
   assert.ok(legends.some((text) => /Career/.test(text)), 'career choices are grouped under a legend');
   assert.ok(legends.some((text) => /Appearance/.test(text)), 'appearance choices are grouped under a legend');
   assert.match(browserWindow.document.querySelector('.onboarding-welcome').textContent, /NYC interests/, 'neighborhood interests are described in the intro');
