@@ -1628,6 +1628,16 @@ function onboardingNeighborhoodFor(member) {
   return profile?.neighborhoods[0] ?? null;
 }
 
+// Deterministic fictional NYC context for event selection: the profile's
+// neighborhood interest if set, else its scenario borough, else the city-wide
+// layer. Preference data from profile setup — never an address or live data.
+function nycContextIdFor(member) {
+  const neighborhoodId = onboardingNeighborhoodFor(member);
+  if (neighborhoodId) return `neighborhood:${neighborhoodId}`;
+  const { boroughId } = normalizeEconomyProfile(member.economy);
+  return boroughId ? `borough:${boroughId}` : 'city';
+}
+
 function renderCityMarket() {
   const overview = $('overview-page');
   if (!overview) return;
@@ -2685,7 +2695,9 @@ function renderLifeEvents() {
   // One fictional event per profile per simulated month; the month control
   // stays manual, so events appear only when the month changes.
   const monthIsFresh = eventState.lastResolvedMonthId !== state.member.economy.currentMonthId;
-  const next = monthIsFresh ? getNextLifeEvent(state.member.id, state.member.economy.currentMonthId, eventState.resolved) : null;
+  const next = monthIsFresh
+    ? getNextLifeEvent(state.member.id, state.member.economy.currentMonthId, eventState.resolved, nycContextIdFor(state.member))
+    : null;
   const title = $('life-event-title');
   const description = $('life-event-description');
   const choices = $('life-event-choices');

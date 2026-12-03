@@ -132,11 +132,17 @@ export function getLifeEventById(eventId) {
   return LIFE_EVENTS.find(({ id }) => id === eventId) ?? null;
 }
 
-export function getNextLifeEvent(profileId, monthId, resolvedIds) {
+export function getNextLifeEvent(profileId, monthId, resolvedIds, contextId = '') {
   const resolved = new Set(Array.isArray(resolvedIds) ? resolvedIds : []);
   const available = LIFE_EVENTS.filter(({ id }) => !resolved.has(id));
   if (!available.length || typeof profileId !== 'string' || !profileId || typeof monthId !== 'string' || !monthId) return null;
-  const seed = `${profileId}|${monthId}|${[...resolved].sort().join(',')}`;
+  // The profile's fictional NYC context (neighborhood interest, borough, or
+  // the city-wide layer) joins the seed: the same saved state and context
+  // always reproduce the same event, and a different relevant context can
+  // surface a different eligible event. It stays fictional profile-setup
+  // data — never an address or live market data.
+  const context = typeof contextId === 'string' ? contextId : '';
+  const seed = `${profileId}|${monthId}|${context}|${[...resolved].sort().join(',')}`;
   return available[hashSeed(seed) % available.length];
 }
 
