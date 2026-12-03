@@ -284,9 +284,11 @@ These tasks were added after reviewing the actual code on `main` at `ae1a4a2a88c
 
 **Prompt:** Implement TODO Task 14 only. Trace the current first-run profile ID end to end. Make the onboarding record and selected simulation member share one stable fictional ID; ensure alias saves update the correct visible profile and switch/reload restores the same profile. Keep seeded test personas fictional and separate from the real roster. Do not collect real identities or add a backend. Replace tests that encode the current mismatched seeded alias with tests for the intended path. Run focused checks, inspect the diff, commit and push this task alone.
 
-### Task 15 — Put the three approved finance goals in onboarding (**READY**)
+### Task 15 — Put the three approved finance goals in onboarding (**DONE** — commit `8650b47`; onboarding-store 13/13, controller-navigation 56/56, design-system + mobile-ux 20/20, `npm run verify:build` green; pushed 2026-12)
 
 **Goal:** Give students the exact goal choices Oumar approved, rather than presenting generic learning interests as those goals.
+
+**Implementation note:** Onboarding goal IDs now match `src/sim/learning-goals.js` (`positive-cash-flow`, `one-month-reserve`, `stress-test`) so onboarding choices and tracked goals cannot drift. Old generic picks (`budgeting`, `saving`) are not goals and normalize away from existing browser-local records; broader interests (`investing`, `business`, `career`, `explore`) persist as a separate capped optional list. The progress model itself is unchanged.
 
 **Acceptance criteria:**
 - Onboarding offers these three choices with their exact meaning: positive monthly cash flow after the active scenario’s bills; a reserve equal to one month of those bills; and an income-drop/cost-increase stress test that shows how the shortfall changes.
