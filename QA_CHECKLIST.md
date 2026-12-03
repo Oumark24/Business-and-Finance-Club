@@ -1,5 +1,44 @@
 # MH Orbs QA Checklist
 
+## Task 23 release QA (2026-12-03, queue Tasks 13–22 + self-review)
+
+Evidence recorded at working tree `2394c3e87768a42b10ccda9eda2da47990659f51` (HEAD, docs commit after the Tasks 13–22 queue and the adversarial self-review fixes `710474c`, `882c8e1`, `c61e369`).
+
+### Automated checks at this tree (all green locally)
+
+- [x] `npm test`: 297/297 pass (full suite, local run at `2394c3e`).
+- [x] `npm run verify:build`: green; dist bundle 215.03 kB; 5 occurrences of the `/Business-and-Finance-Club/` base path in `dist/index.html`; manifest description correct in dist.
+- [x] `git diff --check`: clean.
+
+### GitHub Actions and Pages evidence
+
+- [x] Latest green code-commit run: [47039488186](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47039488186) at `c61e369` ("fix: keep the Look Studio controller from reverting onboarding appearance") — build **success**, deploy **success**. Pages served that deployment.
+- [x] Live Pages URL returned HTTP 200 with the correct `<title>` and `manifest.webmanifest` link when checked via `curl` on 2026-12-03: <https://oumark24.github.io/Business-and-Finance-Club/>.
+- [x] Run [47039611652](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47039611652) at `2394c3e` (docs-only diff vs `c61e369`) failed 1/297: `tests/mobile-savings-geometry.test.mjs:209` "browser shutdown stops descendants after the parent exits", a real-Chromium process-lifecycle test that is timing-sensitive on CI runners. Evidence it is a CI-environment flake, not a product regression: the failing commit changes only `PROJECT_AUDIT.md`; the same test passes 3/3 locally at the same tree; it passed in all 11 prior Actions runs. A later commit's run supersedes this; see the follow-up entry added after the next push.
+- [ ] No workflow was edited or manually dispatched; every run above was triggered by a normal push.
+
+### Browser flow QA (automated, headless Chromium via CDP against the local dev server)
+
+Ran 33 automated checks against `vite` dev serving under the real `/Business-and-Finance-Club/` base path, at mobile 390×844 (device emulation) and desktop 1024×800. 32 passed, 1 failed.
+
+- [x] First-run onboarding: form renders, club-goal checkboxes present, alias saved to the **active** member (`display_name` written to the selected fixture), visible after save and after reload (Tasks 14/15).
+- [x] Profile switch `test-student` → `sample-riley` updates the view and persists `active_member_id` across reload (Task 14).
+- [x] Practice marketplace: exact debit (wallet −500 = 2 × ◈2.50), ledger `sales` quantity, buyer `marketplace.purchases`, and activity `marketplace-purchase` entry all update together (atomic); ledger row renders (Task 17).
+- [x] Business draft: submitting a plan persists `businessDraftPlan` with **no wallet change** (no startup/permit charge), and the draft never appears as a tradable marketplace listing (Task 13).
+- [x] Life event: choice preview shows the signed Orb projection (`Preview: +◈60.00 → wallet ◈1,185.00`), and resolving moves the wallet by the projected amount (Task 21).
+- [x] Admin gate: `#admin-nav-tab` visible with the admin profile and class-insights metrics + insight copy render; hidden for student profiles; a direct `#admin` visit while a student leaves admin tools hidden (Task 22/14 boundary).
+- [x] Reset failure path: corrupt `mh-orbs-local-demo-v1` triggers the protected-mode notice ("Saved simulation data in this browser could not be read or cleared…"); with `localStorage.removeItem` refusing, the reset reports "Browser storage would not clear any of the saved stores, so the reset stopped: nothing was cleared and nothing was overwritten" and the corrupt bytes are left intact — non-destructive (Task 20). (Refusal simulated in-browser because Chromium does not otherwise fail `removeItem`; the success path is covered by node tests.)
+- [x] Mobile drawer (390px): toggle visible; keyboard Enter opens it (`data-open="true"`, backdrop shown, `aria-expanded="true"`); keyboard page choice closes it and shows the Activity page; swipe-to-close (touch events) closes it (Task 18).
+- [x] No horizontal overflow on Overview, Savings, Investing, Business, Activity, Profile at 390px and 320px.
+- [x] The dev server serves the app under the Pages base path (`location.pathname === '/Business-and-Finance-Club/'`).
+- [ ] **Failed check (known defect, scheduled for Task 24):** after choosing a page inside the drawer with the keyboard, focus lands on `<body>` instead of returning to the `#nav-toggle` opener (`app.js` `showPortalPage` closes the drawer via `setMobileNav(false)` without `restoreFocus`). Matches the `PROJECT_AUDIT.md` self-review note; now browser-proven. Escape and backdrop-click closes do restore focus.
+
+### What this QA did and did not verify
+
+- [x] Verified: DOM/behavior assertions above, local dev server only.
+- [ ] Not performed: physical-phone checks, screen-reader passes, live-Pages DOM interaction (live site verified only by HTTP 200 + title/manifest + the Actions deploy record), other browser engines.
+- [ ] The `_headers` policy remains inactive on GitHub Pages (unchanged from the earlier record below).
+
 ## Frontend roadmap verification (2026-12-02, local build record)
 
 Records the Task 12 release and content-safety verification of the `TODO.md` frontend queue. At the time this block was written, verification was local-build-only. The exact-main CI and deployment completed afterward and are recorded below; no Pages workflow was manually dispatched.
@@ -16,7 +55,7 @@ Records the Task 12 release and content-safety verification of the `TODO.md` fro
 - [x] `git diff --check`: clean.
 - [x] Task 2 prerequisite chain intact: onboarding profiles, goals, city market, marketplace, banking, progress, and onboarding modules all have focused tests.
 
-### Exact current-main CI and deployment check (2026-12-02)
+### CI and deployment check for commit `ae1a4a2` (2026-12-02; historical — superseded by the Task 23 record above)
 
 - [x] GitHub `main` commit `ae1a4a2a88cdc0925ae89c12f46f07fee220e061` completed [Actions run 46999688315](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/46999688315) successfully. Workflow test output: 276 passed, 0 failed. Curated build/artifact verification, upload, and Pages deployment steps also succeeded.
 - [x] The public Pages URL returned HTTP 200 when checked after that deployment.
