@@ -268,9 +268,11 @@ These tasks were added after reviewing the actual code on `main` at `ae1a4a2a88c
 
 **Prompt:** Implement TODO Task 13 only. Correct the business setup/launch behavior against Task 7’s current draft-until-Task-9 rule. Keep idea submission and planning educational and browser-local, but do not create an operating business or charge startup/permit costs before an approved launch workflow exists. Add focused regression tests for both the saved draft and no-charge/no-launch result. Do not invent Task 9 policy or add a backend. Run the focused tests and `npm run verify:build`, inspect the diff, make one commit, and push it to `main`.
 
-### Task 14 — Make onboarding use the active canonical practice profile (**READY**)
+### Task 14 — Make onboarding use the active canonical practice profile (**DONE** — commit `707ce5a`; controller-navigation 56/56, onboarding-store 9/9, `npm run verify:build` green; pushed 2026-12)
 
 **Goal:** Ensure first-run setup saves the nickname and preferences against the actual local simulation profile the student is using.
+
+**Implementation note:** Deliberately mapped the alias to the selected simulation member (including seeded `test-student`) via the `mh-orbs:local-profile-alias` listener in `app.js`; onboarding records keep the canonical `practice-<memberId>` ID. The test harness now injects `localStorage` so `app.js` resolves onboarding records like a real browser. The harness renders Svelte via SSR without hydration, so the first-run regression test exercises the component's save contract (canonical record + alias event) at the app.js layer.
 
 **Acceptance criteria:**
 - A newly created `practice-*` profile resumes, switches, and reloads with the same nickname/preferences and simulation state.
