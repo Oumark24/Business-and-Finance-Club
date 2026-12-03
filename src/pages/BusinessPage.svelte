@@ -121,6 +121,8 @@
       <p class="form-message" id="marketplace-message" role="status" aria-live="polite"></p>
     </form>
     <div class="business-history-list" id="marketplace-purchases"><div class="empty">No purchases yet.</div></div>
+    <h3 class="economy-policy-label" id="marketplace-ledger-title">Practice market ledger (this browser)</h3>
+    <div class="business-history-list" id="marketplace-ledger"><div class="empty">No practice-market sales in this browser yet.</div></div>
   </section>
 
   <section class="panel business-simulator" id="marketplace-drafts-section" aria-labelledby="marketplace-drafts-title">

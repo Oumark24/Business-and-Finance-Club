@@ -3,13 +3,32 @@ import { test } from 'node:test';
 import {
   MARKET_LISTINGS,
   MARKETPLACE_NOTE,
-  applyPurchase,
+  applyMarketSale,
+  applyPracticeMarketPurchase,
+  emptyMarketLedger,
   emptyMarketplaceState,
   getTradableListing,
+  normalizeMarketLedger,
   normalizeMarketplaceState,
+  quantitySoldFor,
   quotePurchase,
+  remainingMarketStock,
+  seedMarketLedgerFromMembers,
   validateListingDraft
 } from '../src/sim/marketplace.js';
+
+function purchaseInput(overrides = {}) {
+  return {
+    ledger: emptyMarketLedger(),
+    buyerState: emptyMarketplaceState(),
+    buyerWalletCents: 100000,
+    buyerId: 'test-student',
+    listingId: 'fixture-ami-poster',
+    quantity: 1,
+    monthId: '2026-01',
+    ...overrides
+  };
+}
 
 test('fixture listings are fictional, limited, and ordinary trades need no approval', () => {
   assert.ok(MARKET_LISTINGS.length >= 3, 'the local market has several fixture vendors');
@@ -37,37 +56,106 @@ test('listing drafts validate name, kind, price, and stock', () => {
   assert.equal(service.listing.tradable, false, 'drafts are never tradable');
 });
 
-test('purchases conserve cash exactly and deplete the buyer’s own stock tracking', () => {
+test('a successful practice-market sale moves buyer history and seller proceeds together', () => {
   const listing = getTradableListing('fixture-ami-poster');
-  const first = applyPurchase(emptyMarketplaceState(), 'fixture-ami-poster', 1, 100000);
-  assert.equal(first.ok, true);
-  assert.equal(first.totalCents, listing.unitPriceCents);
-  assert.equal(first.state.purchases.length, 1);
-  // Stock is tracked per buyer against the fixture stock of 2.
-  assert.equal(quotePurchase(listing, 1, 2).error, 'out-of-stock');
-  const second = applyPurchase(first.state, 'fixture-ami-poster', 1, 100000);
-  assert.equal(second.ok, true);
-  const third = applyPurchase(second.state, 'fixture-ami-poster', 1, 100000);
-  assert.equal(third.error, 'out-of-stock', 'a sold-out listing cannot sell again');
-  const totals = second.state.purchases.reduce((sum, purchase) => sum + purchase.totalCents, 0);
-  assert.equal(totals, listing.unitPriceCents * 2, 'purchase records conserve the exact cash spent');
+  const input = purchaseInput();
+  const result = applyPracticeMarketPurchase(input);
+  assert.equal(result.ok, true);
+  assert.equal(result.totalCents, listing.unitPriceCents);
+  assert.equal(result.buyerState.purchases.length, 1);
+  assert.deepEqual(result.buyerState.purchases[0], {
+    listingId: 'fixture-ami-poster', quantity: 1, totalCents: listing.unitPriceCents, purchasedAtMonthId: '2026-01'
+  });
+  const sale = result.ledger.sales['fixture-ami-poster'];
+  assert.equal(sale.quantitySold, 1, 'the shared ledger depletes fixture stock once browser-wide');
+  assert.equal(sale.proceedsCents, listing.unitPriceCents, 'the fictional seller is credited the exact amount');
+  assert.deepEqual(sale.entries[0], { buyerId: 'test-student', quantity: 1, totalCents: listing.unitPriceCents, monthId: '2026-01' });
+  assert.equal(remainingMarketStock(result.ledger, listing), listing.stock - 1);
 });
 
-test('insufficient funds, duplicates, and drafts are rejected without partial changes', () => {
-  const state = emptyMarketplaceState();
-  const broke = applyPurchase(state, 'fixture-devon-tutoring', 1, 1499);
+test('fixture stock is shared across local practice profiles', () => {
+  const listing = getTradableListing('fixture-ami-poster');
+  let ledger = emptyMarketLedger();
+  let buyerA = emptyMarketplaceState();
+  let buyerB = emptyMarketplaceState();
+
+  const first = applyPracticeMarketPurchase(purchaseInput({ ledger, buyerState: buyerA, buyerId: 'test-student' }));
+  assert.equal(first.ok, true);
+  ledger = first.ledger;
+  buyerA = first.buyerState;
+
+  const second = applyPracticeMarketPurchase(purchaseInput({ ledger, buyerState: buyerB, buyerId: 'sample-jordan' }));
+  assert.equal(second.ok, true, 'the second local profile can buy while stock remains');
+  ledger = second.ledger;
+  buyerB = second.buyerState;
+
+  const third = applyPracticeMarketPurchase(purchaseInput({ ledger, buyerState: emptyMarketplaceState(), buyerId: 'sample-riley' }));
+  assert.equal(third.error, 'out-of-stock', 'no local profile can buy past the shared fixture stock');
+  assert.equal(remainingMarketStock(ledger, listing), 0);
+  assert.equal(buyerA.purchases.length, 1);
+  assert.equal(buyerB.purchases.length, 1);
+  assert.equal(quantitySoldFor(ledger, 'fixture-ami-poster'), 2);
+  assert.equal(ledger.sales['fixture-ami-poster'].proceedsCents, listing.unitPriceCents * 2);
+});
+
+test('insufficient funds, duplicate submissions past stock, and drafts are rejected without partial changes', () => {
+  const input = purchaseInput({ listingId: 'fixture-devon-tutoring', buyerWalletCents: 1499 });
+  const broke = applyPracticeMarketPurchase(input);
   assert.equal(broke.error, 'insufficient-funds');
   assert.equal(broke.totalCents, 1500);
-  assert.deepEqual(state.purchases, [], 'a rejected purchase changes nothing');
-  assert.equal(applyPurchase(state, 'no-such-listing', 1, 100000).error, 'unknown-listing');
-  assert.equal(applyPurchase(state, 'fixture-maria-lemonade', 0, 100000).error, 'invalid-quantity');
-  assert.equal(applyPurchase(state, 'fixture-maria-lemonade', 99, 100000).error, 'out-of-stock');
-  assert.equal(applyPurchase(state, 'draft-my-idea', 1, 100000).error, 'not-tradable',
+  assert.deepEqual(input.ledger, emptyMarketLedger(), 'a rejected purchase changes no market records');
+  assert.deepEqual(input.buyerState, emptyMarketplaceState(), 'a rejected purchase changes no buyer records');
+
+  // The same submission repeated past the remaining stock changes nothing.
+  const poster = purchaseInput({ quantity: 2 });
+  const sold = applyPracticeMarketPurchase(poster);
+  assert.equal(sold.ok, true);
+  const repeat = applyPracticeMarketPurchase({
+    ...poster, ledger: sold.ledger, buyerState: sold.buyerState, buyerWalletCents: 100000 - sold.totalCents
+  });
+  assert.equal(repeat.error, 'out-of-stock');
+  assert.equal(quantitySoldFor(sold.ledger, 'fixture-ami-poster'), 2, 'the duplicate submission moved no stock');
+
+  assert.equal(applyPracticeMarketPurchase(purchaseInput({ listingId: 'no-such-listing' })).error, 'unknown-listing');
+  assert.equal(applyPracticeMarketPurchase(purchaseInput({ quantity: 0 })).error, 'invalid-quantity');
+  assert.equal(applyPracticeMarketPurchase(purchaseInput({ quantity: 99 })).error, 'out-of-stock');
+  assert.equal(applyPracticeMarketPurchase(purchaseInput({ listingId: 'draft-my-idea' })).error, 'not-tradable',
     'student drafts cannot trade before the launch-review workflow exists');
 });
 
+test('the practice-market ledger normalizes safely and migrates older per-profile purchases', () => {
+  assert.deepEqual(normalizeMarketLedger(null), emptyMarketLedger());
+  const dirty = normalizeMarketLedger({
+    sales: {
+      'fixture-maria-lemonade': {
+        quantitySold: 2, proceedsCents: 500,
+        entries: [{ buyerId: 'test-student', quantity: 1, totalCents: 250, monthId: '2026-01' }, 'junk', { buyerId: 'x', quantity: -1, totalCents: 5 }]
+      },
+      'ghost-listing': { quantitySold: 5, proceedsCents: 100, entries: [] },
+      broken: 'nope'
+    }
+  });
+  assert.deepEqual(Object.keys(dirty.sales), ['fixture-maria-lemonade']);
+  assert.equal(dirty.sales['fixture-maria-lemonade'].entries.length, 1);
+
+  const legacyMembers = [
+    { id: 'test-student', marketplace: { purchases: [{ listingId: 'fixture-maria-lemonade', quantity: 2, totalCents: 500, purchasedAtMonthId: null }] } },
+    { id: 'sample-jordan', marketplace: { purchases: [{ listingId: 'fixture-ami-poster', quantity: 1, totalCents: 800 }] } }
+  ];
+  const seeded = seedMarketLedgerFromMembers(legacyMembers);
+  assert.equal(quantitySoldFor(seeded, 'fixture-maria-lemonade'), 2);
+  assert.equal(seeded.sales['fixture-maria-lemonade'].proceedsCents, 500);
+  assert.equal(quantitySoldFor(seeded, 'fixture-ami-poster'), 1);
+  assert.equal(remainingMarketStock(seeded, getTradableListing('fixture-ami-poster')), 1,
+    'migrated purchases already consumed shared fixture stock');
+
+  const badSale = applyMarketSale(emptyMarketLedger(), { listingId: 'fixture-maria-lemonade', quantity: 0, totalCents: 250 });
+  assert.equal(badSale.error, 'invalid-quantity');
+  assert.deepEqual(badSale.state, emptyMarketLedger());
+});
+
 test('marketplace state is per profile and normalizes safely', () => {
-  const stateA = applyPurchase(emptyMarketplaceState(), 'fixture-maria-lemonade', 1, 100000).state;
+  const result = applyPracticeMarketPurchase(purchaseInput({ listingId: 'fixture-maria-lemonade' }));
   const stateB = emptyMarketplaceState();
   assert.equal(stateB.purchases.length, 0, 'one profile’s purchases do not appear in another profile’s state');
   assert.deepEqual(normalizeMarketplaceState(null), emptyMarketplaceState());

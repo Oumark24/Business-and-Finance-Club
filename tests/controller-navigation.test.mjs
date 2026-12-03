@@ -1902,7 +1902,7 @@ test('the local marketplace sells fixture listings for wallet Orbs and keeps dra
   listingSelect.value = posterId;
   listingSelect.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
   assert.match(browserWindow.document.getElementById('marketplace-quote').textContent, /fictional/i);
-  assert.equal([...quantitySelect.options].map((option) => option.value).join(','), '1,2', 'quantity options follow the remaining fixture stock');
+  assert.equal([...quantitySelect.options].map((option) => option.value).join(','), '1,2', 'quantity options follow the shared fixture stock');
 
   const walletBefore = storedDemo().members.find((member) => member.id === 'test-student').wallet_cents;
   quantitySelect.value = '2';
@@ -1912,20 +1912,46 @@ test('the local marketplace sells fixture listings for wallet Orbs and keeps dra
   assert.equal(afterBuy.marketplace.purchases.length, 1);
   assert.equal(afterBuy.marketplace.purchases[0].totalCents, 1600);
   assert.ok(afterBuy.activity.some((entry) => entry.kind === 'marketplace-purchase' && entry.amount_cents === -1600));
+  assert.equal(storedDemo().practiceMarket.sales[posterId].proceedsCents, 1600,
+    'the fictional fixture seller’s ledger is credited the exact amount');
   assert.match(browserWindow.document.getElementById('marketplace-message').textContent, /this browser only/i);
+  assert.match(browserWindow.document.getElementById('marketplace-ledger').textContent, /credited \(fictional\)/);
 
-  // Stock is exhausted per buyer; a further purchase is rejected without changes.
+  // The same submission repeated past the shared stock is rejected atomically.
   submit('marketplace-buy-form');
-  assert.equal(storedDemo().members.find((member) => member.id === 'test-student').wallet_cents, walletBefore - 1600, 'a sold-out purchase moves no Orbs');
+  const afterRepeat = storedDemo();
+  assert.equal(afterRepeat.members.find((member) => member.id === 'test-student').wallet_cents, walletBefore - 1600,
+    'a sold-out purchase moves no Orbs');
+  assert.equal(afterRepeat.practiceMarket.sales[posterId].proceedsCents, 1600, 'a sold-out purchase credits no proceeds');
   assert.match(browserWindow.document.getElementById('marketplace-message').textContent, /sold out/i);
 
-  // Profile isolation: another profile sees full fixture stock and no purchases.
+  // Stock is shared browser-wide: another profile sees the depletion and cannot buy.
   browserWindow.document.getElementById('demo-persona-select').value = 'sample-jordan';
   browserWindow.document.getElementById('demo-persona-select').dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
   browserWindow.document.getElementById('marketplace-listing').value = posterId;
   browserWindow.document.getElementById('marketplace-listing').dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
-  assert.equal([...browserWindow.document.getElementById('marketplace-quantity').options].length, 2, 'another profile keeps its own stock view');
+  assert.equal([...browserWindow.document.getElementById('marketplace-quantity').options].length, 1,
+    'the second profile sees the stock the first profile already bought');
+  submit('marketplace-buy-form');
+  assert.equal(storedDemo().members.find((member) => member.id === 'sample-jordan').wallet_cents, 125000,
+    'the second profile cannot buy a sold-out fixture listing');
   assert.equal(storedDemo().members.find((member) => member.id === 'sample-jordan').marketplace.purchases.length, 0);
+
+  // Remaining shared stock is still purchasable by the second profile.
+  browserWindow.document.getElementById('marketplace-listing').value = 'fixture-maria-lemonade';
+  browserWindow.document.getElementById('marketplace-listing').dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  browserWindow.document.getElementById('marketplace-quantity').value = '4';
+  submit('marketplace-buy-form');
+  const jordanAfterLemonade = storedDemo().members.find((member) => member.id === 'sample-jordan');
+  assert.equal(jordanAfterLemonade.wallet_cents, 125000 - 1000, 'the second profile buys the remaining shared stock');
+  assert.equal(storedDemo().practiceMarket.sales['fixture-maria-lemonade'].quantitySold, 4);
+  browserWindow.document.getElementById('demo-persona-select').value = 'sample-riley';
+  browserWindow.document.getElementById('demo-persona-select').dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  browserWindow.document.getElementById('marketplace-listing').value = 'fixture-maria-lemonade';
+  browserWindow.document.getElementById('marketplace-listing').dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  submit('marketplace-buy-form');
+  assert.match(browserWindow.document.getElementById('marketplace-message').textContent, /sold out/i,
+    'the lemonade stand is exhausted across two local profiles');
 
   // Drafts save but never become tradable.
   browserWindow.document.getElementById('demo-persona-select').value = 'test-student';
@@ -1942,9 +1968,13 @@ test('the local marketplace sells fixture listings for wallet Orbs and keeps dra
   assert.match(browserWindow.document.querySelector('#marketplace-draft-list').textContent, /Not tradable yet/i);
 
   await reloadAppWithCurrentStorage();
-  const reloadedDrafts = storedDemo().members.find((member) => member.id === 'test-student').marketplace;
-  assert.equal(reloadedDrafts.listings.length, 1, 'drafts persist across reload');
-  assert.equal(reloadedDrafts.purchases.length, 1, 'purchases persist across reload');
+  const reloadedMarket = storedDemo();
+  assert.equal(reloadedMarket.members.find((member) => member.id === 'test-student').marketplace.listings.length, 1,
+    'drafts persist across reload');
+  assert.equal(reloadedMarket.members.find((member) => member.id === 'test-student').marketplace.purchases.length, 1,
+    'purchases persist across reload');
+  assert.equal(reloadedMarket.practiceMarket.sales[posterId].proceedsCents, 1600,
+    'the practice-market ledger persists across reload');
   assert.equal(networkCalls, 0);
 });
 

@@ -121,12 +121,6 @@ export function getTradableListing(listingId) {
   return listing && listing.stock > 0 ? listing : null;
 }
 
-function purchasedQuantityFor(state, listingId) {
-  return state.purchases
-    .filter((purchase) => purchase.listingId === listingId)
-    .reduce((total, purchase) => total + purchase.quantity, 0);
-}
-
 export function quotePurchase(listing, quantity, alreadyPurchased = 0) {
   if (!listing) return { ok: false, error: 'unknown-listing' };
   if (!Number.isSafeInteger(quantity) || quantity <= 0) return { ok: false, error: 'invalid-quantity' };
@@ -134,27 +128,120 @@ export function quotePurchase(listing, quantity, alreadyPurchased = 0) {
   return { ok: true, totalCents: listing.unitPriceCents * quantity, quantity };
 }
 
-export function applyPurchase(state, listingId, quantity, walletCents, purchasedAtMonthId = null) {
-  if (!isRecord(state)) return { ok: false, error: 'invalid-state' };
+// The practice-market ledger is one browser-local record shared by every
+// local profile: fixture stock depletes once browser-wide and the fictional
+// fixture sellers accumulate proceeds here. It never leaves this browser.
+export function emptyMarketLedger() {
+  return { version: MARKETPLACE_SCHEMA_VERSION, sales: {} };
+}
+
+export function normalizeMarketLedger(value) {
+  const source = isRecord(value) ? value : {};
+  const sales = {};
+  if (isRecord(source.sales)) {
+    for (const [listingId, entry] of Object.entries(source.sales)) {
+      if (!LISTING_BY_ID.has(listingId) || !isRecord(entry)) continue;
+      const quantitySold = Number.isSafeInteger(entry.quantitySold) && entry.quantitySold > 0 ? entry.quantitySold : 0;
+      const proceedsCents = Number.isSafeInteger(entry.proceedsCents) && entry.proceedsCents >= 0 ? entry.proceedsCents : 0;
+      const entries = [];
+      if (Array.isArray(entry.entries)) {
+        for (const candidate of entry.entries) {
+          if (!isRecord(candidate)
+            || !Number.isSafeInteger(candidate.quantity) || candidate.quantity <= 0
+            || !Number.isSafeInteger(candidate.totalCents) || candidate.totalCents < 0) continue;
+          entries.push({
+            buyerId: typeof candidate.buyerId === 'string' ? candidate.buyerId : '',
+            quantity: candidate.quantity,
+            totalCents: candidate.totalCents,
+            monthId: typeof candidate.monthId === 'string' ? candidate.monthId : null
+          });
+        }
+      }
+      if (quantitySold > 0 || entries.length) sales[listingId] = { quantitySold, proceedsCents, entries };
+    }
+  }
+  return { version: MARKETPLACE_SCHEMA_VERSION, sales };
+}
+
+export function quantitySoldFor(ledger, listingId) {
+  const sold = ledger?.sales?.[listingId]?.quantitySold;
+  return Number.isSafeInteger(sold) && sold > 0 ? sold : 0;
+}
+
+export function remainingMarketStock(ledger, listing) {
+  if (!listing) return 0;
+  return Math.max(0, listing.stock - quantitySoldFor(ledger, listing.id));
+}
+
+function recordMarketSale(ledger, { listingId, buyerId, quantity, totalCents, monthId }) {
+  const existing = ledger.sales[listingId] ?? { quantitySold: 0, proceedsCents: 0, entries: [] };
+  return {
+    ...ledger,
+    sales: {
+      ...ledger.sales,
+      [listingId]: {
+        quantitySold: existing.quantitySold + quantity,
+        proceedsCents: existing.proceedsCents + totalCents,
+        entries: [...existing.entries, { buyerId, quantity, totalCents, monthId }]
+      }
+    }
+  };
+}
+
+export function applyMarketSale(ledger, sale) {
+  const current = normalizeMarketLedger(ledger);
+  if (!LISTING_BY_ID.has(sale?.listingId)) return { ok: false, error: 'unknown-listing', state: current };
+  if (!Number.isSafeInteger(sale.quantity) || sale.quantity <= 0) return { ok: false, error: 'invalid-quantity', state: current };
+  if (!Number.isSafeInteger(sale.totalCents) || sale.totalCents < 0) return { ok: false, error: 'invalid-amount', state: current };
+  return { ok: true, state: recordMarketSale(current, sale) };
+}
+
+export function seedMarketLedgerFromMembers(members) {
+  // One-time migration for browsers saved before the shared practice-market
+  // ledger existed: their fixture purchases already consumed shared stock.
+  let ledger = emptyMarketLedger();
+  for (const member of Array.isArray(members) ? members : []) {
+    for (const purchase of Array.isArray(member?.marketplace?.purchases) ? member.marketplace.purchases : []) {
+      const listing = LISTING_BY_ID.get(purchase.listingId);
+      if (!listing) continue;
+      ledger = recordMarketSale(ledger, {
+        listingId: listing.id,
+        buyerId: member.id,
+        quantity: purchase.quantity,
+        totalCents: purchase.totalCents,
+        monthId: purchase.purchasedAtMonthId ?? null
+      });
+    }
+  }
+  return ledger;
+}
+
+// One atomic practice-market transaction: either the buyer's funds cover the
+// shared remaining stock and every record moves together (buyer wallet stays
+// with the caller, buyer history plus the seller ledger return here), or
+// nothing changes at all.
+export function applyPracticeMarketPurchase({ ledger, buyerState, buyerWalletCents, buyerId, listingId, quantity, monthId = null }) {
+  const currentLedger = normalizeMarketLedger(ledger);
+  const currentBuyer = normalizeMarketplaceState(buyerState);
   if (String(listingId).startsWith('draft-')) return { ok: false, error: 'not-tradable' };
   const listing = getTradableListing(listingId);
   if (!listing) return { ok: false, error: 'unknown-listing' };
-  const quote = quotePurchase(listing, quantity, purchasedQuantityFor(state, listingId));
-  if (!quote.ok) return quote;
-  if (!Number.isSafeInteger(walletCents) || walletCents < quote.totalCents) {
+  const quote = quotePurchase(listing, quantity, quantitySoldFor(currentLedger, listingId));
+  if (!quote.ok) return { ok: false, error: quote.error };
+  if (!Number.isSafeInteger(buyerWalletCents) || buyerWalletCents < quote.totalCents) {
     return { ok: false, error: 'insufficient-funds', totalCents: quote.totalCents };
   }
-  const purchases = [...state.purchases, {
-    listingId,
-    quantity: quote.quantity,
-    totalCents: quote.totalCents,
-    purchasedAtMonthId
-  }];
+  const sale = applyMarketSale(currentLedger, { listingId, buyerId, quantity: quote.quantity, totalCents: quote.totalCents, monthId });
+  if (!sale.ok) return sale;
   return {
     ok: true,
-    totalCents: quote.totalCents,
-    quantity: quote.quantity,
     listing,
-    state: { version: MARKETPLACE_SCHEMA_VERSION, listings: state.listings, purchases }
+    quantity: quote.quantity,
+    totalCents: quote.totalCents,
+    buyerState: {
+      ...currentBuyer,
+      purchases: [...currentBuyer.purchases, { listingId, quantity: quote.quantity, totalCents: quote.totalCents, purchasedAtMonthId: monthId }]
+    },
+    ledger: sale.state
   };
 }

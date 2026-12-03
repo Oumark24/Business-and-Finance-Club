@@ -57,11 +57,15 @@ import { buildCityMarketLayers, CITY_MARKET_NOTE, NEIGHBORHOOD_MARKET_FIXTURES }
 import {
   MARKET_LISTINGS,
   MARKETPLACE_NOTE,
-  applyPurchase,
+  applyPracticeMarketPurchase,
+  emptyMarketLedger,
   emptyMarketplaceState,
   getTradableListing,
+  normalizeMarketLedger,
   normalizeMarketplaceState,
   quotePurchase,
+  remainingMarketStock,
+  seedMarketLedgerFromMembers,
   validateListingDraft
 } from './src/sim/marketplace.js';
 import {
@@ -242,7 +246,7 @@ function freshDemoState() {
       created_at: now
     }]
   }));
-  return { version: 1, active_member_id: 'test-student', members, market: createFictionalMarket() };
+  return { version: 1, active_member_id: 'test-student', members, market: createFictionalMarket(), practiceMarket: emptyMarketLedger() };
 }
 
 function setStorageNotice() {
@@ -317,7 +321,10 @@ function normalizeDemoState(value) {
     version: 1,
     active_member_id: activeMemberId,
     members,
-    market: normalizeFictionalMarket(value.market)
+    market: normalizeFictionalMarket(value.market),
+    practiceMarket: value.practiceMarket === undefined
+      ? seedMarketLedgerFromMembers(members)
+      : normalizeMarketLedger(value.practiceMarket)
   };
 }
 
@@ -2351,16 +2358,6 @@ function setDemoPersona(memberId) {
   showPortalPage('overview');
 }
 
-function purchasedQuantityFor(member, listingId) {
-  return member.marketplace.purchases
-    .filter((purchase) => purchase.listingId === listingId)
-    .reduce((total, purchase) => total + purchase.quantity, 0);
-}
-
-function remainingStockFor(member, listing) {
-  return listing.stock - purchasedQuantityFor(member, listing.id);
-}
-
 function renderMarketplace() {
   const form = $('marketplace-buy-form');
   if (!form) return;
@@ -2368,11 +2365,11 @@ function renderMarketplace() {
   const quantitySelect = $('marketplace-quantity');
   const previousListing = listingSelect.value;
   const options = MARKET_LISTINGS.map((listing) => {
-    const remaining = remainingStockFor(state.member, listing);
+    const remaining = remainingMarketStock(state.demo.practiceMarket, listing);
     return createOption(
       remaining > 0
         ? `${listing.name} · ${listing.sellerName} · ${formatOrbs(listing.unitPriceCents)} · ${remaining} left`
-        : `${listing.name} · ${listing.sellerName} · sold out for this profile`,
+        : `${listing.name} · ${listing.sellerName} · sold out`,
       listing.id
     );
   });
@@ -2381,12 +2378,13 @@ function renderMarketplace() {
   listingSelect.value = selected;
   updateMarketplaceQuantityOptions(quantitySelect, selected, Number(quantitySelect.value) || 1);
   renderMarketplacePurchases();
+  renderMarketplaceLedger();
   renderMarketplaceDrafts();
 }
 
 function updateMarketplaceQuantityOptions(quantitySelect, listingId, preferred = 1) {
   const listing = getTradableListing(listingId);
-  const remaining = listing ? remainingStockFor(state.member, listing) : 0;
+  const remaining = listing ? remainingMarketStock(state.demo.practiceMarket, listing) : 0;
   const quantities = remaining > 0
     ? Array.from({ length: remaining }, (_, index) => index + 1)
     : [0];
@@ -2395,7 +2393,7 @@ function updateMarketplaceQuantityOptions(quantitySelect, listingId, preferred =
   const quote = $('marketplace-quote');
   if (!listing || remaining <= 0) {
     quote.textContent = remaining <= 0
-      ? 'This listing is sold out for this profile. Fixture stock is limited per buyer in this browser.'
+      ? 'This listing is sold out in this browser’s practice market. Fixture stock is shared by every local profile here.'
       : 'Choose a listing to see the fictional price.';
     return;
   }
@@ -2454,26 +2452,52 @@ function renderMarketplaceDrafts() {
   list.replaceChildren(fragment);
 }
 
+function renderMarketplaceLedger() {
+  const list = $('marketplace-ledger');
+  if (!list) return;
+  const rows = [];
+  for (const listing of MARKET_LISTINGS) {
+    const sale = state.demo.practiceMarket.sales[listing.id];
+    if (!sale) continue;
+    const row = document.createElement('div');
+    row.className = 'business-history-row';
+    const info = document.createElement('div');
+    info.className = 'business-history-info';
+    info.textContent = `${listing.sellerName} · ${listing.name}: ${sale.quantitySold} sold`;
+    const amount = document.createElement('strong');
+    amount.textContent = `${formatOrbs(sale.proceedsCents)} credited (fictional)`;
+    row.append(info, amount);
+    rows.push(row);
+  }
+  if (!rows.length) {
+    list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No practice-market sales in this browser yet.' }));
+    return;
+  }
+  list.replaceChildren(...rows);
+}
+
 function onMarketplaceBuy(event) {
   event.preventDefault();
   const listingId = $('marketplace-listing').value;
   const quantity = Number($('marketplace-quantity').value);
   const listing = getTradableListing(listingId);
-  if (listing && remainingStockFor(state.member, listing) <= 0) {
-    setMessage('marketplace-message', 'That listing is sold out for this profile in this browser; nothing was changed.', 'error');
+  if (listing && remainingMarketStock(state.demo.practiceMarket, listing) <= 0) {
+    setMessage('marketplace-message', 'That listing is sold out in this browser’s practice market; nothing was changed.', 'error');
     return;
   }
-  const result = applyPurchase(
-    state.member.marketplace,
+  const result = applyPracticeMarketPurchase({
+    ledger: state.demo.practiceMarket,
+    buyerState: state.member.marketplace,
+    buyerWalletCents: state.member.wallet_cents,
+    buyerId: state.member.id,
     listingId,
     quantity,
-    state.member.wallet_cents,
-    normalizeEconomyProfile(state.member.economy).currentMonthId
-  );
+    monthId: normalizeEconomyProfile(state.member.economy).currentMonthId
+  });
   if (!result.ok) {
     const messages = {
       'insufficient-funds': `This profile’s wallet has only ${formatOrbs(state.member.wallet_cents)}; the purchase needs ${formatOrbs(result.totalCents)}. No Orbs were moved.`,
-      'out-of-stock': 'That listing is sold out for this profile in this browser; nothing was changed.',
+      'out-of-stock': 'That listing is sold out in this browser’s practice market; nothing was changed.',
       'invalid-quantity': 'Choose a quantity of at least one.',
       'not-tradable': 'Draft listings cannot trade until the planned launch-review workflow exists.',
       'unknown-listing': 'That listing is not available; nothing was changed.'
@@ -2482,10 +2506,11 @@ function onMarketplaceBuy(event) {
     return;
   }
   state.member.wallet_cents -= result.totalCents;
-  state.member.marketplace = result.state;
+  state.member.marketplace = result.buyerState;
+  state.demo.practiceMarket = result.ledger;
   addActivity(state.member, 'marketplace-purchase', `Bought ${result.listing.name} from ${result.listing.sellerName} (fictional)`, -result.totalCents);
   renderLocalState();
-  setMessage('marketplace-message', `Practice purchase complete in this browser only: −${formatOrbs(result.totalCents)}. No real money, delivery, or contact was involved.`, 'success');
+  setMessage('marketplace-message', `Practice purchase complete in this browser only: −${formatOrbs(result.totalCents)}; ${result.listing.sellerName}’s fictional ledger credited ${formatOrbs(result.totalCents)}. No real money, delivery, or contact was involved.`, 'success');
 }
 
 function onMarketplaceDraftSubmit(event) {
