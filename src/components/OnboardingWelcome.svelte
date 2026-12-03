@@ -2,8 +2,11 @@
   import { onMount } from 'svelte';
   import {
     ACCENTS, BOROUGHS, CAREERS, GOALS, LEARNING_INTERESTS, NEIGHBORHOODS,
-    createPracticeProfile, loadOnboardingState, saveOnboardingState
+    createPracticeProfile, loadOnboardingState, lookPreferencesForOnboarding,
+    saveOnboardingState
   } from '../features/onboarding/store.js';
+  import { applyPreferences } from '../features/look-studio/apply.js';
+  import { loadPreferences, savePreferences } from '../features/look-studio/store.js';
 
   let expanded = $state(false);
   let dismissed = $state(false);
@@ -61,6 +64,15 @@
     messageIsError = true;
   }
 
+  // Appearance flows through the same Look Studio preferences as manual
+  // edits: saved device-wide in this browser and applied to the document.
+  function applyAppearance() {
+    try {
+      const lookResult = savePreferences(lookPreferencesForOnboarding(loadPreferences(), { accent, mode }));
+      if (lookResult.ok) applyPreferences(document.documentElement, lookResult.preferences);
+    } catch { /* Keep the current look when the browser blocks the change. */ }
+  }
+
   function toggleGoal(value) {
     if (goals.includes(value)) { goals = goals.filter((item) => item !== value); return; }
     goals = [...goals, value];
@@ -113,6 +125,7 @@
     profiles.push(profile);
     const result = saveOnboardingState({ profiles, lastProfileId: profile.id });
     if (!result.ok) { setHint('This browser blocked saving, so the setup applies to this visit only.'); return; }
+    applyAppearance();
     savedPartial = true;
     savedPartialAlias = profile.alias;
     expanded = false;
@@ -134,6 +147,7 @@
     profiles.push(profile);
     const result = saveOnboardingState({ profiles, lastProfileId: profile.id });
     if (!result.ok) { setHint('This browser blocked saving, so the setup applies to this visit only.'); return; }
+    applyAppearance();
     savedAlias = profile.alias;
     savedPartial = false;
     savedPartialAlias = '';

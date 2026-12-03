@@ -144,6 +144,20 @@ export function createPracticeProfile(input = {}) {
   });
 }
 
+// Onboarding appearance maps onto the existing Look Studio preferences: the
+// chosen accent becomes the primary color and the mode applies device-wide,
+// exactly like a Look Studio edit. Unrecognized values leave the look as-is.
+export function lookPreferencesForOnboarding(preferences, { accent, mode } = {}) {
+  const next = {
+    ...(preferences ?? {}),
+    global: { ...(preferences?.global ?? {}), colors: { ...(preferences?.global?.colors ?? {}) } }
+  };
+  const color = ACCENTS.find((item) => item.id === accent)?.color;
+  if (color) next.global.colors.primary = color;
+  if (mode === 'light' || mode === 'dark') next.global.mode = mode;
+  return next;
+}
+
 export function normalizeOnboardingState(value) {
   const candidates = Array.isArray(value) ? value : (Array.isArray(value?.profiles) ? value.profiles : []);
   const profiles = [];

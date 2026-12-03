@@ -17,6 +17,7 @@ import {
   saveOnboardingState
 } from '../src/features/onboarding/store.js';
 import { getLifeEventById as LIFE_EVENT_BY_ID } from '../src/sim/life-events.js';
+import { DEFAULT_PREFERENCES, loadPreferences, savePreferences } from '../src/features/look-studio/store.js';
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url));
 const configFile = fileURLToPath(new URL('../vite.config.js', import.meta.url));
@@ -1667,6 +1668,38 @@ test('first-run onboarding saves alias and preferences to the active simulation 
   assert.deepEqual(loadOnboardingState(browserWindow.localStorage).state.profiles.find((profile) => profile.id === 'practice-test-student').goals,
     ['positive-cash-flow', 'one-month-reserve', 'stress-test'],
     'switching profiles does not cross-apply goal selections');
+  assert.equal(networkCalls, 0);
+});
+
+test('the saved Look Studio appearance applies on load and stays device-wide across profiles', async () => {
+  await reloadAppWithCurrentStorage();
+  const preferences = loadPreferences(browserWindow.localStorage);
+  preferences.global.mode = 'light';
+  preferences.global.colors.primary = '#b9a8ec';
+  assert.equal(savePreferences(preferences, browserWindow.localStorage).ok, true);
+
+  await reloadAppWithCurrentStorage();
+  const root = browserWindow.document.documentElement;
+  assert.equal(root.dataset.lookMode, 'light', 'the saved look applies on load, not only inside Look Studio');
+  assert.equal(root.dataset.lookResolvedMode, 'light');
+  assert.equal(root.style.getPropertyValue('--look-color-primary'), '#b9a8ec');
+  assert.equal(JSON.parse(browserWindow.localStorage.getItem(LOOK_KEY)).global.colors.primary, '#b9a8ec',
+    'the applied values remain the valid Look Studio preferences');
+
+  const select = browserWindow.document.getElementById('demo-persona-select');
+  select.value = 'sample-jordan';
+  select.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  assert.equal(browserWindow.document.documentElement.dataset.lookMode, 'light',
+    'switching profiles does not change the device-wide look');
+  assert.equal(networkCalls, 0);
+});
+
+test('a visit without saved look preferences applies the Look Studio defaults', async () => {
+  browserWindow.localStorage.removeItem(LOOK_KEY);
+  await reloadAppWithCurrentStorage();
+  const root = browserWindow.document.documentElement;
+  assert.equal(root.dataset.lookMode, DEFAULT_PREFERENCES.global.mode);
+  assert.equal(root.style.getPropertyValue('--look-color-primary'), DEFAULT_PREFERENCES.global.colors.primary);
   assert.equal(networkCalls, 0);
 });
 

@@ -1,5 +1,7 @@
 import { ArrowLeftRight, ArrowRightLeft, Banknote, ChartNoAxesCombined, createIcons, House, Receipt, ShoppingBasket, TrainFront } from 'lucide';
 import { mountPageRouter, pageFromUrl, urlWithPage } from './src/lib/page-routes.js';
+import { applyPreferences } from './src/features/look-studio/apply.js';
+import { loadPreferences } from './src/features/look-studio/store.js';
 import {
   BOROUGH_POLICIES,
   DEFAULT_BOROUGH_ID,
@@ -2743,6 +2745,9 @@ function initialize() {
   document.querySelectorAll('[data-member-nav-group]').forEach((group) => { group.hidden = false; });
   $('demo-persona-select').value = state.member.id;
   setStorageNotice();
+  // Re-apply the saved Look Studio appearance on every visit, so onboarding
+  // and Look Studio choices survive reloads on any page.
+  applyPreferences(document.documentElement, loadPreferences(), pageFromUrl(window.location.href));
   renderAll();
   mountPageRouter({ root: $('portal-view'), onPageChange: showPortalPage });
   showPortalPage(pageFromUrl(window.location.href));

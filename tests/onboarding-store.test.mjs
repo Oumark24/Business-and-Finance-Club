@@ -5,7 +5,9 @@ import {
   LEARNING_INTERESTS,
   ONBOARDING_STORAGE_KEY,
   ONBOARDING_LAST_PROFILE_KEY,
+  ACCENTS,
   createPracticeProfile,
+  lookPreferencesForOnboarding,
   normalizeOnboardingState,
   loadOnboardingState,
   saveOnboardingState
@@ -160,4 +162,30 @@ test('incomplete progress saves, resumes with its selections, and stays separate
   assert.equal(finished.ok, true);
   assert.equal(finished.state.profiles[0].completed, true, 'resuming and finishing completes the setup');
   assert.equal(finished.state.profiles.find((profile) => profile.id === 'practice-two').alias, 'Kai', 'other profiles stay untouched');
+});
+
+test('onboarding appearance maps onto the existing Look Studio preferences', () => {
+  const base = {
+    schemaVersion: 1,
+    global: { mode: 'dark', colors: { primary: '#e8c477', secondary: '#8bb4cf', accent: '#8ed0cb' }, radius: 16 },
+    pageOverrides: {},
+    presets: []
+  };
+  const mapped = lookPreferencesForOnboarding(base, { accent: 'violet', mode: 'light' });
+  assert.equal(mapped.global.mode, 'light', 'the chosen mode applies device-wide');
+  assert.equal(mapped.global.colors.primary, ACCENTS.find((item) => item.id === 'violet').color);
+  assert.equal(mapped.global.colors.secondary, '#8bb4cf', 'colors the student did not choose stay as they were');
+  assert.equal(mapped.global.radius, 16, 'the rest of the Look Studio settings stay untouched');
+  assert.equal(base.global.mode, 'dark', 'the mapping never mutates the saved preferences');
+});
+
+test('unrecognized onboarding appearance values leave the Look Studio preferences as they are', () => {
+  const base = {
+    schemaVersion: 1,
+    global: { mode: 'dark', colors: { primary: '#e8c477', secondary: '#8bb4cf', accent: '#8ed0cb' } },
+    pageOverrides: {},
+    presets: []
+  };
+  const mapped = lookPreferencesForOnboarding(base, { accent: 'neon', mode: 'system' });
+  assert.deepEqual(mapped, base);
 });
