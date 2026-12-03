@@ -11,6 +11,7 @@
 - Do not add a backend, authentication, remote data, or real identity mapping in this queue. Never put actual participant names, contacts, IDs, financial data, or addresses into browser storage or fixtures.
 - If a focused check fails, investigate the cause before changing code. After two distinct reasonable hypotheses fail, stop rather than cycling retries; report the exact command/error, the smallest blocker/decision, and the last green commit. If your partial changes cannot be made green safely, revert only your own uncommitted task changes after confirming their diff; never undo earlier work.
 - Keep commits small and independently pushable. Run `npm test` and `npm run verify:build` at the milestones named in tasks and before final handoff. Do not run repeated full suites when focused tests answer the question.
+- Full-suite `npm test` runs the real-Chromium tests in `tests/mobile-savings-geometry.test.mjs` in parallel with everything else; under load they can fail spuriously (process-tree shutdown, DevTools `connectToPage`). Observed 2026-12-02: 2 such failures in one full run, while the file passed 10/10 alone both at the pre-change HEAD and with the changes in flight, and a full-suite rerun was 285/285. Before treating those two tests as regressions, rerun the file alone; only investigate further if the failure reproduces in isolation.
 
 ## Verified current baseline (already present; not new queue tasks)
 
@@ -317,7 +318,7 @@ These tasks were added after reviewing the actual code on `main` at `ae1a4a2a88c
 
 **Prompt:** Implement TODO Task 16 only. Wire onboarding’s accent and mode to the current Look Studio settings so the chosen appearance truly applies and persists. Preserve the existing customizable liquid-glass direction and reset contract. Pick a consistent, testable profile-versus-device scope based on the existing Look Studio contract; do not create a second active theme store. Add tests for actual application and reload. No backend or broad restyle.
 
-### Task 17 — Balance fictional fixture marketplace transactions (**READY**)
+### Task 17 — Balance fictional fixture marketplace transactions (**DONE** — commit `1ff090e`)
 
 **Goal:** Make the local fixture-purchase path financially and inventory-consistent without pretending students on different devices share a market.
 
@@ -331,6 +332,8 @@ These tasks were added after reviewing the actual code on `main` at `ae1a4a2a88c
 **Likely files:** `src/sim/marketplace.js`, `app.js`, local market-state storage boundary, `tests/marketplace.test.mjs`, `tests/controller-navigation.test.mjs`.
 
 **Prompt:** Implement TODO Task 17 only. Fix the buyer-only fixture transaction and per-buyer stock flaw using an explicit, small browser-local practice-market ledger. Keep the counterparties fictional, ordinary fixture trades instant, and new student listings as drafts until Task 9. Ensure buyer debit, seller proceeds, stock, histories, and activities move consistently and idempotently; keep failure atomic in the model. Do not claim cross-device sharing or add a backend. Add focused tests for two local profiles and all failure paths.
+
+**Evidence (commit `1ff090e`):** `src/sim/marketplace.js` adds a browser-local practice-market ledger (`emptyMarketLedger`, `normalizeMarketLedger`, `remainingMarketStock`, `seedMarketLedgerFromMembers`) and atomic `applyPracticeMarketPurchase` that moves buyer wallet, buyer history, shared stock, and the fictional seller ledger together or not at all; drafts stay untradable and ordinary trades need no approval. `app.js` uses the shared ledger for stock views, the buy handler, and a new aggregated “Practice market ledger (this browser)” section on the Business page (fictional proceeds only; no cross-device claims). Migration seeds the ledger from purchases saved before it existed. `tests/marketplace.test.mjs` (7 tests) covers atomic success, seller credit, cross-profile stock exhaustion, insufficient funds, duplicate submission, draft rejection, normalization, and legacy migration; `tests/controller-navigation.test.mjs` (58 tests) exercises the UI flow across two profiles and reloads. Checks: `node --test tests/marketplace.test.mjs` 7/7; `node --test tests/controller-navigation.test.mjs` 58/58; `npm test` 285/285 (EXIT 0; one earlier run had 2 flaky real-Chromium failures in `tests/mobile-savings-geometry.test.mjs` — both passed when the file ran alone at the pre-change HEAD and with these changes, and the full suite was green on rerun, so they were parallel-launch contention, not a regression); `npm run verify:build` green; `git diff --check` clean.
 
 ### Task 18 — Keep the mobile drawer gesture-first and accessible (**READY**)
 
