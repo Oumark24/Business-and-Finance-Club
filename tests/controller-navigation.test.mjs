@@ -1177,7 +1177,7 @@ test('resetting simulation data restores fictional defaults, preserves scenario 
   browserWindow.localStorage.removeItem(SHARED_SCENARIO_STORAGE_KEY);
 });
 
-test('business startup and permit affordability are checked before launch while legacy ideas and economy data survive', async () => {
+test('a business plan submission saves an unlaunched draft without charging or creating a business', async () => {
   const before = storedDemo();
   const legacy = before.members.find((member) => member.id === 'test-student');
   delete legacy.business;
@@ -1191,38 +1191,58 @@ test('business startup and permit affordability are checked before launch while 
   }];
   const oldProposals = structuredClone(legacy.proposals);
   const oldEconomy = structuredClone(legacy.economy);
+  const oldActivity = structuredClone(legacy.activity);
   updateStoredDemo((demo) => Object.assign(demo.members.find((member) => member.id === 'test-student'), legacy));
 
   submit('business-setup-form');
   let saved = storedDemo().members.find((member) => member.id === 'test-student');
-  assert.equal(saved.wallet_cents, 74999);
-  assert.equal(saved.business, null, 'a one-Orb shortfall does not create a business or partly charge setup');
-  assert.deepEqual(saved.proposals, oldProposals);
-  assert.match(browserWindow.document.getElementById('business-message').textContent, /needs ◈750\.00.*wallet.*◈749\.99/i);
-
-  updateStoredDemo((demo) => { demo.members.find((member) => member.id === 'test-student').wallet_cents = 75000; });
-  submit('business-setup-form');
-  saved = storedDemo().members.find((member) => member.id === 'test-student');
-  assert.equal(saved.wallet_cents, 0);
-  assert.equal(saved.business.startupCostCents, 60000);
-  assert.equal(saved.business.permitFeeCents, 15000);
-  assert.equal(saved.business.cashCents, 0);
-  assert.equal(saved.business.createdMonthId, '2026-11');
+  assert.equal(saved.wallet_cents, 74999, 'saving a draft never debits the wallet');
+  assert.equal(saved.business, null, 'a plan submission does not create an operating business');
+  assert.equal(saved.businessDraftPlan.startupCostCents, 60000);
+  assert.equal(saved.businessDraftPlan.permitFeeCents, 15000);
+  assert.equal(saved.businessDraftPlan.name, 'Bronx Coffee Cart');
   assert.deepEqual(saved.proposals, oldProposals);
   assert.equal(saved.economy.currentMonthId, oldEconomy.currentMonthId);
   assert.deepEqual(saved.economy.history, oldEconomy.history);
-  assert.ok(saved.activity.some((entry) => entry.kind === 'business-startup' && entry.amount_cents === -75000));
+  assert.deepEqual(
+    saved.activity.filter((entry) => entry.kind === 'business-startup'),
+    [],
+    'a draft records no startup activity'
+  );
+  assert.match(browserWindow.document.getElementById('business-message').textContent, /draft/i);
+  assert.match(browserWindow.document.getElementById('business-message').textContent, /no setup or permit costs were charged/i);
+  assert.equal(browserWindow.document.getElementById('business-submit').textContent, 'Save draft plan');
+
+  browserWindow.document.getElementById('business-name').value = 'Sunset Bake Sale';
+  submit('business-setup-form');
+  saved = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(saved.wallet_cents, 74999);
+  assert.equal(saved.business, null);
+  assert.equal(saved.businessDraftPlan.name, 'Sunset Bake Sale');
+
   await reloadAppWithCurrentStorage();
   saved = storedDemo().members.find((member) => member.id === 'test-student');
-  assert.equal(saved.wallet_cents, 0);
-  assert.equal(saved.business.id, 'business-' + saved.business.id.split('business-')[1]);
+  assert.equal(saved.wallet_cents, 74999, 'the draft survives reload with no charge');
+  assert.equal(saved.business, null);
+  assert.equal(saved.businessDraftPlan.name, 'Sunset Bake Sale');
+  assert.equal(browserWindow.document.getElementById('business-name').value, 'Sunset Bake Sale');
+  assert.equal(browserWindow.document.getElementById('business-submit').textContent, 'Save draft plan');
   assert.deepEqual(saved.proposals, oldProposals);
   assert.equal(networkCalls, 0);
 });
 
 test('monthly business P&L settles exactly once with household cash flow and persists across reloads', async () => {
-  updateStoredDemo((demo) => { demo.members.find((member) => member.id === 'test-student').savings_cents = 150000; });
-  submit('business-setup-form');
+  updateStoredDemo((demo) => {
+    const student = demo.members.find((member) => member.id === 'test-student');
+    student.savings_cents = 150000;
+    student.business = {
+      version: 1, id: 'business-seeded', name: 'Bronx Coffee Cart',
+      startupCostCents: 60000, permitFeeCents: 15000, monthlyRentCents: 30000,
+      supplyCostPerSaleCents: 120, sellingPriceCents: 400, expectedSalesPerMonth: 330,
+      staffCount: 1, monthlyPayPerStaffCents: 25000,
+      cashCents: 0, createdMonthId: '2026-11', lastSettledMonthId: '2026-11', settlements: []
+    };
+  });
   assert.equal(browserWindow.document.getElementById('business-revenue').textContent, '◈1,320.00');
   assert.equal(browserWindow.document.getElementById('business-supplies').textContent, '−◈396.00');
   assert.equal(browserWindow.document.getElementById('business-rent').textContent, '−◈300.00');
@@ -1231,10 +1251,10 @@ test('monthly business P&L settles exactly once with household cash flow and per
 
   browserWindow.document.getElementById('economy-advance-button').click();
   let saved = storedDemo().members.find((member) => member.id === 'test-student');
-  assert.equal(saved.wallet_cents, 116500, 'household cash flow posts while business profit stays in business cash');
+  assert.equal(saved.wallet_cents, 191500, 'household cash flow posts while business profit stays in business cash');
   assert.equal(saved.savings_cents, 150250, 'the existing savings interest loop still settles');
   assert.equal(saved.economy.currentMonthId, '2026-12');
-  assert.equal(saved.economy.history[0].closingWalletCents, 116500);
+  assert.equal(saved.economy.history[0].closingWalletCents, 191500);
   assert.equal(saved.business.cashCents, 37400);
   assert.equal(saved.business.settlements.length, 1);
   assert.deepEqual(Object.fromEntries(['monthId', 'revenueCents', 'suppliesCents', 'rentCents', 'staffCostCents', 'operatingCostsCents', 'netProfitCents', 'ownerContributionCents', 'closingCashCents'].map((key) => [key, saved.business.settlements[0][key]])), {
@@ -1270,7 +1290,15 @@ test('monthly business P&L settles exactly once with household cash flow and per
 
 test('an unaffordable business loss blocks the month and awards no career progress', () => {
   const marketBeforeFailedPost = JSON.stringify(storedDemo().market);
-  submit('business-setup-form');
+  updateStoredDemo((demo) => {
+    demo.members.find((member) => member.id === 'test-student').business = {
+      version: 1, id: 'business-seeded', name: 'Bronx Coffee Cart',
+      startupCostCents: 60000, permitFeeCents: 15000, monthlyRentCents: 30000,
+      supplyCostPerSaleCents: 120, sellingPriceCents: 400, expectedSalesPerMonth: 330,
+      staffCount: 1, monthlyPayPerStaffCents: 25000,
+      cashCents: 0, createdMonthId: '2026-11', lastSettledMonthId: '2026-11', settlements: []
+    };
+  });
   const walletAfterLaunch = storedDemo().members.find((member) => member.id === 'test-student').wallet_cents;
   browserWindow.document.getElementById('business-monthly-rent').value = '2000.00';
   browserWindow.document.getElementById('business-monthly-sales').value = '0';

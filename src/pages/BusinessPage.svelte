@@ -4,7 +4,7 @@
       <div>
         <p class="business-kicker">LOCAL BUSINESS · FICTIONAL PRACTICE</p>
         <h2 id="business-simulator-title">My business</h2>
-        <p class="card-intro">Set up a small neighborhood business, estimate a monthly profit-and-loss statement, then settle it with the next game month. All figures are fictional Orbs, not current NYC prices.</p>
+        <p class="card-intro">Plan a small neighborhood business and estimate a monthly profit-and-loss statement. New plans stay as unlaunched drafts; only an already-approved business settles with the next game month. All figures are fictional Orbs, not current NYC prices.</p>
       </div>
       <span class="pill">One local business</span>
     </div>
@@ -27,7 +27,7 @@
           </div>
         </div>
         <div class="business-launch-summary" id="business-launch-summary">
-          <span>Launch cost · setup + permit</span>
+          <span>Estimated launch cost · setup + permit · nothing charged while your plan is a draft</span>
           <strong id="business-launch-cost">◈750.00</strong>
         </div>
         <div class="business-active-summary" id="business-active-summary" hidden>
@@ -65,9 +65,9 @@
           </div>
         </div>
 
-        <p class="business-form-note">Startup and permits are charged once when you launch. The monthly P&amp;L includes sales, supplies, rent, and staff pay; it is pre-tax and does not add business taxes or loans.</p>
-        <p class="muted small" id="business-local-note">This setup saves and runs in this browser only; nothing is sent to the club.</p>
-        <button class="btn btn-primary full" type="submit" id="business-submit">Launch · ◈750.00</button>
+        <p class="business-form-note">Your plan is saved as an unlaunched draft: no business opens and no setup or permit Orbs are charged until the owner-approved launch-review workflow exists. The monthly P&amp;L includes sales, supplies, rent, and staff pay; it is pre-tax and does not add business taxes or loans.</p>
+        <p class="muted small" id="business-local-note">This draft saves and runs in this browser only; nothing is sent to the club.</p>
+        <button class="btn btn-primary full" type="submit" id="business-submit">Save draft plan</button>
         <p class="form-message" id="business-message" role="status" aria-live="polite"></p>
       </form>
 

@@ -32,7 +32,6 @@ import {
 import {
   DEFAULT_BUSINESS_PLAN,
   calculateBusinessMonthlyResult,
-  createBusinessProfile,
   normalizeBusinessProfile,
   simulateBusinessMonth,
   validateBusinessPlan
@@ -273,6 +272,11 @@ function saveDemoState() {
   return state.storageAvailable;
 }
 
+function normalizeBusinessDraftPlan(value) {
+  if (!value || typeof value !== 'object') return null;
+  try { return validateBusinessPlan(value); } catch { return null; }
+}
+
 function normalizeDemoState(value) {
   if (!value || value.version !== 1 || !Array.isArray(value.members)) return null;
   const members = value.members.filter((member) => member && typeof member.id === 'string');
@@ -298,6 +302,7 @@ function normalizeDemoState(value) {
     member.activity = Array.isArray(member.activity) ? member.activity : [];
     member.economy = normalizeEconomyProfile(member.economy);
     member.business = normalizeBusinessProfile(member.business);
+    member.businessDraftPlan = member.business ? null : normalizeBusinessDraftPlan(member.businessDraftPlan);
     member.lifeBackground = normalizeLifeBackground(member.lifeBackground);
     member.lifeEvents = normalizeLifeEventState(member.lifeEvents);
     member.marketplace = normalizeMarketplaceState(member.marketplace);
@@ -797,7 +802,7 @@ function renderBusiness() {
     businessDraft = { ...business };
     businessDraftMemberId = state.member.id;
   } else if (!businessDraft || businessDraftMemberId !== state.member.id) {
-    businessDraft = { ...DEFAULT_BUSINESS_PLAN };
+    businessDraft = normalizeBusinessDraftPlan(state.member.businessDraftPlan) || { ...DEFAULT_BUSINESS_PLAN };
     businessDraftMemberId = state.member.id;
   }
   const plan = business || businessDraft;
@@ -820,13 +825,15 @@ function renderBusiness() {
   $('business-month-link-wrap').hidden = !isActive;
   $('business-history-section').hidden = !isActive;
   $('business-launch-cost').textContent = formatOrbs(startupTotalCents);
-  $('business-launch-summary').querySelector('span').textContent = `Launch cost ${formatOrbs(startupTotalCents)} · wallet ${formatOrbs(state.member.wallet_cents)} · remaining after launch ${formatOrbs(Math.max(0, state.member.wallet_cents - startupTotalCents))}`;
+  $('business-launch-summary').querySelector('span').textContent = isActive
+    ? `Launch cost ${formatOrbs(startupTotalCents)} · wallet ${formatOrbs(state.member.wallet_cents)} · remaining after launch ${formatOrbs(Math.max(0, state.member.wallet_cents - startupTotalCents))}`
+    : `Estimated launch cost ${formatOrbs(startupTotalCents)} · saved as a draft · nothing charged yet`;
   $('business-startup-record').textContent = formatOrbs(business ? business.startupCostCents + business.permitFeeCents : startupTotalCents);
   $('business-cash-balance').textContent = formatOrbs(business?.cashCents || 0);
   $('business-created-month').textContent = business ? formatGameMonth(business.createdMonthId) : 'Not started';
   $('business-last-month').textContent = business?.settlements[0]
     ? formatGameMonth(business.settlements[0].monthId) : 'No month posted';
-  $('business-submit').textContent = isActive ? 'Save plan' : `Launch · ${formatOrbs(startupTotalCents)}`;
+  $('business-submit').textContent = isActive ? 'Save plan' : 'Save draft plan';
   renderBusinessForecast(plan, business);
   renderBusinessHistory(business);
 }
@@ -840,8 +847,10 @@ function onBusinessPlanInput() {
     }
     const startupTotalCents = plan.startupCostCents + plan.permitFeeCents;
     $('business-launch-cost').textContent = formatOrbs(startupTotalCents);
-    $('business-launch-summary').querySelector('span').textContent = `Launch cost · setup + permit · wallet ${formatOrbs(state.member.wallet_cents)}`;
-    $('business-submit').textContent = state.member.business ? 'Save plan' : `Launch · ${formatOrbs(startupTotalCents)}`;
+    $('business-launch-summary').querySelector('span').textContent = state.member.business
+      ? `Launch cost · setup + permit · wallet ${formatOrbs(state.member.wallet_cents)}`
+      : `Estimated launch cost · setup + permit · nothing charged while your plan is a draft`;
+    $('business-submit').textContent = state.member.business ? 'Save plan' : 'Save draft plan';
     renderBusinessForecast(plan, normalizeBusinessProfile(state.member.business));
     setMessage('business-message', '');
   } catch (error) {
@@ -2245,20 +2254,13 @@ function onBusinessSubmit(event) {
     return;
   }
 
-  const startupTotalCents = plan.startupCostCents + plan.permitFeeCents;
-  if (state.member.wallet_cents < startupTotalCents) {
-    setMessage('business-message', `Launching needs ${formatOrbs(startupTotalCents)} for setup and permits; your wallet has ${formatOrbs(state.member.wallet_cents)}. No money moved and no business was created.`, 'error');
-    return;
-  }
-  const economy = normalizeEconomyProfile(state.member.economy);
-  let business;
-  try { business = createBusinessProfile({ id: createId('business'), currentMonthId: economy.currentMonthId, plan }); }
-  catch (error) { setMessage('business-message', error.message || 'This business could not be launched.', 'error'); return; }
-  state.member.wallet_cents -= startupTotalCents;
-  state.member.business = business;
-  addActivity(state.member, 'business-startup', `${plan.name} launched in ${formatGameMonth(economy.currentMonthId)} · setup ${formatOrbs(plan.startupCostCents)} + permit ${formatOrbs(plan.permitFeeCents)}`, -startupTotalCents);
-  renderLocalState(`Launched ${plan.name} in this browser. The fictional setup and permit costs were paid from the local wallet; no real money moved.`);
-  setMessage('business-message', `${plan.name} is open. Its first monthly revenue and costs will settle with the next game month.`, 'success');
+  // TODO Task 9 is owner-blocked: there is no approved launch-review workflow yet,
+  // so a plan submission is saved as an unlaunched draft and never charges Orbs.
+  state.member.businessDraftPlan = plan;
+  businessDraft = plan;
+  businessDraftMemberId = state.member.id;
+  renderLocalState(`Saved ${plan.name} as an unlaunched draft in this browser. No business was created and no Orbs moved.`);
+  setMessage('business-message', `${plan.name} is saved as a draft plan. Launching a business is not available until the owner-approved review workflow exists, so no setup or permit costs were charged.`, 'success');
 }
 
 function onProposalSubmit(event) {
