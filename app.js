@@ -51,7 +51,7 @@ import {
 import { calculateMemberWealth } from './src/sim/wealth-economy.js';
 import { calculateSavingsPlan } from './src/sim/savings-planner.js';
 import { createLifeBackground, describeLifeBackground, normalizeLifeBackground } from './src/sim/life-background.js';
-import { getNextLifeEvent, normalizeLifeEventState, resolveLifeEventChoice, emptyLifeEventState } from './src/sim/life-events.js';
+import { getNextLifeEvent, getLifeEventById, normalizeLifeEventState, resolveLifeEventChoice, emptyLifeEventState } from './src/sim/life-events.js';
 import { calculateGoalProgress, describeGoalProgress, LEARNING_GOALS_NOTES } from './src/sim/learning-goals.js';
 import { buildCityMarketLayers, CITY_MARKET_NOTE, NEIGHBORHOOD_MARKET_FIXTURES } from './src/sim/city-market.js';
 import {
@@ -2711,6 +2711,7 @@ function renderLifeEvents() {
     description.textContent = 'Advance the fictional month to meet the next event. Events belong to this profile only and stay in this browser.';
     choices.replaceChildren();
     submit.hidden = true;
+    updateLifeEventPreview();
     return;
   }
   form.dataset.lifeEventId = next.id;
@@ -2725,11 +2726,38 @@ function renderLifeEvents() {
     input.value = choice.id;
     if (index === 0) input.checked = true;
     const text = document.createElement('span');
-    text.textContent = `${choice.label} — ${choice.tradeoff}`;
+    const deltaLabel = choice.walletDeltaCents === 0 ? 'no wallet change' : formatSignedOrbs(choice.walletDeltaCents);
+    text.textContent = `${choice.label} — ${choice.tradeoff} (${deltaLabel})`;
     row.append(input, text);
     return row;
   }));
   submit.hidden = false;
+  updateLifeEventPreview();
+}
+
+// Pre-submit projection of the checked choice: the signed Orb change and the
+// wallet the member would hold afterwards. A negative result stays visible as
+// a fictional shortfall under the model's rules; nothing is clamped, hidden,
+// or reframed as a loan.
+function updateLifeEventPreview() {
+  const form = $('life-event-form');
+  const preview = $('life-event-preview');
+  if (!form || !preview) return;
+  const event = form.dataset.lifeEventId ? getLifeEventById(form.dataset.lifeEventId) : null;
+  const checked = form.querySelector('input[name="life-event-choice"]:checked');
+  const choice = event?.choices.find(({ id }) => id === checked?.value);
+  if (!event || !choice) {
+    preview.hidden = true;
+    preview.textContent = '';
+    return;
+  }
+  const { walletDeltaCents } = choice;
+  const deltaLabel = walletDeltaCents === 0 ? 'no change' : formatSignedOrbs(walletDeltaCents);
+  const resulting = state.member.wallet_cents + walletDeltaCents;
+  preview.hidden = false;
+  preview.textContent = resulting < 0
+    ? `Preview: ${deltaLabel} → wallet ${formatOrbs(resulting)}. The simulation keeps a negative wallet visible as a fictional shortfall — not a loan; nothing is clamped or forgiven.`
+    : `Preview: ${deltaLabel} → wallet ${formatOrbs(resulting)} after this fictional event.`;
 }
 
 function onLifeEventSubmit(event) {
@@ -2856,6 +2884,7 @@ function initialize() {
   $('transfer-form').addEventListener('submit', onTransfer);
   $('move-form').addEventListener('submit', onMove);
   $('life-event-form').addEventListener('submit', onLifeEventSubmit);
+  $('life-event-form').addEventListener('change', updateLifeEventPreview);
   $('budget-stress-income')?.addEventListener('input', renderLearningGoals);
   $('budget-stress-bills')?.addEventListener('input', renderLearningGoals);
   $('marketplace-buy-form').addEventListener('submit', onMarketplaceBuy);

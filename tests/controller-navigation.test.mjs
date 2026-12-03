@@ -61,6 +61,19 @@ function formatSignedOrbsForTest(cents) {
   return `${cents < 0 ? '−' : '+'}${formatOrbsForTest(cents)}`;
 }
 
+// Mirrors the app's formatOrbs, which places the minus sign after the symbol.
+function formatWalletForTest(cents) {
+  return `◈${cents < 0 ? '−' : ''}${formatOrbsForTest(Math.abs(cents)).slice(1)}`;
+}
+
+function checkLifeEventRadio(id) {
+  browserWindow.document.querySelectorAll('#life-event-choices input[name="life-event-choice"]').forEach((input) => {
+    input.checked = input.value === id;
+  });
+  browserWindow.document.querySelector(`#life-event-choices input[value="${id}"]`)
+    .dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+}
+
 function storedDemo() {
   return JSON.parse(browserWindow.localStorage.getItem(DEMO_KEY));
 }
@@ -1927,6 +1940,94 @@ test('a fictional life event settles once for its profile with a visible wallet 
   assert.ok(jordanForm.dataset.lifeEventId, 'another profile has its own pending event');
   const jordan = storedDemo().members.find((candidate) => candidate.id === 'sample-jordan');
   assert.ok(!jordan.lifeEvents.resolved.includes(pendingId), 'one profile’s resolution does not leak into another profile');
+  assert.equal(networkCalls, 0);
+});
+
+test('life-event choices preview their signed Orb change and resulting wallet before submission', async () => {
+  await reloadAppWithCurrentStorage();
+  const form = browserWindow.document.getElementById('life-event-form');
+  const pending = LIFE_EVENT_BY_ID(form.dataset.lifeEventId);
+  assert.ok(pending, 'a pending fictional event is offered');
+  const walletBefore = storedDemo().members.find((member) => member.id === 'test-student').wallet_cents;
+  const preview = browserWindow.document.getElementById('life-event-preview');
+  assert.ok(preview, 'the life-event card has a preview line');
+
+  // Each choice row names its signed wallet change before submission.
+  const inputs = [...browserWindow.document.querySelectorAll('#life-event-choices input[name="life-event-choice"]')];
+  assert.equal(inputs.length, pending.choices.length);
+  for (const [index, choice] of pending.choices.entries()) {
+    const rowText = inputs[index].closest('label').textContent;
+    const expected = choice.walletDeltaCents === 0 ? 'no wallet change' : formatSignedOrbsForTest(choice.walletDeltaCents);
+    assert.ok(rowText.includes(expected), `choice ${choice.id} shows its signed wallet change (${expected})`);
+  }
+
+  // The preview projects the resulting wallet for the checked choice.
+  assert.equal(preview.hidden, false);
+  const firstResult = walletBefore + pending.choices[0].walletDeltaCents;
+  assert.ok(preview.textContent.includes(formatWalletForTest(firstResult)), `the preview shows the resulting wallet ${formatWalletForTest(firstResult)}`);
+
+  // Selecting a different choice re-projects without submitting.
+  const second = pending.choices[1];
+  checkLifeEventRadio(second.id);
+  const secondResult = walletBefore + second.walletDeltaCents;
+  assert.ok(preview.textContent.includes(formatWalletForTest(secondResult)), `the preview follows the new choice to ${formatWalletForTest(secondResult)}`);
+
+  // A no-change choice previews the same wallet and settles with no wallet movement.
+  const eventIds = ['weekend-market-rules', 'flyer-design-request', 'transit-pass-choice', 'cousin-moving-day', 'winter-coat-window'];
+  let zeroChoice = null;
+  for (const resolvedId of eventIds) {
+    const demo = storedDemo();
+    const student = demo.members.find((member) => member.id === 'test-student');
+    student.lifeEvents.resolved = [resolvedId];
+    student.lifeEvents.lastResolvedMonthId = null;
+    browserWindow.localStorage.setItem(DEMO_KEY, JSON.stringify(demo));
+    await reloadAppWithCurrentStorage();
+    const zeroEvent = LIFE_EVENT_BY_ID(browserWindow.document.getElementById('life-event-form').dataset.lifeEventId);
+    zeroChoice = zeroEvent?.choices.find((choice) => choice.walletDeltaCents === 0) ?? null;
+    if (zeroChoice) break;
+  }
+  assert.ok(zeroChoice, 'a no-change choice can be offered for this profile');
+  checkLifeEventRadio(zeroChoice.id);
+  const zeroPreview = browserWindow.document.getElementById('life-event-preview');
+  assert.ok(zeroPreview.textContent.includes('no change'), 'the preview names a no-change choice as such');
+  assert.ok(zeroPreview.textContent.includes(formatWalletForTest(walletBefore)), 'the preview keeps the wallet unchanged for a no-change choice');
+  submit('life-event-form');
+  const settled = storedDemo().members.find((member) => member.id === 'test-student');
+  assert.equal(settled.wallet_cents, walletBefore, 'a no-change choice moves no Orbs');
+  assert.ok(settled.activity.some((entry) => entry.kind === 'life-event' && entry.amount_cents === 0), 'the settled no-change outcome is recorded in activity');
+  assert.equal(networkCalls, 0);
+});
+
+test('a low-wallet expense previews a negative wallet as a fictional liability and stays unclamped', async () => {
+  updateStoredDemo((demo) => {
+    demo.members.find((member) => member.id === 'test-student').wallet_cents = 1000;
+  });
+  await reloadAppWithCurrentStorage();
+  const form = browserWindow.document.getElementById('life-event-form');
+  const pending = LIFE_EVENT_BY_ID(form.dataset.lifeEventId);
+  assert.ok(pending, 'a pending fictional event is offered');
+  const expense = [...pending.choices].sort((a, b) => a.walletDeltaCents - b.walletDeltaCents)[0];
+  assert.ok(expense.walletDeltaCents < 0, 'every fictional event offers at least one cost');
+  const walletBefore = 1000;
+  const resulting = walletBefore + expense.walletDeltaCents;
+  assert.ok(resulting < 0, 'the scenario arranges a negative outcome');
+
+  const preview = browserWindow.document.getElementById('life-event-preview');
+  checkLifeEventRadio(expense.id);
+  assert.equal(preview.hidden, false);
+  assert.ok(preview.textContent.includes(formatWalletForTest(resulting)), `the preview shows the negative wallet ${formatWalletForTest(resulting)}`);
+  assert.match(preview.textContent, /shortfall/i, 'the preview names the negative wallet a shortfall');
+  assert.match(preview.textContent, /not a loan/i, 'the preview does not reframe the shortfall as a loan');
+
+  submit('life-event-form');
+  const member = storedDemo().members.find((candidate) => candidate.id === 'test-student');
+  assert.equal(member.wallet_cents, resulting, 'the negative wallet is saved without clamping');
+  assert.ok(member.activity.some((entry) => entry.kind === 'life-event' && entry.amount_cents === expense.walletDeltaCents), 'the expense is visible in activity');
+
+  await reloadAppWithCurrentStorage();
+  const reloaded = storedDemo().members.find((candidate) => candidate.id === 'test-student');
+  assert.equal(reloaded.wallet_cents, resulting, 'the negative wallet survives reload');
+  assert.ok(reloaded.activity.some((entry) => entry.kind === 'life-event' && entry.amount_cents === expense.walletDeltaCents), 'the expense survives reload in activity');
   assert.equal(networkCalls, 0);
 });
 
