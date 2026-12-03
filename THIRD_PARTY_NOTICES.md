@@ -1,8 +1,10 @@
 # Third-party notices
 
-## Lucide icons
+MH Orbs uses the following third-party packages. Both are bundled at build time by Vite; the application loads no icon CDN and no runtime icon host.
 
-This preview bundles a small set of Lucide SVG icons from the official repository: <https://github.com/lucide-icons/lucide>. The SVG files are included locally in `icons.svg`; the preview does not load an icon CDN or runtime package.
+## Lucide icons (`lucide` and `@lucide/svelte` npm packages)
+
+The application renders its icons through the `lucide` and `@lucide/svelte` packages (version 1.76.0 at the time of writing) from the official Lucide project: <https://github.com/lucide-icons/lucide>.
 
 ISC License
 
