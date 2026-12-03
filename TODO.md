@@ -301,9 +301,11 @@ These tasks were added after reviewing the actual code on `main` at `ae1a4a2a88c
 
 **Prompt:** Implement TODO Task 15 only. Use the three exact approved finance goals from `PRODUCT.md` and `SCOPE.md` as onboarding choices. Do not invent income/salary assumptions, replace them with generic interests, or change the existing progress calculations. Persist the selection with the active local practice profile and test reload/profile isolation. Keep the app frontend-only and the roster blank. Run focused tests and the build check, review, commit, and push only this task.
 
-### Task 16 — Apply onboarding appearance to the actual app (**READY**)
+### Task 16 — Apply onboarding appearance to the actual app (**DONE** — commit `4e352fc`; controller-navigation 58/58, onboarding-store 13/13, look-studio + design-system + mobile-ux + pwa 49/49, `npm run verify:build` green; pushed 2026-12)
 
 **Goal:** Make the accent and light/dark choices students select during onboarding visibly affect the established Look Studio appearance.
+
+**Implementation note:** Scope is intentionally device-wide (the existing Look Studio contract: one `mh-orbs-product-look-studio:v1` key per browser), so the look does not change when switching profiles — documented and tested. This task also added the missing startup application of saved Look Studio preferences in `app.js`; previously a saved look was only applied while the Look Studio page was mounted and reverted visually on reload.
 
 **Acceptance criteria:**
 - Onboarding appearance selections are applied through the existing Look Studio preference/application path, not saved only in an unrelated onboarding record.
