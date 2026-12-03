@@ -1875,6 +1875,61 @@ test('unreadable saved simulation data is reported and left unmodified', async (
   browserWindow.document.getElementById('reset-demo-button').click();
 });
 
+test('a partial reset ends protected mode when the simulation key clears', async () => {
+  // Protected mode from load: the saved simulation data is unreadable.
+  browserWindow.localStorage.setItem(DEMO_KEY, '{not-json');
+  browserWindow.localStorage.setItem('mh-orbs-public-roster:v1', JSON.stringify({ version: 1, entries: [{ alias: 'Keeper', role: 'member' }] }));
+  await reloadAppWithCurrentStorage();
+  assert.match(
+    browserWindow.document.getElementById('demo-storage-status').textContent,
+    /could not be read or cleared/,
+    'the visit starts in protected mode for unreadable saved data'
+  );
+
+  const rosterBefore = browserWindow.localStorage.getItem('mh-orbs-public-roster:v1');
+  const storageDescriptor = Object.getOwnPropertyDescriptor(browserWindow, 'localStorage');
+  const backend = browserWindow.localStorage;
+  Object.defineProperty(browserWindow, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => backend.getItem(key),
+      setItem: (key, value) => backend.setItem(key, value),
+      removeItem: (key) => {
+        if (key === 'mh-orbs-public-roster:v1') throw new Error('Storage refused the removal');
+        return backend.removeItem(key);
+      },
+      key: (index) => backend.key(index),
+      get length() { return backend.length; },
+      clear: () => backend.clear()
+    }
+  });
+  try {
+    browserWindow.confirm = () => true;
+    browserWindow.document.getElementById('reset-demo-button').click();
+    const status = browserWindow.document.getElementById('portal-status').textContent;
+    assert.match(status, /reset is incomplete/i);
+    assert.match(status, /fresh fictional defaults/i);
+
+    // The simulation key cleared, so the saved data cannot have been "left
+    // unchanged": the stale protected-mode banner must be gone.
+    const banner = browserWindow.document.getElementById('demo-storage-status');
+    assert.equal(banner.hidden, true, 'the protected-mode banner clears once the simulation key is removed');
+    assert.equal(banner.textContent, '');
+
+    // Saving resumed: the cleared simulation key holds fresh defaults again.
+    const refreshed = JSON.parse(backend.getItem(DEMO_KEY));
+    assert.equal(refreshed.members.find((member) => member.id === 'test-student').wallet_cents, 150000,
+      'the fresh fictional defaults save normally after the unreadable record was removed');
+
+    // The store that refused keeps its bytes.
+    assert.equal(backend.getItem('mh-orbs-public-roster:v1'), rosterBefore,
+      'the roster store that refused keeps its previous content');
+  } finally {
+    Object.defineProperty(browserWindow, 'localStorage', storageDescriptor);
+    await reloadAppWithCurrentStorage();
+  }
+});
+
 test('a locally created profile keeps a stable fictional life background across reloads', async () => {
   await reloadAppWithCurrentStorage();
   const select = browserWindow.document.getElementById('demo-persona-select');

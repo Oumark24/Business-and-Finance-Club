@@ -2830,8 +2830,11 @@ function resetLocalDemo() {
   }
   // Partial or fully refused reset: never let the normal save path write
   // fresh defaults over records that survived, and keep in-memory state that
-  // matches what storage really holds.
-  if (!demoCleared) state.savedDataUnreadable = true;
+  // matches what storage really holds. Protected mode tracks the simulation
+  // key itself: when it cleared, no unreadable saved data can remain, so the
+  // fresh defaults save normally; when it was refused, protect what survived.
+  state.savedDataUnreadable = !demoCleared;
+  if (demoCleared) state.storageAvailable = true;
   state.demo = freshDemoState();
   state.adminActivePanel = 'members';
   if (cleared.includes('the local roster entries')) {
