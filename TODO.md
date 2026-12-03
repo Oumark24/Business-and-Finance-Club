@@ -97,7 +97,7 @@ Tasks 1–12 record the original implementation work, not a guarantee that every
 
 **Prompt:** Build Task 3 after Task 2 only. Add a small deterministic, per-profile fictional life-background model and a clear way for the student to understand their starting circumstances. Cover age 19–20, born/moved NYC origins, varied family dynamics and starting financial class/resources. Respect the content/privacy guardrails in SCOPE.md; do not derive anything from real participants, promise salaries, or add a backend. Add focused repeatability, diversity, validation, and reload tests. Commit and push only this task after checks pass.
 
-### Task 4 — Choice-driven opportunities and life events (**PARTIAL after strict review** — deterministic profile events exist; NYC market context follow-up is Task 19; original commit `40f8583`)
+### Task 4 — Choice-driven opportunities and life events (**DONE** — original commit `40f8583`; NYC-context follow-up completed by Task 19, commit `286d564`)
 
 **Goal:** Move from isolated prompt choices to an understandable ongoing fictional life in which choices and random events can change outcomes.
 
@@ -352,7 +352,7 @@ These tasks were added after reviewing the actual code on `main` at `ae1a4a2a88c
 
 **Evidence (commit `e68238b`):** `src/components/TopBar.svelte` adds an icon-only `#nav-toggle` button (aria-label “Navigation menu”, `aria-controls="portal-nav"`, `aria-expanded`) as the first top-bar control, hidden on wide screens where the side rail is always visible (`shell.css`) and visible at ≤760px (`responsive.css`). `app.js` syncs `aria-expanded` in `setMobileNav`, tracks the invoking element (`mobileNavOpener`), and returns focus to it on Escape/backdrop/toggle close; swipe-opened drawers still return focus to the bottom quick routes. Edge-swipe open, stationary content, scrim, close swipe, Tab trap, and bottom-bar More removal are unchanged. To keep the measured-to-capacity 390px top bar overflow-free, the New-profile button collapses to its already-aria-labeled icon at ≤760px like the reset button, and the first-run hint names the menu button, swipe, and Escape paths. Real-Chromium measurement (scratchpad script, 390px and 360px): `.topbar-inner` scrollWidth == clientWidth, no document overflow. Checks: `node --test tests/nav-gestures.test.mjs tests/portal-shell.test.mjs` 10/10 (new keyboard/opener test covers open, aria-expanded, inert/aria-hidden, focus into drawer, Escape/backdrop focus return, swipe-open fallback); `tests/controller-navigation.test.mjs` 58/58; `tests/mobile-savings-geometry.test.mjs` 10/10 real Chromium; `npm run verify:build` green; `git diff --check` clean. Physical-device and screen-reader QA not performed (no device/AT in this environment).
 
-### Task 19 — Feed relevant NYC context into deterministic opportunities (**READY**)
+### Task 19 — Feed relevant NYC context into deterministic opportunities (**DONE** — commit `286d564`)
 
 **Goal:** Make profile-specific events/opportunities respond to relevant fictional NYC context as required by Task 4.
 
@@ -365,6 +365,8 @@ These tasks were added after reviewing the actual code on `main` at `ae1a4a2a88c
 **Likely files:** `src/sim/life-events.js`, `src/sim/shared-scenarios.js`, the fictional market model, relevant tests.
 
 **Prompt:** Implement TODO Task 19 only. Add an explicit, small fictional NYC-context input to the profile’s deterministic event/opportunity selection. Preserve seeded reproducibility, one-time resolution, profile isolation, and the manual month button. Add focused tests showing same inputs repeat and relevant context is used. No live-market service, exact address, backend, or unrelated new events.
+
+**Evidence (commit `286d564`):** `getNextLifeEvent(profileId, monthId, resolvedIds, contextId)` now folds an explicit fictional-context ID into the deterministic seed; `app.js nycContextIdFor(member)` derives it from saved profile data — the onboarding neighborhood interest, else the scenario borough, else `city` — and passes it in `renderLifeEvents`. Same saved state/context reproduces the same event after reload; a different context can surface a different eligible event (verified across profiles/months in tests); resolved events stay one-time and profile-scoped; the manual month cadence is untouched; no live prices, addresses, or cross-device state. The scenario-plan opportunity assignment in `shared-scenarios.js` was deliberately left keyed to the profile alone: its saved progress reconstructs `opportunityId` on load, and re-keying it to context would desynchronize saved progress; Task 4’s context gap was the event selector. `tests/life-events.test.mjs` (7 tests) adds context reproducibility, context sensitivity, and resolved-exclusion coverage, and replaces an old isolation assertion that had passed only by hash coincidence with the real contract (a profile’s pending event depends only on its own seed and resolved state). Checks: `node --test tests/life-events.test.mjs` 7/7; `tests/controller-navigation.test.mjs` 58/58 (includes the life-event settle-once/reload flow through the new context path); `npm run verify:build` green; `git diff --check` clean.
 
 ### Task 20 — Make reset failure handling non-destructive (**READY**)
 
