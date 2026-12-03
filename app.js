@@ -2422,7 +2422,7 @@ function updateMarketplaceQuantityOptions(quantitySelect, listingId, preferred =
   const quantities = remaining > 0
     ? Array.from({ length: remaining }, (_, index) => index + 1)
     : [0];
-  quantitySelect.replaceChildren(...quantiesToOptions(quantities));
+  quantitySelect.replaceChildren(...quantitiesToOptions(quantities));
   quantitySelect.value = quantities.includes(preferred) ? String(preferred) : String(quantities[0]);
   const quote = $('marketplace-quote');
   if (!listing || remaining <= 0) {
@@ -2434,7 +2434,7 @@ function updateMarketplaceQuantityOptions(quantitySelect, listingId, preferred =
   quote.textContent = `${listing.name} · ${listing.sellerName}: ${formatOrbs(listing.unitPriceCents)} each — ${listing.tradeoff} ${MARKETPLACE_NOTE}`;
 }
 
-function quantiesToOptions(quantities) {
+function quantitiesToOptions(quantities) {
   return quantities.map((quantity) => createOption(String(quantity), String(quantity)));
 }
 
