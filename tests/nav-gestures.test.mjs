@@ -146,6 +146,16 @@ test('the header menu button opens the drawer for keyboard and screen-reader use
   document.dispatchEvent(new browserWindow.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   assert.equal(nav.dataset.open, 'false');
   assert.ok(document.activeElement === homeButton, 'a swipe-opened drawer returns focus to the bottom quick routes');
+
+  // Choosing a page inside the drawer closes it and must not drop focus on the
+  // body: keyboard users land back on the opener that invoked the drawer.
+  opener.click();
+  await new Promise((resolve) => browserWindow.setTimeout(resolve, 0));
+  assert.equal(nav.dataset.open, 'true');
+  const savingsRoute = nav.querySelector('button[data-portal-target="savings"]:not([hidden])');
+  savingsRoute.click();
+  assert.equal(nav.dataset.open, 'false', 'choosing a page closes the drawer');
+  assert.ok(document.activeElement === opener, 'a page choice returns focus to the opener, not the body');
 });
 
 test('an inboard horizontal swipe opens a dimmed overlay while the app stays in place', async () => {

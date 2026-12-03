@@ -535,7 +535,10 @@ function showPortalPage(page = 'overview', { source } = {}) {
   const targetUrl = urlWithPage(window.location.href, target);
   if (targetUrl !== window.location.href) window.history.replaceState({ page: target }, '', targetUrl);
   window.dispatchEvent(new window.CustomEvent('mh-orbs:page-change', { detail: { page: target } }));
-  setMobileNav(false);
+  // Choosing a destination inside the open drawer also closes it; restore
+  // focus to whatever opened the drawer so keyboard users are not dropped on
+  // the body. No-op when the drawer was already closed.
+  setMobileNav(false, { restoreFocus: true });
   if (previousPage !== target && (source === 'navigation' || source === 'history')) {
     const pageLabel = ({ overview: 'Home', savings: 'Savings', investing: 'Investing', business: 'Business', activity: 'Activity', profile: 'Profile', admin: 'Admin', 'look-studio': 'Look Studio' })[target];
     const status = $('portal-status');
