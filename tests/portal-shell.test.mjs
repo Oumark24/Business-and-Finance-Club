@@ -112,7 +112,7 @@ test('Look Studio keeps its existing 14 style controls and accessible editor reg
   assert.match(gallery?.[0] ?? '', /aria-label="Saved looks"/);
 });
 
-test('mobile navigation keeps four quick routes without rendering a menu button', () => {
+test('mobile navigation keeps four quick routes without More and gains an accessible header opener', () => {
   const bottomNav = html.match(/<nav\b[^>]*id="mobile-bottom-nav"[^>]*>[\s\S]*?<\/nav>/)?.[0];
   assert.ok(bottomNav);
   assert.match(bottomNav, /aria-label="Primary app navigation"/);
@@ -120,7 +120,11 @@ test('mobile navigation keeps four quick routes without rendering a menu button'
   assert.equal([...bottomNav.matchAll(/data-portal-target=/g)].length, 4, 'all four quick routes remain available');
   assert.equal([...bottomNav.matchAll(/<button\b/g)].length, 4, 'only the four quick routes are rendered');
   assert.doesNotMatch(bottomNav, /data-mobile-nav-more|>More</, 'the More control is removed entirely');
-  assert.doesNotMatch(html, /id="nav-toggle"|data-mobile-nav-toggle/, 'no top-bar menu replacement is rendered');
+  const opener = html.match(/<button\b[^>]*id="nav-toggle"[^>]*>/)?.[0];
+  assert.ok(opener, 'the drawer has a keyboard/screen-reader opener in the header');
+  assert.match(opener, /aria-controls="portal-nav"/, 'the opener points at the full navigation');
+  assert.match(opener, /aria-expanded="false"/, 'the opener announces the drawer state');
+  assert.match(opener, /aria-label="[^"]*menu/i, 'the icon-only opener has an accessible name');
 });
 
 test('Admin and Look Studio tabpanels are connected to their tabs and Svelte components compile cleanly', async () => {

@@ -6,6 +6,9 @@
 
 <header class="topbar">
   <div class="wrap topbar-inner">
+    <button class="nav-toggle" id="nav-toggle" type="button" aria-controls="portal-nav" aria-expanded="false" aria-label="Navigation menu">
+      <Icon name="Menu" size={20} strokeWidth={1.8} />
+    </button>
     <a class="brand" href={homeUrl} aria-label="MH Orbs home">
       <span class="brand-mark" aria-hidden="true">
         <Icon name="Orbit" size={25} strokeWidth={1.7} />
@@ -31,6 +34,7 @@
           </select>
         </label>
         <button class="btn btn-secondary" id="new-profile-button" type="button" aria-label="Create a new local learning profile in this browser">
+          <Icon name="UserRoundPlus" size={16} />
           <span>New profile</span>
         </button>
         <button class="btn btn-secondary" id="reset-demo-button" type="button" aria-label="Reset this browser’s simulation data">

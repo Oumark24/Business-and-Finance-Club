@@ -478,6 +478,10 @@ function setPortalNavigation() {
   if (!isAdmin && activePortalPage === 'admin') showPortalPage('overview');
 }
 
+// Element that invoked the current mobile-drawer open; keyboard users get
+// focus returned here, while swipe opens fall back to the bottom quick routes.
+let mobileNavOpener = null;
+
 function setMobileNav(open, { restoreFocus = false } = {}) {
   const nav = $('portal-nav');
   const bottomNav = $('mobile-bottom-nav');
@@ -490,6 +494,8 @@ function setMobileNav(open, { restoreFocus = false } = {}) {
   nav.style.opacity = '';
   $('nav-backdrop').hidden = !isOpen;
   document.body.classList.toggle('menu-open', isOpen);
+  const navToggle = $('nav-toggle');
+  if (navToggle) navToggle.setAttribute('aria-expanded', String(isOpen));
   if (isOpen) {
     bottomNav.setAttribute('inert', '');
     bottomNav.setAttribute('aria-hidden', 'true');
@@ -505,7 +511,10 @@ function setMobileNav(open, { restoreFocus = false } = {}) {
   else nav.removeAttribute('inert');
   if (isOpen && !wasOpen) {
     window.requestAnimationFrame?.(() => window.setTimeout(() => nav.querySelector('button[data-portal-target]:not([hidden])')?.focus({ preventScroll: true }), 0));
-  } else if (!isOpen && wasOpen && restoreFocus) document.querySelector('.mobile-nav-tab')?.focus({ preventScroll: true });
+  } else if (!isOpen && wasOpen && restoreFocus) {
+    (mobileNavOpener ?? document.querySelector('.mobile-nav-tab'))?.focus({ preventScroll: true });
+  }
+  if (!isOpen && wasOpen) mobileNavOpener = null;
 }
 
 function showPortalPage(page = 'overview', { source } = {}) {
@@ -2867,6 +2876,14 @@ function initialize() {
   $('public-roster-form').addEventListener('submit', onPublicRosterSubmit);
   $('public-roster-list').addEventListener('click', onPublicRosterRemove);
   $('nav-backdrop').addEventListener('click', () => setMobileNav(false, { restoreFocus: true }));
+  $('nav-toggle').addEventListener('click', () => {
+    if ($('portal-nav').dataset.open === 'true') {
+      setMobileNav(false, { restoreFocus: true });
+      return;
+    }
+    mobileNavOpener = $('nav-toggle');
+    setMobileNav(true);
+  });
   const navNav = $('portal-nav');
   let swipeTouchId = null;
   let swipeStartX = 0;

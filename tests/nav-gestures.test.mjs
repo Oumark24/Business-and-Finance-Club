@@ -91,13 +91,61 @@ after(async () => {
   }
 });
 
-test('the mobile bottom bar keeps four destinations and removes the More menu button', () => {
+test('the bottom bar keeps four destinations without More, and the header gains an accessible drawer opener', () => {
   const bottomNav = browserWindow.document.getElementById('mobile-bottom-nav');
   assert.ok(bottomNav, 'mobile bottom navigation is rendered');
   assert.equal(bottomNav.querySelectorAll('button').length, 4);
   assert.equal(browserWindow.getComputedStyle(bottomNav).gridTemplateColumns, 'repeat(4, minmax(0, 1fr))', 'the four quick routes fill four equal columns');
   assert.equal(bottomNav.querySelector('[data-mobile-nav-more]'), null, 'More is removed instead of kept as a hidden control');
-  assert.equal(browserWindow.document.querySelector('#nav-toggle, [data-mobile-nav-toggle]'), null, 'no top-bar replacement is rendered');
+
+  const opener = browserWindow.document.getElementById('nav-toggle');
+  assert.ok(opener?.closest('.topbar'), 'the drawer opener lives in the top bar, not the bottom bar');
+  assert.equal(opener.getAttribute('aria-controls'), 'portal-nav', 'the opener points at the full navigation');
+  assert.equal(opener.getAttribute('aria-expanded'), 'false', 'the opener announces the closed drawer');
+  assert.match(opener.getAttribute('aria-label') ?? '', /menu/i, 'the icon-only opener has an accessible name');
+});
+
+test('the header menu button opens the drawer for keyboard and screen-reader users and returns focus on close', async () => {
+  const document = browserWindow.document;
+  const nav = document.getElementById('portal-nav');
+  const opener = document.getElementById('nav-toggle');
+  const page = document.querySelector('#portal-view > .portal-page');
+  const bottomNav = document.getElementById('mobile-bottom-nav');
+  assert.ok(nav && opener && page && bottomNav);
+
+  opener.click();
+  assert.equal(nav.dataset.open, 'true', 'activating the opener opens the drawer');
+  assert.equal(opener.getAttribute('aria-expanded'), 'true', 'the opener announces the open drawer');
+  assert.equal(bottomNav.hasAttribute('inert'), true, 'the bottom bar is inert while the drawer is open');
+  assert.equal(page.getAttribute('aria-hidden'), 'true', 'the page is hidden from assistive technology while open');
+  await new Promise((resolve) => browserWindow.setTimeout(resolve, 0));
+  const firstRoute = nav.querySelector('button[data-portal-target]:not([hidden])');
+  assert.ok(document.activeElement === firstRoute, 'opening moves focus into the drawer');
+
+  document.dispatchEvent(new browserWindow.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.equal(nav.dataset.open, 'false');
+  assert.equal(opener.getAttribute('aria-expanded'), 'false', 'the opener announces the closed drawer again');
+  assert.equal(page.hasAttribute('aria-hidden'), false);
+  assert.ok(document.activeElement === opener, 'Escape returns focus to the opener that invoked the drawer');
+
+  opener.click();
+  await new Promise((resolve) => browserWindow.setTimeout(resolve, 0));
+  assert.equal(nav.dataset.open, 'true');
+  document.getElementById('nav-backdrop').click();
+  assert.equal(nav.dataset.open, 'false');
+  assert.ok(document.activeElement === opener, 'the backdrop returns focus to the opener too');
+
+  // A swipe-opened drawer keeps its existing focus return target: the bottom quick routes.
+  const edgeStart = touch(2, 48, 100);
+  dispatchTouch(document, 'touchstart', edgeStart);
+  const edgeMove = touch(2, 198, 100);
+  dispatchTouch(document, 'touchmove', edgeMove);
+  dispatchTouch(document, 'touchend', edgeMove, []);
+  assert.equal(nav.dataset.open, 'true');
+  const homeButton = document.querySelector('.mobile-nav-tab[data-portal-target="overview"]');
+  document.dispatchEvent(new browserWindow.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.equal(nav.dataset.open, 'false');
+  assert.ok(document.activeElement === homeButton, 'a swipe-opened drawer returns focus to the bottom quick routes');
 });
 
 test('an inboard horizontal swipe opens a dimmed overlay while the app stays in place', async () => {

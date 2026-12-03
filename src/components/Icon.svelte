@@ -12,11 +12,13 @@
     House,
     List,
     LogOut,
+    Menu,
     Orbit,
     PiggyBank,
     RefreshCw,
     ShieldCheck,
     UserRound,
+    UserRoundPlus,
     X
   } from '@lucide/svelte';
 
@@ -33,11 +35,13 @@
     House,
     List,
     LogOut,
+    Menu,
     Orbit,
     PiggyBank,
     RefreshCw,
     ShieldCheck,
     UserRound,
+    UserRoundPlus,
     X
   };
 

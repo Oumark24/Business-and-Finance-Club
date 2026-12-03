@@ -86,7 +86,7 @@
     <OnboardingWelcome />
     {#if showFirstRunHint}
       <div class="status-box first-run-hint" id="first-run-hint">
-        <strong>New here?</strong> Switch pages with the four tabs in the bottom bar. On phones you can also swipe from the left screen edge to open the full menu (it lists every page), then swipe left or tap outside it to close. On wider screens the same menu is a side panel. Every control works with a keyboard or screen reader. Open Look Studio to make MH Orbs yours. This tip shows only once.
+        <strong>New here?</strong> Switch pages with the four tabs in the bottom bar. On phones you can also open the full menu (it lists every page) with the menu button in the header or a swipe from the left screen edge, then swipe left, tap outside it, or press Escape to close. On wider screens the same menu is a side panel. Every control works with a keyboard or screen reader. Open Look Studio to make MH Orbs yours. This tip shows only once.
         <button class="btn btn-secondary" type="button" onclick={() => (showFirstRunHint = false)}>Got it</button>
       </div>
     {/if}

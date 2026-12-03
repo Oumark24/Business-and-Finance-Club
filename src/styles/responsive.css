@@ -72,7 +72,26 @@
 
   .topbar-inner {
     min-height: 66px;
+    justify-content: flex-start;
     gap: 9px;
+  }
+
+  .nav-toggle {
+    display: inline-grid;
+    width: 44px;
+    height: 44px;
+    flex: 0 0 auto;
+    place-items: center;
+    padding: 0;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-control);
+    color: var(--color-text-accent);
+    background: linear-gradient(145deg, var(--color-surface-raised), var(--color-surface-glass));
+  }
+
+  .nav-toggle:hover {
+    border-color: var(--color-accent-line);
+    background: var(--color-accent-soft);
   }
 
   .brand {
@@ -95,6 +114,7 @@
   }
 
   .top-right {
+    margin-left: auto;
     gap: 8px;
   }
 
@@ -115,6 +135,17 @@
   .demo-persona-select {
     width: 108px;
     min-height: 44px;
+  }
+
+  #new-profile-button {
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 7px;
+  }
+
+  #new-profile-button span {
+    display: none;
   }
 
   #reset-demo-button {
@@ -485,6 +516,10 @@
   #reset-demo-button {
     width: 42px;
     padding-inline: 6px;
+  }
+
+  .nav-toggle {
+    width: 42px;
   }
 
   #signout-button {

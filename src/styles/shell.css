@@ -83,6 +83,12 @@
   gap: var(--space-3);
 }
 
+/* The full-navigation opener only exists where the side rail collapses into
+   an overlay drawer; on wider screens the rail is permanently visible. */
+.nav-toggle {
+  display: none;
+}
+
 .pill {
   display: inline-flex;
   min-height: 32px;
