@@ -1,5 +1,40 @@
 # MH Orbs QA Checklist
 
+## Frontend roadmap verification (2026-12-02, local build — not a live-site claim)
+
+Records the Task 12 release and content-safety verification of the `TODO.md` frontend queue. This is a local-build verification only: the Pages workflow was not manually dispatched and no live-site deployment is claimed.
+
+### Scope completed and excluded
+
+- [x] Tasks 1–8, 10, and 11 of `TODO.md` are complete and pushed to `origin/main` (see `TODO.md` status markers for commit hashes).
+- [x] Task 9 (consequential admin approval queue) is **excluded**: it is `BLOCKED` on owner decisions (action categories, thresholds, reviewer roles) recorded in `BLOCKERS.md`. Interim safe defaults hold: loan requests stay pending with no auto-grant, and student marketplace listings stay untradable drafts.
+
+### Automated checks (all green on the verified tree)
+
+- [x] `npm test`: 276/276 tests pass, including portal-shell, controller-navigation, module, PWA, and build-artifact suites.
+- [x] `npm run verify:build`: canonical Svelte entry, 5 application assets, Vite base `/Business-and-Finance-Club/`, and no backend connectors in the public bundle.
+- [x] `git diff --check`: clean.
+- [x] Task 2 prerequisite chain intact: onboarding profiles, goals, city market, marketplace, banking, progress, and onboarding modules all have focused tests.
+
+### Artifact content-safety audit (dist/ + src/)
+
+- [x] No external URLs, `XMLHttpRequest`, `WebSocket`, API keys, or secrets in the built bundle. The only `fetch`/dynamic-`import` matches are Vite's same-origin module-preload polyfill and the app chunk import.
+- [x] All "password", "secure", "real money", "guaranteed", "ranking", and "legal name" string hits are disclaimers or negative statements (e.g., "There are no user accounts, passwords…", "Browser storage is not secure account storage", "no real money changes hands", "no names, identities, or rankings").
+- [x] Admin class insights expose aggregates only (counts/averages); no member ids, names, or rankings; non-admins get an empty panel and no copy control (tested).
+- [x] Onboarding collects only a nickname, goal/neighborhood/career choices, and appearance; no legal-identity or address fields (tested); the future real-identity step remains documented as backend-blocked in `SCOPE.md`.
+- [x] Reset clears both the simulation store and the roster key; cancel preserves both; scenario plans and Look Studio settings are preserved (tested).
+
+### Documentation-vs-behavior corrections made in this pass
+
+- [x] `README.md`: removed the stale "reset leaves the roster key intact" warning; now describes the fixed, tested behavior.
+- [x] `SCOPE.md`: marked the reset mismatch resolved with commit evidence and updated the current-capability summary (learning goals, life background/events, NYC market layers, fixture marketplace, loan requests, admin insights, resumable onboarding) while keeping the approval queue, shared economy, and secure identity mapping listed as missing.
+
+### Remaining owner decisions (unchanged, not silently resolved)
+
+1. Task 9 approval-queue policy: action categories, thresholds, reviewer roles (`BLOCKERS.md`).
+2. Code-based identity verification details and pseudonym-change policy (`SCOPE.md` open decisions).
+3. Live-site testing and any Pages workflow follow-up remain with the owner.
+
 ## Current operating mode
 
 MH Orbs is a public, no-login frontend that combines student and club tools with a browser-local finance-learning simulation. Fictional profiles, balances, prices, and activity are separate from the club roster. The club roster starts blank in each browser and accepts public aliases and club roles only; its entries are stored in that browser and are not shared or synced. Browser storage is not secure account storage, and local profile selection is not authentication or access control. Do not enter personal or financial information.

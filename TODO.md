@@ -224,7 +224,7 @@
 
 **Prompt:** Implement Task 11 only after Task 2. Make the local fictional-profile setup calm, personal, and resumable, including goals, NYC interests, career lens, appearance/theme, profile switch, and visible reset. Do not add real identity selection or identity fields to local storage; that final launch step is backend-blocked by design. Keep the real roster empty and test the complete local path.
 
-### Task 12 — Release and content-safety verification (**PLANNED; after the frontend tasks**)
+### Task 12 — Release and content-safety verification (**DONE** — commit recorded in QA_CHECKLIST.md; verified 2026-12-02; Task 9 excluded as owner-blocked per BLOCKERS.md)
 
 **Goal:** Confirm the approved frontend scope is coherent, accessible, and safe to hand over before a release decision.
 

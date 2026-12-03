@@ -12,7 +12,7 @@ MH Orbs brings student and club tools together with a local finance-learning sim
 
 Fictional profiles, balances, prices, and activity belong to the learning simulation, not the club roster. The roster is separate, starts blank in each browser, and accepts only public aliases and club roles. Roster entries stay in that browser; nothing syncs or reaches other members. This static Pages site has no sign-in or access control, and browser storage is not secure account storage: anyone using the same browser profile can read or change it. Local role selection does not grant real permissions. Do not enter personal or financial information. **Reset simulation data** restores the initial simulation while preserving saved scenario plans and Look Studio settings.
 
-The reset confirmation also says local roster entries will be cleared, but the current reset handler leaves the roster's separate browser-storage key intact. This verified mismatch is the first fix in `TODO.md`; until it is fixed, do not rely on reset to remove local roster entries.
+The reset confirmation matches the actual behavior: **Reset simulation data** clears both the simulation store and the separate roster key, with cancel keeping both stores; this is covered by focused tests in `tests/controller-navigation.test.mjs`.
 
 ## Run locally
 
