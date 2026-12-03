@@ -2,8 +2,8 @@
   import { onMount } from 'svelte';
   import {
     ACCENTS, BOROUGHS, CAREERS, GOALS, LEARNING_INTERESTS, NEIGHBORHOODS,
-    createPracticeProfile, loadOnboardingState, lookPreferencesForOnboarding,
-    saveOnboardingState
+    activeMemberIdFromDemo, createPracticeProfile, loadOnboardingState,
+    lookPreferencesForOnboarding, saveOnboardingState
   } from '../features/onboarding/store.js';
   import { applyPreferences } from '../features/look-studio/apply.js';
   import { loadPreferences, savePreferences } from '../features/look-studio/store.js';
@@ -44,9 +44,16 @@
     mode = profile?.mode ?? 'dark';
   }
 
+  // The saved simulation state is the canonical active profile: the persona
+  // select can lag behind a programmatic switch (no change event fires when
+  // app.js assigns select.value), and saving under a stale id would write one
+  // profile's setup into another's record.
+  function activeMemberId() {
+    return activeMemberIdFromDemo() ?? document.getElementById('demo-persona-select')?.value ?? 'test-student';
+  }
+
   function refresh() {
-    const select = document.getElementById('demo-persona-select');
-    currentMemberId = select?.value || 'test-student';
+    currentMemberId = activeMemberId();
     const { state } = loadOnboardingState();
     const existing = state.profiles.find((item) => item.id === profileIdFor(currentMemberId));
     savedAlias = existing?.completed ? existing.alias : '';
@@ -113,10 +120,11 @@
       setHint('Pick a nickname or at least one interest to save progress.');
       return;
     }
+    const memberId = activeMemberId();
     const { state } = loadOnboardingState();
-    const profiles = state.profiles.filter((item) => item.id !== profileIdFor(currentMemberId));
+    const profiles = state.profiles.filter((item) => item.id !== profileIdFor(memberId));
     const profile = createPracticeProfile({
-      id: profileIdFor(currentMemberId),
+      id: profileIdFor(memberId),
       alias: trimmed,
       goals, interests, boroughs, neighborhoods, careers, accent, mode,
       step: 4,
@@ -135,10 +143,11 @@
   function saveProfile() {
     const trimmed = alias.trim();
     if (!trimmed) { setHint('Enter a nickname or first name only; do not use private information.'); return; }
+    const memberId = activeMemberId();
     const { state } = loadOnboardingState();
-    const profiles = state.profiles.filter((item) => item.id !== profileIdFor(currentMemberId));
+    const profiles = state.profiles.filter((item) => item.id !== profileIdFor(memberId));
     const profile = createPracticeProfile({
-      id: profileIdFor(currentMemberId),
+      id: profileIdFor(memberId),
       alias: trimmed,
       goals, interests, boroughs, neighborhoods, careers, accent, mode,
       step: 5,
@@ -155,7 +164,7 @@
     message = 'Profile saved in this browser only. Nothing is shared with the club.';
     messageIsError = false;
     window.dispatchEvent(new CustomEvent('mh-orbs:local-profile-alias', {
-      detail: { memberId: currentMemberId, alias: profile.alias }
+      detail: { memberId, alias: profile.alias }
     }));
   }
 
@@ -163,7 +172,11 @@
     refresh();
     const select = document.getElementById('demo-persona-select');
     select?.addEventListener('change', refresh);
-    return () => select?.removeEventListener('change', refresh);
+    window.addEventListener('mh-orbs:member-changed', refresh);
+    return () => {
+      select?.removeEventListener('change', refresh);
+      window.removeEventListener('mh-orbs:member-changed', refresh);
+    };
   });
 </script>
 

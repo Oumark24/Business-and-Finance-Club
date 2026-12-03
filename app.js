@@ -2323,6 +2323,8 @@ const FIXTURE_PROFILE_LABELS = {
   'sample-casey': 'Sample Casey (practice)'
 };
 
+let lastRenderedMemberId = null;
+
 function renderProfileOptions() {
   const select = $('demo-persona-select');
   if (!select) return;
@@ -2334,6 +2336,13 @@ function renderProfileOptions() {
   ];
   select.replaceChildren(...ordered.map((member) => createOption(FIXTURE_PROFILE_LABELS[member.id] ?? `${member.display_name} (local)`, member.id)));
   select.value = state.member.id;
+  // A programmatic switch fires no change event, so surfaces that follow the
+  // select (the onboarding card) would keep the previous member. Announce
+  // actual switches exactly once per change.
+  if (state.member.id !== lastRenderedMemberId) {
+    lastRenderedMemberId = state.member.id;
+    window.dispatchEvent(new window.CustomEvent('mh-orbs:member-changed', { detail: { memberId: state.member.id } }));
+  }
 }
 
 function createLocalProfile() {

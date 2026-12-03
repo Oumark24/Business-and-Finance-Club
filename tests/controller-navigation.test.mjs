@@ -1790,6 +1790,33 @@ test('first-run onboarding saves alias and preferences to the active simulation 
   assert.equal(networkCalls, 0);
 });
 
+test('the app announces member switches so onboarding follows the canonical profile', async () => {
+  await reloadAppWithCurrentStorage();
+  const seen = [];
+  browserWindow.addEventListener('mh-orbs:member-changed', (event) => seen.push(event.detail?.memberId));
+
+  // Creating a profile switches the active member programmatically (no
+  // select change event), so the app itself must announce the switch.
+  browserWindow.document.getElementById('new-profile-button').click();
+  const practiceId = browserWindow.document.getElementById('demo-persona-select').value;
+  assert.ok(practiceId.startsWith('practice-'));
+  assert.ok(seen.includes(practiceId), 'a member-changed event names the created profile');
+
+  // Switching personas announces the switched member too.
+  const select = browserWindow.document.getElementById('demo-persona-select');
+  select.value = 'sample-jordan';
+  select.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  assert.ok(seen.includes('sample-jordan'));
+
+  // A re-render that keeps the same member does not spam the event.
+  const countAfterSwitches = seen.length;
+  updateStoredDemo((demo) => {
+    demo.members.find((member) => member.id === 'test-student').wallet_cents = 150001;
+  });
+  assert.equal(seen.length, countAfterSwitches, 'a re-render without a member switch adds no event');
+  assert.equal(networkCalls, 0);
+});
+
 test('the saved Look Studio appearance applies on load and stays device-wide across profiles', async () => {
   await reloadAppWithCurrentStorage();
   const preferences = loadPreferences(browserWindow.localStorage);

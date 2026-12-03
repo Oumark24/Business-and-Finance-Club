@@ -6,6 +6,7 @@ import {
   ONBOARDING_STORAGE_KEY,
   ONBOARDING_LAST_PROFILE_KEY,
   ACCENTS,
+  activeMemberIdFromDemo,
   createPracticeProfile,
   lookPreferencesForOnboarding,
   normalizeOnboardingState,
@@ -188,4 +189,28 @@ test('unrecognized onboarding appearance values leave the Look Studio preference
   };
   const mapped = lookPreferencesForOnboarding(base, { accent: 'neon', mode: 'system' });
   assert.deepEqual(mapped, base);
+});
+
+test('activeMemberIdFromDemo resolves the saved active member for onboarding saves', () => {
+  const demoState = (activeMemberId, memberIds) => JSON.stringify({
+    version: 1,
+    active_member_id: activeMemberId,
+    members: memberIds.map((id) => ({ id }))
+  });
+  const storage = (raw) => {
+    const backend = new MemoryStorage();
+    if (raw !== undefined) backend.setItem('mh-orbs-local-demo-v1', raw);
+    return backend;
+  };
+
+  // A programmatic profile switch writes active_member_id before the DOM
+  // select catches up; onboarding must follow the saved canonical value.
+  assert.equal(activeMemberIdFromDemo(storage(demoState('practice-abc', ['test-student', 'practice-abc']))), 'practice-abc');
+  assert.equal(activeMemberIdFromDemo(storage(demoState('test-admin', ['test-student', 'test-admin']))), 'test-admin');
+  assert.equal(activeMemberIdFromDemo(storage(demoState('ghost-id', ['test-student']))), null, 'an active id without a member is rejected');
+  assert.equal(activeMemberIdFromDemo(storage(demoState('', ['test-student']))), null);
+  assert.equal(activeMemberIdFromDemo(storage('{broken-json')), null, 'an unreadable simulation save resolves to nothing');
+  assert.equal(activeMemberIdFromDemo(storage()), null, 'a missing simulation save resolves to nothing');
+  assert.equal(activeMemberIdFromDemo(new MemoryStorage()), null);
+  assert.equal(activeMemberIdFromDemo(null), null);
 });

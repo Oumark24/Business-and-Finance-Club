@@ -180,6 +180,26 @@ function emptyState() {
   return { profiles: [], lastProfileId: null };
 }
 
+// The canonical active member lives in the saved simulation state. Onboarding
+// follows it rather than a DOM select value, which can lag behind a
+// programmatic profile switch and would save the setup under the wrong
+// profile. Returns null whenever the simulation save is absent or unreadable.
+const DEMO_STATE_STORAGE_KEY = 'mh-orbs-local-demo-v1';
+
+export function activeMemberIdFromDemo(storage) {
+  const backend = resolveStorage(storage);
+  if (!backend || typeof backend.getItem !== 'function') return null;
+  try {
+    const parsed = JSON.parse(backend.getItem(DEMO_STATE_STORAGE_KEY) ?? 'null');
+    const id = typeof parsed?.active_member_id === 'string' ? parsed.active_member_id : '';
+    if (!id) return null;
+    const members = Array.isArray(parsed?.members) ? parsed.members : [];
+    return members.some((member) => member?.id === id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 function resolveStorage(storage) {
   if (storage !== undefined) return storage;
   try { return globalThis.localStorage; }
