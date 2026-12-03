@@ -258,13 +258,15 @@ function setStorageNotice() {
   node.textContent = !state.storageAvailable
     ? 'Browser storage is unavailable. Changes work in memory for this page only and will disappear when it closes.'
     : state.savedDataUnreadable
-      ? 'Saved simulation data in this browser could not be read, so this visit runs on the fictional defaults without saving. The saved data was left unchanged; use Reset simulation data to start over.'
+      ? 'Saved simulation data in this browser could not be read or cleared, so this visit runs on the fictional defaults without saving. The saved data was left unchanged; use Reset simulation data to try again.'
       : '';
 }
 
 function saveDemoState() {
   if (state.savedDataUnreadable) {
-    state.storageAvailable = false;
+    // Protected mode: saved data that could not be read or cleared must not
+    // be overwritten by fresh defaults. Keep the storage-availability flag
+    // truthful about the API itself and let the notices explain the mode.
     setStorageNotice();
     return false;
   }
@@ -455,6 +457,7 @@ function parseShares(value) {
 }
 
 function localSavedMessage() {
+  if (state.savedDataUnreadable) return 'Updated in this page’s memory only; the saved data in this browser was left unchanged and will return on your next visit.';
   return state.storageAvailable
     ? 'Saved in this browser only; no shared club record was changed.'
     : 'Updated in this page’s memory only; browser storage is unavailable, so it will not persist after closing.';
@@ -2757,25 +2760,62 @@ function onLifeEventSubmit(event) {
   setMessage('life-event-message', `Fictional outcome: your wallet changed by ${formatSignedOrbs(result.walletDeltaCents)}. Events belong to this profile and stay in this browser.`, 'success');
 }
 
+// Every store a confirmed reset clears, in order, with the wording the status
+// message uses to report what storage actually allowed.
+const RESET_STORES = [
+  { key: STORAGE_KEY, label: 'the saved simulation data' },
+  { key: PUBLIC_ROSTER_STORAGE_KEY, label: 'the local roster entries' },
+  { key: ONBOARDING_STORAGE_KEY, label: 'the saved profile setup' },
+  { key: ONBOARDING_LAST_PROFILE_KEY, label: 'the last-profile pointer' }
+];
+
+function joinAnd(items) {
+  if (items.length <= 1) return items.join('');
+  return `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+}
+
 function resetLocalDemo() {
   if (!window.confirm('Reset this browser’s simulation data to its initial state? This clears: wallet and savings balances, savings goals, transfers, trades, business and payroll history, roster entries, locally created profiles and their setup, and the simulated month. Saved scenario plans for each profile and Look Studio appearance settings are kept. Nothing was ever shared with the club.')) return;
-  try {
-    window.localStorage.removeItem(STORAGE_KEY);
-    window.localStorage.removeItem(PUBLIC_ROSTER_STORAGE_KEY);
-    window.localStorage.removeItem(ONBOARDING_STORAGE_KEY);
-    window.localStorage.removeItem(ONBOARDING_LAST_PROFILE_KEY);
+  const cleared = [];
+  const refused = [];
+  // Attempt every removal even after one fails, so each store's real fate is
+  // known and reported instead of assumed.
+  for (const { key, label } of RESET_STORES) {
+    try {
+      window.localStorage.removeItem(key);
+      cleared.push(label);
+    } catch {
+      refused.push(label);
+    }
+  }
+  const demoCleared = !refused.includes('the saved simulation data');
+  if (!refused.length) {
     state.storageAvailable = true;
     state.savedDataUnreadable = false;
-  } catch { state.storageAvailable = false; }
+    state.demo = freshDemoState();
+    state.adminActivePanel = 'members';
+    state.publicRoster = createEmptyPublicRoster();
+    state.publicRosterStatus = 'empty';
+    renderLocalState('This browser’s simulation data and local roster entries have been reset. Saved scenario plans for each profile and Look Studio settings were kept.');
+    showPortalPage('overview');
+    return;
+  }
+  // Partial or fully refused reset: never let the normal save path write
+  // fresh defaults over records that survived, and keep in-memory state that
+  // matches what storage really holds.
+  if (!demoCleared) state.savedDataUnreadable = true;
   state.demo = freshDemoState();
   state.adminActivePanel = 'members';
-  if (state.storageAvailable) {
+  if (cleared.includes('the local roster entries')) {
     state.publicRoster = createEmptyPublicRoster();
     state.publicRosterStatus = 'empty';
   }
-  renderLocalState(state.storageAvailable
-    ? 'This browser’s simulation data and local roster entries have been reset. Saved scenario plans for each profile and Look Studio settings were kept.'
-    : 'Browser storage could not be changed, so the saved simulation data and roster entries were not reset.');
+  const message = cleared.length
+    ? `The reset is incomplete: browser storage cleared ${joinAnd(cleared)} but not ${joinAnd(refused)}. ${demoCleared
+      ? 'The surviving stores were left unchanged and not overwritten; the simulation now runs on fresh fictional defaults.'
+      : 'Nothing was overwritten: this visit runs on the fictional defaults without saving, and the saved simulation data stays until a reset succeeds.'}`
+    : 'Browser storage would not clear any of the saved stores, so the reset stopped: nothing was cleared and nothing was overwritten. This visit runs on the fictional defaults without saving.';
+  renderLocalState(message);
   showPortalPage('overview');
 }
 

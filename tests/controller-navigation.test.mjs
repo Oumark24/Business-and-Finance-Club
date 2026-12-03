@@ -1124,6 +1124,112 @@ test('Confirmed reset clears the browser-local roster while cancel keeps both st
   assert.equal(networkCalls, 0);
 });
 
+test('a reset that storage refuses stays non-destructive and reports exactly what happened', async () => {
+  const resetStores = [
+    'mh-orbs-local-demo-v1',
+    'mh-orbs-public-roster:v1',
+    'mh-orbs-onboarding-profiles:v1',
+    'mh-orbs-onboarding-last-profile:v1'
+  ];
+  const storageDescriptor = Object.getOwnPropertyDescriptor(browserWindow, 'localStorage');
+  assert.ok(storageDescriptor?.configurable, 'the test can temporarily replace the per-window storage accessor');
+  const backend = browserWindow.localStorage;
+
+  const markSavedData = async () => {
+    const demo = JSON.parse(backend.getItem('mh-orbs-local-demo-v1'));
+    demo.members.find((member) => member.id === 'test-student').wallet_cents = 123456;
+    backend.setItem('mh-orbs-local-demo-v1', JSON.stringify(demo));
+    backend.setItem('mh-orbs-public-roster:v1', JSON.stringify({ version: 1, entries: [{ alias: 'Keeper', role: 'member' }] }));
+    backend.setItem('mh-orbs-onboarding-profiles:v1', JSON.stringify({ version: 1, profiles: [] }));
+    backend.setItem('mh-orbs-onboarding-last-profile:v1', JSON.stringify({ id: 'practice-test-student' }));
+    await reloadAppWithCurrentStorage();
+  };
+
+  try {
+    for (const refusedKey of resetStores) {
+      await markSavedData();
+      const demoBefore = backend.getItem('mh-orbs-local-demo-v1');
+      const savedBefore = Object.fromEntries(resetStores.map((key) => [key, backend.getItem(key)]));
+
+      Object.defineProperty(browserWindow, 'localStorage', {
+        configurable: true,
+        value: {
+          getItem: (key) => backend.getItem(key),
+          setItem: (key, value) => backend.setItem(key, value),
+          removeItem: (key) => {
+            if (key === refusedKey) throw new Error('Storage refused the removal');
+            return backend.removeItem(key);
+          },
+          key: (index) => backend.key(index),
+          get length() { return backend.length; },
+          clear: () => backend.clear()
+        }
+      });
+      try {
+        browserWindow.confirm = () => true;
+        browserWindow.document.getElementById('reset-demo-button').click();
+        const status = browserWindow.document.getElementById('portal-status').textContent;
+        assert.match(status, /reset is incomplete|nothing was cleared/i,
+          `the status names the partial outcome when ${refusedKey} refuses`);
+
+        if (refusedKey === 'mh-orbs-local-demo-v1') {
+          assert.equal(backend.getItem('mh-orbs-local-demo-v1'), demoBefore,
+            'a refused simulation removal leaves the saved record byte-for-byte intact');
+          assert.match(status, /Nothing was overwritten/i);
+          assert.match(browserWindow.document.getElementById('demo-storage-status').textContent, /left unchanged/i,
+            'the storage banner says the surviving data was left unchanged');
+          const stillMarked = JSON.parse(backend.getItem('mh-orbs-local-demo-v1'));
+          assert.equal(stillMarked.members.find((member) => member.id === 'test-student').wallet_cents, 123456,
+            'no fresh defaults were saved over the surviving simulation record');
+        } else {
+          // The simulation key cleared, so fresh defaults are saved again; the
+          // store that refused keeps its previous bytes.
+          const refreshed = JSON.parse(backend.getItem('mh-orbs-local-demo-v1'));
+          assert.equal(refreshed.members.find((member) => member.id === 'test-student').wallet_cents, 150000,
+            'a cleared simulation key is repopulated with the fresh fictional defaults');
+          assert.equal(backend.getItem(refusedKey), savedBefore[refusedKey],
+            `the store that refused (${refusedKey}) keeps its previous content`);
+        }
+        for (const key of resetStores) {
+          if (key === refusedKey || key === 'mh-orbs-local-demo-v1') continue;
+          assert.equal(backend.getItem(key), null,
+            `a store that allows removal (${key}) is still cleared when ${refusedKey} refuses`);
+        }
+      } finally {
+        Object.defineProperty(browserWindow, 'localStorage', storageDescriptor);
+      }
+    }
+
+    // Every removal refused: nothing cleared, nothing overwritten.
+    await markSavedData();
+    const demoBefore = backend.getItem('mh-orbs-local-demo-v1');
+    Object.defineProperty(browserWindow, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (key) => backend.getItem(key),
+        setItem: (key, value) => backend.setItem(key, value),
+        removeItem: () => { throw new Error('Storage refused every removal'); },
+        key: (index) => backend.key(index),
+        get length() { return backend.length; },
+        clear: () => backend.clear()
+      }
+    });
+    try {
+      browserWindow.confirm = () => true;
+      browserWindow.document.getElementById('reset-demo-button').click();
+      const status = browserWindow.document.getElementById('portal-status').textContent;
+      assert.match(status, /nothing was cleared and nothing was overwritten/i);
+      assert.equal(backend.getItem('mh-orbs-local-demo-v1'), demoBefore,
+        'with every removal refused, the saved simulation record is untouched');
+      for (const key of resetStores) assert.notEqual(backend.getItem(key), null, `${key} survives a fully refused reset`);
+    } finally {
+      Object.defineProperty(browserWindow, 'localStorage', storageDescriptor);
+    }
+  } finally {
+    await reloadAppWithCurrentStorage();
+  }
+});
+
 test('invalid saved public roster data stays unchanged and read-only in the Admin panel', async (context) => {
   const rosterKey = 'mh-orbs-public-roster:v1';
   const previousRoster = browserWindow.localStorage.getItem(rosterKey);
