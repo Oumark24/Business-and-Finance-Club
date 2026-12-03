@@ -15,7 +15,7 @@
 ## Verified current baseline (already present; not new queue tasks)
 
 - [x] Svelte/Vite static application with Overview, Savings, Investing, Business, Activity, Profile, Admin, and Look Studio pages; query-based navigation and mobile drawer/navigation.
-- [x] Public browser-local simulation with explicit no-login, no-sharing, no-security, and no-real-financial-data warnings; local reset control and confirmation are present (one confirmed scope mismatch is listed below).
+- [x] Public browser-local simulation with explicit no-login, no-sharing, no-security, and no-real-financial-data warnings; local reset control and confirmation are present (ordinary reset/cancel behavior is implemented; storage-failure hardening is queued separately).
 - [x] Separate public alias/club-role roster store that starts empty in development (`src/features/public-roster/store.js`, `src/pages/AdminPage.svelte`). This is distinct from the five fictional local practice personas seeded by `app.js` for simulation testing; those fixtures are not the real participant roster.
 - [x] Local onboarding UI/store for alias, learning interests, borough/neighborhood interests, career lenses, accent, and light/dark mode (`src/components/OnboardingWelcome.svelte`, `src/features/onboarding/store.js`).
 - [x] Three shared learning prompts with choices, profile-specific opportunities/twists, saved per-profile local progress, and reflection (`src/sim/shared-scenarios.js`, `src/pages/OverviewPage.svelte`). Saving now requires both the first-step choice and opportunity response; it records scenario progress only, without changing wallet, savings, or activity.
@@ -23,18 +23,18 @@
 - [x] Admin roster role labels explicitly say Member, Officer, and Treasurer are labels only, not permissions (`src/pages/AdminPage.svelte`).
 - [x] Relevant focused test files exist under `tests/` for onboarding, scenarios, cash-flow, stress, savings, investing, property, business, wealth, roster, routes, accessibility, and build artifacts.
 
-### Partial or absent — do not mark these complete
+### Strict post-roadmap review — follow-ups required
 
-- Onboarding preferences are persisted separately from `app.js` simulation profiles. A user-created onboarding profile does not yet receive its own wallet, economy, goals, investments, business, and activity record.
-- The three approved goals are not yet a unified, persisted progress framework. Cash-flow and stress controls exist; reserve/bills concepts appear in the UI, but the three goals are not fully connected and measured together.
-- Current separate scenarios are not complete individual lives with varied origin, family dynamics, starting financial class, and changing random life events.
-- Current business simulation is one local business and a local idea form; there are no peer listings, orders, shared inventory, cross-device trade, or review queue.
-- Borough fixtures do not provide neighborhood, NYC-wide, or broader-market analysis. No real identity mapping, secure launch onboarding, account system, shared backend, or admin class analytics exists.
-- **Confirmed reset mismatch:** the reset confirmation says local roster entries are cleared, but `resetLocalDemo()` removes only the simulation storage key. The separate public roster key is `mh-orbs-public-roster:v1`, so the roster currently persists despite the confirmation; Task 1 corrects this.
+Tasks 1–12 record the original implementation work, not a guarantee that every acceptance criterion survived later strict review. Do not reuse the old “Partial or absent” list from earlier versions: parts of it are stale, and parts of the work are present but incomplete. The source-checked follow-up queue is `PROJECT_AUDIT.md` plus Tasks 13–24 below.
+
+- **Confirmed present:** local fictional simulation, blank real roster, fictional life backgrounds/events, goal calculations, NYC market indicators, fixture purchases, pending loan requests, local admin aggregates, and resumable profile controls.
+- **Needs repair before the frontend queue is considered clean:** business setup currently launches and charges before the Task 9 review flow; onboarding has a seeded-profile alias mismatch, lacks the three exact approved financial goals, and does not apply appearance values through Look Studio; fixture purchases do not credit seller proceeds or share stock across local profiles; the closed mobile drawer has no keyboard/screen-reader opener; event selection ignores NYC market context; negative-wallet event impacts need a clearer preview; reset storage-failure behavior and test coverage are insufficient; Admin/manifest wording needs correction.
+- **Still intentionally later or blocked:** Task 9 policy needs Oumar’s action categories, thresholds, and reviewer roles; real participant identity, login, server authorization, cross-device state, and backend services remain outside this frontend queue.
+- **Not a blocker:** CI on current `main` has a successful 276/276 test, build/artifact, upload, and Pages deployment run. This does not substitute for current-commit browser, screen-reader, or physical-device checks.
 
 ## Queue
 
-### Task 1 — Align reset behavior with the local data it promises to clear (**DONE** — commit `c95c444`, pushed; verified 2026-12-01)
+### Task 1 — Align reset behavior with the local data it promises to clear (**DONE for ordinary success/cancel paths** — failure-hardening follow-up is Task 20; original commit `c95c444`)
 
 **Goal:** Fix a confirmed mismatch: the reset confirmation says local roster entries are cleared, but `resetLocalDemo()` removes only the simulation state while the public roster uses a separate storage key.
 
@@ -96,7 +96,7 @@
 
 **Prompt:** Build Task 3 after Task 2 only. Add a small deterministic, per-profile fictional life-background model and a clear way for the student to understand their starting circumstances. Cover age 19–20, born/moved NYC origins, varied family dynamics and starting financial class/resources. Respect the content/privacy guardrails in SCOPE.md; do not derive anything from real participants, promise salaries, or add a backend. Add focused repeatability, diversity, validation, and reload tests. Commit and push only this task after checks pass.
 
-### Task 4 — Choice-driven opportunities and life events (**DONE** — commit `40f8583`; verified 2026-12-01)
+### Task 4 — Choice-driven opportunities and life events (**PARTIAL after strict review** — deterministic profile events exist; NYC market context follow-up is Task 19; original commit `40f8583`)
 
 **Goal:** Move from isolated prompt choices to an understandable ongoing fictional life in which choices and random events can change outcomes.
 
@@ -144,7 +144,7 @@
 
 **Prompt:** Implement Task 6 only. Add a small fictional data model and user-facing analysis for personal, neighborhood, borough, NYC, and broader-market scales. Label invented values as fictional; do not fetch live data or infer a participant's address. Keep personal state and any group aggregation separate and preserve the admin-only class-analytics boundary. Test aggregation, empty/missing layers, and clear labels.
 
-### Task 7 — Student businesses and peer marketplace (**DONE** — commit `3016f2c`; verified 2026-12-01)
+### Task 7 — Student businesses and peer marketplace (**PARTIAL after strict review** — fixture purchases exist but seller accounting is incomplete, and business setup bypasses the draft rule; follow-ups are Tasks 13 and 17; original commit `3016f2c`)
 
 **Goal:** Evolve the current one-business P&L and local idea form into a student-run fictional products/services market.
 
@@ -208,7 +208,7 @@
 
 **Prompt:** Implement Task 10 only. Add profile-specific student progress plus admin-only aggregate simulation insights. Enforce visibility in the model and UI (not only hidden styling). Do not create peer rankings. Do not add anonymous comparison unless the owner has approved the coordinator proposal. Use fictional simulation records only and test student/admin boundaries and empty cohorts.
 
-### Task 11 — Calm onboarding and local profile controls (**DONE** — commit dbe8bad; verified 2026-12-02)
+### Task 11 — Calm onboarding and local profile controls (**PARTIAL after strict review** — setup UI exists; seeded-profile alias integration, exact financial-goal choices, active appearance wiring, and accessible mobile navigation follow-ups are Tasks 14–16 and 18; original commit `dbe8bad`)
 
 **Goal:** Refine the existing onboarding into a clear, resumable flow while preserving the secure identity step for the later backend phase.
 
@@ -224,7 +224,7 @@
 
 **Prompt:** Implement Task 11 only after Task 2. Make the local fictional-profile setup calm, personal, and resumable, including goals, NYC interests, career lens, appearance/theme, profile switch, and visible reset. Do not add real identity selection or identity fields to local storage; that final launch step is backend-blocked by design. Keep the real roster empty and test the complete local path.
 
-### Task 12 — Release and content-safety verification (**DONE** — commit recorded in QA_CHECKLIST.md; verified 2026-12-02; Task 9 excluded as owner-blocked per BLOCKERS.md)
+### Task 12 — Release and content-safety verification (**DONE for CI/build/deploy** — exact main SHA and 276/276 tests recorded in QA_CHECKLIST.md; current browser/accessibility checks remain separate follow-up in Task 23; Task 9 excluded as owner-blocked)
 
 **Goal:** Confirm the approved frontend scope is coherent, accessible, and safe to hand over before a release decision.
 
@@ -248,3 +248,179 @@
 - Backend/database selection, security/privacy review, data retention, account recovery, and deployment architecture.
 - AI provider research and implementation with no recurring paid API usage; deterministic guidance remains available without AI.
 - The later redesign of agent workflows for about ten concurrent contributors. First complete and review the single-writer sequential phase; do not assume ten agents may safely push the same `main` branch.
+
+
+## Post-completion strict-review follow-up queue
+
+These tasks were added after reviewing the actual code on `main` at `ae1a4a2a88cdc0925ae89c12f46f07fee220e061` and reconciling the owner-supplied audits. Follow them in order. They are frontend/local-simulation corrections; none authorizes backend, authentication, remote data, real identity, or a Task 9 policy decision. Before each task, verify the `main` working tree is clean and preserve changes you did not create. Each task gets its own focused tests, diff review, meaningful commit, and push; do not batch unrelated work.
+
+### Task 13 — Keep new student businesses as drafts until Task 9 (**READY**)
+
+**Goal:** Stop the existing Business setup form from creating an operating business and charging startup/permit costs before the owner-approved launch-review workflow exists.
+
+**Acceptance criteria:**
+- A student can save a local business idea/plan as an unlaunched draft; submitting a plan does not create an operating business, debit the wallet, record a startup activity, or imply approval.
+- Existing business math, the local idea form, and non-launch planning remain usable.
+- Preserve Task 9’s `BLOCKED` status. Do not invent approval categories, reviewers, thresholds, or a shortcut that calls `approveLoan`.
+- Tests prove both the draft path and that the wallet/business/activity remain unchanged until an explicit later, owner-approved flow exists.
+
+**Likely files:** `app.js`, `src/pages/BusinessPage.svelte`, business/controller tests, `PROJECT_AUDIT.md` if behavior changes.
+
+**Prompt:** Implement TODO Task 13 only. Correct the business setup/launch behavior against Task 7’s current draft-until-Task-9 rule. Keep idea submission and planning educational and browser-local, but do not create an operating business or charge startup/permit costs before an approved launch workflow exists. Add focused regression tests for both the saved draft and no-charge/no-launch result. Do not invent Task 9 policy or add a backend. Run the focused tests and `npm run verify:build`, inspect the diff, make one commit, and push it to `main`.
+
+### Task 14 — Make onboarding use the active canonical practice profile (**READY**)
+
+**Goal:** Ensure first-run setup saves the nickname and preferences against the actual local simulation profile the student is using.
+
+**Acceptance criteria:**
+- A newly created `practice-*` profile resumes, switches, and reloads with the same nickname/preferences and simulation state.
+- The seeded `test-student` path cannot silently save setup to `practice-test-student` and then have the app reject its alias event. Either direct first-run setup to a newly created practice profile or deliberately map the alias to the selected profile; keep seed fixtures clearly fictional.
+- Switching profiles cannot apply one profile’s nickname or preferences to another. The development roster remains blank and contains no real identities.
+- Update the existing test that currently asserts the mismatched alias behavior; add a regression test for the intended first-run profile path.
+
+**Likely files:** `src/components/OnboardingWelcome.svelte`, `src/features/onboarding/store.js`, `app.js`, `tests/controller-navigation.test.mjs`, `tests/onboarding-store.test.mjs`.
+
+**Prompt:** Implement TODO Task 14 only. Trace the current first-run profile ID end to end. Make the onboarding record and selected simulation member share one stable fictional ID; ensure alias saves update the correct visible profile and switch/reload restores the same profile. Keep seeded test personas fictional and separate from the real roster. Do not collect real identities or add a backend. Replace tests that encode the current mismatched seeded alias with tests for the intended path. Run focused checks, inspect the diff, commit and push this task alone.
+
+### Task 15 — Put the three approved finance goals in onboarding (**READY**)
+
+**Goal:** Give students the exact goal choices Oumar approved, rather than presenting generic learning interests as those goals.
+
+**Acceptance criteria:**
+- Onboarding offers these three choices with their exact meaning: positive monthly cash flow after the active scenario’s bills; a reserve equal to one month of those bills; and an income-drop/cost-increase stress test that shows how the shortfall changes.
+- Chosen goals persist with the active fictional practice profile and survive reload and profile switching.
+- The progress model continues to calculate from that profile’s actual fictional policy and reserve; the stress control remains read-only and does not move balances.
+- Any broader interests such as investing, entrepreneurship, or exploring work are clearly separate optional learning interests, not substitutes for or renaming the three approved goals.
+- Tests cover all three choices, persistence, profile isolation, and empty/partial selection states.
+
+**Likely files:** `src/features/onboarding/store.js`, `src/components/OnboardingWelcome.svelte`, `src/sim/learning-goals.js` only if needed, focused onboarding/controller tests.
+
+**Prompt:** Implement TODO Task 15 only. Use the three exact approved finance goals from `PRODUCT.md` and `SCOPE.md` as onboarding choices. Do not invent income/salary assumptions, replace them with generic interests, or change the existing progress calculations. Persist the selection with the active local practice profile and test reload/profile isolation. Keep the app frontend-only and the roster blank. Run focused tests and the build check, review, commit, and push only this task.
+
+### Task 16 — Apply onboarding appearance to the actual app (**READY**)
+
+**Goal:** Make the accent and light/dark choices students select during onboarding visibly affect the established Look Studio appearance.
+
+**Acceptance criteria:**
+- Onboarding appearance selections are applied through the existing Look Studio preference/application path, not saved only in an unrelated onboarding record.
+- The selected look is visible immediately, persists across reload, and does not leak across profiles unless the current product intentionally treats appearance as device-wide; document and test whichever scope the UI promises.
+- Reset/switch behavior preserves the existing approved Look Studio settings contract unless the student explicitly chooses another look.
+- Tests prove the appearance actually changes and that stored values remain valid; no parallel preference store is introduced unnecessarily.
+
+**Likely files:** `src/components/OnboardingWelcome.svelte`, `src/features/onboarding/store.js`, `src/features/look-studio/store.js`, `src/features/look-studio/apply.js`, focused tests.
+
+**Prompt:** Implement TODO Task 16 only. Wire onboarding’s accent and mode to the current Look Studio settings so the chosen appearance truly applies and persists. Preserve the existing customizable liquid-glass direction and reset contract. Pick a consistent, testable profile-versus-device scope based on the existing Look Studio contract; do not create a second active theme store. Add tests for actual application and reload. No backend or broad restyle.
+
+### Task 17 — Balance fictional fixture marketplace transactions (**READY**)
+
+**Goal:** Make the local fixture-purchase path financially and inventory-consistent without pretending students on different devices share a market.
+
+**Acceptance criteria:**
+- A successful local fixture sale consistently updates buyer funds, a clearly fictional seller ledger/proceeds, available fixture stock, purchase/sale history, and activity; a failed or duplicated attempt changes none of them.
+- Inventory is tracked once for the browser-local practice market rather than allowing each buyer profile to buy the same complete fixture stock independently.
+- Student-created listing drafts remain untradable until Task 9’s business-launch policy/workflow exists. Ordinary trades do not gain an approval requirement.
+- Every local-only screen/message says this market is confined to the current browser; it does not promise another device was paid or inventory changed there.
+- Tests cover success, seller credit, inventory exhaustion across two local practice profiles, insufficient funds, duplicate submission, and draft rejection.
+
+**Likely files:** `src/sim/marketplace.js`, `app.js`, local market-state storage boundary, `tests/marketplace.test.mjs`, `tests/controller-navigation.test.mjs`.
+
+**Prompt:** Implement TODO Task 17 only. Fix the buyer-only fixture transaction and per-buyer stock flaw using an explicit, small browser-local practice-market ledger. Keep the counterparties fictional, ordinary fixture trades instant, and new student listings as drafts until Task 9. Ensure buyer debit, seller proceeds, stock, histories, and activities move consistently and idempotently; keep failure atomic in the model. Do not claim cross-device sharing or add a backend. Add focused tests for two local profiles and all failure paths.
+
+### Task 18 — Keep the mobile drawer gesture-first and accessible (**READY**)
+
+**Goal:** Preserve the requested stationary app + dim overlay drawer and swipe opener while giving keyboard and screen-reader users a working way to open the page list.
+
+**Acceptance criteria:**
+- Keep the bottom “More” button removed; do not bring it back as a workaround.
+- Preserve edge-swipe opening, stationary underlying content, dim scrim, focus management, and close behavior.
+- Add a practical non-bottom keyboard/screen-reader entry point to the full navigation (the exact visual placement is an implementation choice); it must have an accessible name, visible focus, and valid focus return.
+- Update the first-run hint so it only claims interactions that have a working path.
+- Add keyboard/navigation accessibility tests; perform a browser check where the test harness allows it. Do not claim physical-device/screen-reader QA unless it was actually run.
+
+**Likely files:** `src/components/TopBar.svelte` or another existing navigation shell, `src/components/SideNavigation.svelte`, `app.js`, `src/AuthenticatedApp.svelte`, `tests/nav-gestures.test.mjs`, `tests/portal-shell.test.mjs`.
+
+**Prompt:** Implement TODO Task 18 only. Retain the owner-approved gesture-first overlay drawer and permanently remove the bottom More button. Add an accessible keyboard/screen-reader way to open the drawer without shifting the page, and update first-run copy to match. Test focus, opening/closing, inert background, and mobile layout. Do not regress the overlay into a push-page animation or claim untested assistive-tech/device support.
+
+### Task 19 — Feed relevant NYC context into deterministic opportunities (**READY**)
+
+**Goal:** Make profile-specific events/opportunities respond to relevant fictional NYC context as required by Task 4.
+
+**Acceptance criteria:**
+- Event/opportunity selection can use the active practice profile’s relevant fictional neighborhood/market context as an explicit input, along with profile/month/resolved history.
+- The same saved state/context remains reproducible in tests and reload; a different relevant context can lead to a different eligible opportunity where the model intends it.
+- Resolved events remain one-time and profile-scoped. Do not alter the owner-unresolved manual month cadence.
+- Use no live NYC prices, precise address, real participant inference, or cross-device state.
+
+**Likely files:** `src/sim/life-events.js`, `src/sim/shared-scenarios.js`, the fictional market model, relevant tests.
+
+**Prompt:** Implement TODO Task 19 only. Add an explicit, small fictional NYC-context input to the profile’s deterministic event/opportunity selection. Preserve seeded reproducibility, one-time resolution, profile isolation, and the manual month button. Add focused tests showing same inputs repeat and relevant context is used. No live-market service, exact address, backend, or unrelated new events.
+
+### Task 20 — Make reset failure handling non-destructive (**READY**)
+
+**Goal:** Handle browser storage failures without writing defaults over surviving data or reporting a complete reset after a partial key deletion.
+
+**Acceptance criteria:**
+- Add failure-injection tests for `localStorage.removeItem` failing at each relevant key, including after an earlier key was removed.
+- A partial failure does not call the normal save path in a way that overwrites remaining saved records with fresh defaults.
+- The status message accurately says whether all stores, only some stores, or none were cleared; do not claim persistent success when it did not occur.
+- Confirm and cancel behavior and preservation of scenario plans/Look Studio settings remain covered. Do not remove unrelated keys or weaken the warning that local storage is not secure.
+
+**Likely files:** `app.js`, `tests/controller-navigation.test.mjs`; optionally a small tested storage helper if it reduces coupling.
+
+**Prompt:** Implement TODO Task 20 only. Reproduce reset with a browser-storage stub that throws on `removeItem` at each point. Prevent the render/save path from silently persisting reset defaults after a partial failure, and report the actual result without overwriting surviving unrelated data. Preserve existing confirm/cancel and scenario/look settings behavior. No broad storage rewrite or backend. Add focused tests first, then fix.
+
+### Task 21 — Preview life-event wallet impact (**READY**)
+
+**Goal:** Show each event’s exact fictional Orb change and the possible resulting shortfall before the student resolves it, while preserving meaningful negative-cash-flow learning.
+
+**Acceptance criteria:**
+- Each choice displays its signed Orb delta, and when the active wallet is known the expected resulting wallet/shortfall is clear before submission.
+- Negative wallet outcomes are not silently clamped, rejected, or reframed as a loan; a negative close remains an explicit fictional liability/shortfall under current model rules.
+- Tests cover low-wallet expenses, positive outcomes, no-change outcomes, and saved activity/totals. Add only the UI affordance needed for clarity.
+- Do not delete life events or invent overdraft/credit policy; escalate any change to that rule to Oumar.
+
+**Likely files:** `app.js`, `src/sim/life-events.js`, `src/pages/OverviewPage.svelte`, focused life-event/controller tests.
+
+**Prompt:** Implement TODO Task 21 only. Add a pre-submit preview of the life-event Orb change and resulting fictional wallet/shortfall. The current model allows negative wallet values and treats them as a liability; preserve that teaching rule unless Oumar separately changes it. Test low-balance expenses and normal outcomes. Do not delete events, grant loans, or add backend behavior.
+
+### Task 22 — Correct local-simulation and product wording (**READY**)
+
+**Goal:** Stop implying that existing fictional local capabilities are absent, connected to real club systems, or merely a disposable demo.
+
+**Acceptance criteria:**
+- Admin copy distinguishes fictional local jobs/rent/payroll/tax/property/banking models from real or connected club services.
+- The PWA manifest describes MH Orbs as a fictional, browser-local learning app/product, not an “interface demo.”
+- Privacy/security copy remains plain and accurate: no account, real payment, live market, secure role, shared server data, or actual club approval is provided.
+- Keep this a focused copy pass. Do not change the approved Svelte/Vite architecture or add white-label features.
+
+**Likely files:** `src/pages/AdminPage.svelte`, `public/manifest.webmanifest`, relevant text tests.
+
+**Prompt:** Implement TODO Task 22 only. Correct the verified stale Admin and manifest language described in `PROJECT_AUDIT.md`. Preserve explicit local-only/security limits and distinguish fictional learning models from real connected club services. Do not remove fictional capabilities from the product or convert the project to plain HTML/white-label architecture. Add/update copy assertions.
+
+### Task 23 — Verify current browser/accessibility paths after repairs (**READY after Tasks 13–22**)
+
+**Goal:** Capture repeatable user-path evidence for the repaired build without confusing CI success with mobile, screen-reader, or live-deployment evidence.
+
+**Acceptance criteria:**
+- Run full `npm test`, `npm run verify:build`, and `git diff --check` after focused repairs are complete.
+- Run the repository’s browser-QA script if its supported environment is available, or document the exact manual setup and paths if not. Cover first-run onboarding, profile switch/reload, mobile drawer by swipe and keyboard, reset failure outcome, marketplace accounting, business draft behavior, Admin aggregate gate, base-path navigation, and no horizontal overflow at supported sizes.
+- Record exact commit/SHA and whether browser checks were run locally or on the deployed Pages site. Never describe historical viewport checks as current-main checks.
+- Do not manually dispatch Pages; the normal push workflow handles publication. Do not add a browser dependency solely to claim QA if the owner has not approved the cost/maintenance.
+
+**Likely files:** `QA_CHECKLIST.md`, existing browser tests/config only as needed.
+
+**Prompt:** Implement TODO Task 23 only after Tasks 13–22. Re-run relevant tests and inspect the exact built artifact. Use the existing browser-QA script if the environment supports it; otherwise report the limitation and the manual checks performed. Record exact SHA and evidence in `QA_CHECKLIST.md`. Do not manually dispatch deployment or infer physical-device/screen-reader success from unit tests.
+
+### Task 24 — Optional legacy cleanup, only with reference evidence (**READY after Task 23**)
+
+**Goal:** Remove only proven-unused preview tooling or simplify maintenance where a focused change has a clear benefit.
+
+**Acceptance criteria:**
+- Check every candidate against the package scripts, workflow, build artifact checker, notices, tests, and runtime references before deleting.
+- `scripts/copy-preview.mjs` may be removed only after confirming it has no active consumer. Do not delete `icons.svg` solely because that script references it; `THIRD_PARTY_NOTICES.md` also discusses it.
+- Keep `approveLoan` as an intentional future configuration point, keep active `app.js`, and keep `public/sw.js` unless fresh reference/runtime evidence says otherwise.
+- Do not bulk-remove test-only exports, old CSS selectors, or ID generators; one cleanup topic per commit with focused tests.
+
+**Likely files:** `package.json`, `scripts/copy-preview.mjs`, `icons.svg`, `THIRD_PARTY_NOTICES.md`, and the specific tests/runtime files a verified cleanup touches.
+
+**Prompt:** Implement TODO Task 24 only after the behavior queue is complete. Inspect references and consumers before removing any alleged dead file/symbol/style. Treat each candidate independently; retain code with a deliberate future role or third-party notice. No broad cleanup, refactor, hosting change, or backend.

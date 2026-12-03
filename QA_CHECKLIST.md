@@ -1,12 +1,12 @@
 # MH Orbs QA Checklist
 
-## Frontend roadmap verification (2026-12-02, local build — not a live-site claim)
+## Frontend roadmap verification (2026-12-02, local build record)
 
-Records the Task 12 release and content-safety verification of the `TODO.md` frontend queue. This is a local-build verification only: the Pages workflow was not manually dispatched and no live-site deployment is claimed.
+Records the Task 12 release and content-safety verification of the `TODO.md` frontend queue. At the time this block was written, verification was local-build-only. The exact-main CI and deployment completed afterward and are recorded below; no Pages workflow was manually dispatched.
 
 ### Scope completed and excluded
 
-- [x] Tasks 1–8, 10, and 11 of `TODO.md` are complete and pushed to `origin/main` (see `TODO.md` status markers for commit hashes).
+- [x] The original implementation commits for Tasks 1–8, 10, and 11 are pushed to `origin/main` (see `TODO.md`); strict-review repairs remain open in `PROJECT_AUDIT.md` and Tasks 13–22 of `TODO.md`.
 - [x] Task 9 (consequential admin approval queue) is **excluded**: it is `BLOCKED` on owner decisions (action categories, thresholds, reviewer roles) recorded in `BLOCKERS.md`. Interim safe defaults hold: loan requests stay pending with no auto-grant, and student marketplace listings stay untradable drafts.
 
 ### Automated checks (all green on the verified tree)
@@ -15,6 +15,13 @@ Records the Task 12 release and content-safety verification of the `TODO.md` fro
 - [x] `npm run verify:build`: canonical Svelte entry, 5 application assets, Vite base `/Business-and-Finance-Club/`, and no backend connectors in the public bundle.
 - [x] `git diff --check`: clean.
 - [x] Task 2 prerequisite chain intact: onboarding profiles, goals, city market, marketplace, banking, progress, and onboarding modules all have focused tests.
+
+### Exact current-main CI and deployment check (2026-12-02)
+
+- [x] GitHub `main` commit `ae1a4a2a88cdc0925ae89c12f46f07fee220e061` completed [Actions run 46999688315](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/46999688315) successfully. Workflow test output: 276 passed, 0 failed. Curated build/artifact verification, upload, and Pages deployment steps also succeeded.
+- [x] The public Pages URL returned HTTP 200 when checked after that deployment.
+- [ ] This CI run does not perform physical-device, screen-reader, or current-commit visual browser QA. The browser observations below belong to an older deployed commit; repeat relevant checks after the audit follow-ups.
+- [ ] The repository-root `_headers` policy is not active on GitHub Pages. The live response did not include this repository’s CSP, X-Frame-Options, Referrer-Policy, Permissions-Policy, or COOP directives. GitHub Pages does not support repository-configured custom response headers; `_headers` is a convention used by compatible hosts such as Cloudflare Pages. Keep GitHub Pages as required; do not claim these directives are being sent.
 
 ### Artifact content-safety audit (dist/ + src/)
 
@@ -33,15 +40,15 @@ Records the Task 12 release and content-safety verification of the `TODO.md` fro
 
 1. Task 9 approval-queue policy: action categories, thresholds, reviewer roles (`BLOCKERS.md`).
 2. Code-based identity verification details and pseudonym-change policy (`SCOPE.md` open decisions).
-3. Live-site testing and any Pages workflow follow-up remain with the owner.
+3. Current-main CI and deployment are verified above; current-commit browser/accessibility/device checks remain follow-up work.
 
 ## Current operating mode
 
 MH Orbs is a public, no-login frontend that combines student and club tools with a browser-local finance-learning simulation. Fictional profiles, balances, prices, and activity are separate from the club roster. The club roster starts blank in each browser and accepts public aliases and club roles only; its entries are stored in that browser and are not shared or synced. Browser storage is not secure account storage, and local profile selection is not authentication or access control. Do not enter personal or financial information.
 
-## Verified release
+## Historical verified release (older commit; not the current-main deployment)
 
-- [x] Deployed commit: `14116e57d340ad5553faf4da6aec5112dd594d8a` (`Prioritize shared scenarios on Overview`), following `475b388` (`Tighten browser-local privacy notice`).
+- [x] Historical deployed commit: `14116e57d340ad5553faf4da6aec5112dd594d8a` (`Prioritize shared scenarios on Overview`), following `475b388` (`Tighten browser-local privacy notice`).
 - [x] GitHub Pages workflow `45565654059` completed successfully. The application tests, production build and curated-artifact verification, upload, and deployment steps passed.
 - [x] Public Pages URL returned HTTP 200: <https://oumark24.github.io/Business-and-Finance-Club/>.
 - [x] Before the release, `npm test` passed 197/197 tests; `npm run verify:build` and `git diff --check` passed.

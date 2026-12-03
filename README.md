@@ -7,12 +7,13 @@ MH Orbs brings student and club tools together with a local finance-learning sim
 - [`PRODUCT.md`](PRODUCT.md) — stable product purpose and constraints.
 - [`SCOPE.md`](SCOPE.md) — detailed agreement, current state, and open decisions.
 - [`TODO.md`](TODO.md) — source-checked sequential implementation queue and O1 handoff.
+- [`PROJECT_AUDIT.md`](PROJECT_AUDIT.md) — strict source-based reconciliation of the completed roadmap, remaining defects, uploaded audit disagreements, and frontend-only follow-ups.
 
 ## Current local learning-simulation limits
 
 Fictional profiles, balances, prices, and activity belong to the learning simulation, not the club roster. The roster is separate, starts blank in each browser, and accepts only public aliases and club roles. Roster entries stay in that browser; nothing syncs or reaches other members. This static Pages site has no sign-in or access control, and browser storage is not secure account storage: anyone using the same browser profile can read or change it. Local role selection does not grant real permissions. Do not enter personal or financial information. **Reset simulation data** restores the initial simulation while preserving saved scenario plans and Look Studio settings.
 
-The reset confirmation matches the actual behavior: **Reset simulation data** clears both the simulation store and the separate roster key, with cancel keeping both stores; this is covered by focused tests in `tests/controller-navigation.test.mjs`.
+The reset confirmation matches the normal successful behavior: **Reset simulation data** clears both the simulation store and the separate roster key, with cancel keeping both stores; this is covered by focused tests in `tests/controller-navigation.test.mjs`. Failure-injection coverage for storage-removal errors remains in the post-roadmap queue.
 
 ## Run locally
 

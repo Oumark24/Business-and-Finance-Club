@@ -1,5 +1,7 @@
 # UI/UX polish pass — what changed
 
+> Historical notes from an earlier preview/polish phase. The `business-finance-public/` paths, old test counts, and “not done yet” list below are not the current application or task queue. The canonical app is the root Svelte/Vite application; use `README.md`, `PRODUCT.md`, `SCOPE.md`, `TODO.md`, and `PROJECT_AUDIT.md` for current direction and work. Preserve this history, but do not revive retired preview files or treat the old checklist as current.
+
 Verified in a browser (390px and 1366px) against the live preview in `business-finance-public/`. 15/15 preview tests pass.
 The integrated app and isolated preview were validated locally: `npm test` passed (92 app tests and 15 preview tests), `npm --prefix functions test` passed (6 tests), and `npm run verify:build` passed.
 
