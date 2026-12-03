@@ -254,7 +254,7 @@ Tasks 1–12 record the original implementation work, not a guarantee that every
 
 These tasks were added after reviewing the actual code on `main` at `ae1a4a2a88cdc0925ae89c12f46f07fee220e061` and reconciling the owner-supplied audits. Follow them in order. They are frontend/local-simulation corrections; none authorizes backend, authentication, remote data, real identity, or a Task 9 policy decision. Before each task, verify the `main` working tree is clean and preserve changes you did not create. Each task gets its own focused tests, diff review, meaningful commit, and push; do not batch unrelated work.
 
-### Task 13 — Keep new student businesses as drafts until Task 9 (**READY**)
+### Task 13 — Keep new student businesses as drafts until Task 9 (**DONE** — commit `eb9c8f5`; controller-navigation 55/55, small-business 6/6, `npm run verify:build` green; pushed 2026-12)
 
 **Goal:** Stop the existing Business setup form from creating an operating business and charging startup/permit costs before the owner-approved launch-review workflow exists.
 
