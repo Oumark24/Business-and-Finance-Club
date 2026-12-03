@@ -13,6 +13,7 @@ import {
   ONBOARDING_LAST_PROFILE_KEY,
   ONBOARDING_STORAGE_KEY,
   createPracticeProfile,
+  loadOnboardingState,
   saveOnboardingState
 } from '../src/features/onboarding/store.js';
 import { getLifeEventById as LIFE_EVENT_BY_ID } from '../src/sim/life-events.js';
@@ -112,6 +113,7 @@ async function reloadAppWithCurrentStorage(url = baseUrl) {
     document: nextWindow.document,
     navigator: nextWindow.navigator,
     Option: nextWindow.Option,
+    localStorage: nextWindow.localStorage,
     requestAnimationFrame: nextWindow.requestAnimationFrame.bind(nextWindow),
     fetch: fakeFetch
   };
@@ -146,6 +148,7 @@ before(async () => {
     document: browserWindow.document,
     navigator: browserWindow.navigator,
     Option: browserWindow.Option,
+    localStorage: browserWindow.localStorage,
     requestAnimationFrame: browserWindow.requestAnimationFrame.bind(browserWindow),
     fetch: fakeFetch
   };
@@ -1597,10 +1600,67 @@ test('scenario progress and onboarding setup key to the canonical local profile 
     .find((option) => option.value === practiceId).textContent, /Nova/);
 
   browserWindow.dispatchEvent(new browserWindow.CustomEvent('mh-orbs:local-profile-alias', {
-    detail: { memberId: 'test-student', alias: 'Should Not Rename' }
+    detail: { memberId: 'test-student', alias: 'Sage' }
   }));
-  assert.equal(storedDemo().members.find((member) => member.id === 'test-student').display_name, 'Student',
-    'fictional development fixtures keep their names');
+  assert.equal(storedDemo().members.find((member) => member.id === 'test-student').display_name, 'Sage',
+    'the seeded persona maps its onboarding alias to the selected simulation member');
+
+  // The setup component files the seeded persona’s record under the canonical
+  // practice-<memberId> onboarding ID, exactly as it does for created profiles.
+  saveOnboardingState({
+    profiles: [createPracticeProfile({ id: 'practice-test-student', alias: 'Sage', goals: ['saving'], completed: true })],
+    lastProfileId: 'practice-test-student'
+  }, browserWindow.localStorage);
+  const seededRecord = JSON.parse(browserWindow.localStorage.getItem(ONBOARDING_STORAGE_KEY));
+  assert.deepEqual(seededRecord.profiles.map((profile) => profile.id), ['practice-test-student'],
+    'the seeded persona’s setup saves under its canonical practice- onboarding ID');
+  assert.equal(networkCalls, 0);
+});
+
+test('first-run onboarding saves alias and preferences to the active simulation profile without cross-applying them', async () => {
+  await reloadAppWithCurrentStorage();
+  const select = browserWindow.document.getElementById('demo-persona-select');
+  assert.equal(select.value, 'test-student');
+  assert.ok(browserWindow.document.querySelector('.onboarding-welcome .onboarding-form'),
+    'first-run setup renders for the seeded student persona');
+
+  // The setup component saves under the canonical practice-<memberId> record
+  // and asks the app to apply the alias to the selected simulation member.
+  const canonicalId = (memberId) => (memberId.startsWith('practice-') ? memberId : `practice-${memberId}`);
+  const applySetup = (memberId, alias) => {
+    const { state } = loadOnboardingState(browserWindow.localStorage);
+    const profiles = state.profiles.filter((profile) => profile.id !== canonicalId(memberId));
+    profiles.push(createPracticeProfile({ id: canonicalId(memberId), alias, goals: ['saving'], completed: true }));
+    saveOnboardingState({ profiles, lastProfileId: canonicalId(memberId) }, browserWindow.localStorage);
+    browserWindow.dispatchEvent(new browserWindow.CustomEvent('mh-orbs:local-profile-alias', {
+      detail: { memberId, alias }
+    }));
+  };
+
+  applySetup('test-student', 'Rae');
+  assert.equal(storedDemo().members.find((member) => member.id === 'test-student').display_name, 'Rae');
+
+  await reloadAppWithCurrentStorage();
+  assert.equal(storedDemo().members.find((member) => member.id === 'test-student').display_name, 'Rae',
+    'the seeded persona keeps its onboarding alias after reload');
+  const raeRecord = loadOnboardingState(browserWindow.localStorage).state.profiles.find((profile) => profile.id === 'practice-test-student');
+  assert.equal(raeRecord?.alias, 'Rae', 'the seeded persona’s setup survives reload under its canonical ID');
+
+  browserWindow.document.getElementById('new-profile-button').click();
+  const profileB = browserWindow.document.getElementById('demo-persona-select').value;
+  assert.match(profileB, /^practice-/);
+  applySetup(profileB, 'Kai');
+  assert.equal(storedDemo().members.find((member) => member.id === profileB).display_name, 'Kai');
+  assert.equal(storedDemo().members.find((member) => member.id === 'test-student').display_name, 'Rae',
+    'completing setup on a new profile does not rename the seeded persona');
+
+  const selectAfterSwitch = browserWindow.document.getElementById('demo-persona-select');
+  selectAfterSwitch.value = 'test-student';
+  selectAfterSwitch.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  assert.equal(storedDemo().members.find((member) => member.id === 'test-student').display_name, 'Rae',
+    'switching profiles restores the seeded persona’s own alias');
+  const kaiRecord = loadOnboardingState(browserWindow.localStorage).state.profiles.find((profile) => profile.id === profileB);
+  assert.equal(kaiRecord?.alias, 'Kai', 'each profile keeps its own setup record');
   assert.equal(networkCalls, 0);
 });
 

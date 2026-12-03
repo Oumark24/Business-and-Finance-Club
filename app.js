@@ -2750,9 +2750,11 @@ function initialize() {
   $('demo-persona-select').addEventListener('change', (event) => setDemoPersona(event.currentTarget.value));
   $('new-profile-button').addEventListener('click', createLocalProfile);
   window.addEventListener('mh-orbs:local-profile-alias', (event) => {
+    // Onboarding records are keyed practice-<memberId>, but the alias belongs to
+    // the selected simulation member (including seeded fixtures); apply it there.
     const memberId = event.detail?.memberId;
     const alias = typeof event.detail?.alias === 'string' ? event.detail.alias.trim().slice(0, 24) : '';
-    if (!alias || typeof memberId !== 'string' || !memberId.startsWith('practice-')) return;
+    if (!alias || typeof memberId !== 'string') return;
     const member = state.demo.members.find((candidate) => candidate.id === memberId);
     if (!member) return;
     member.display_name = alias;
