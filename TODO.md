@@ -432,7 +432,7 @@ These tasks were added after reviewing the actual code on `main` at `ae1a4a2a88c
 
 **Prompt:** Implement TODO Task 23 only after Tasks 13–22. Re-run relevant tests and inspect the exact built artifact. Use the existing browser-QA script if the environment supports it; otherwise report the limitation and the manual checks performed. Record exact SHA and evidence in `QA_CHECKLIST.md`. Do not manually dispatch deployment or infer physical-device/screen-reader success from unit tests.
 
-### Task 24 — Optional legacy cleanup, only with reference evidence (**READY after Task 23**)
+### Task 24 — Optional legacy cleanup, only with reference evidence (**DONE 2026-12-03**)
 
 **Goal:** Remove only proven-unused preview tooling or simplify maintenance where a focused change has a clear benefit.
 
@@ -441,6 +441,13 @@ These tasks were added after reviewing the actual code on `main` at `ae1a4a2a88c
 - `scripts/copy-preview.mjs` may be removed only after confirming it has no active consumer. Do not delete `icons.svg` solely because that script references it; `THIRD_PARTY_NOTICES.md` also discusses it.
 - Keep `approveLoan` as an intentional future configuration point, keep active `app.js`, and keep `public/sw.js` unless fresh reference/runtime evidence says otherwise.
 - Do not bulk-remove test-only exports, old CSS selectors, or ID generators; one cleanup topic per commit with focused tests.
+
+**Evidence:** Three focused commits, one topic each, all with reference audits before removal:
+- `18aea98` — defect fix from Task 23 QA: choosing a page in the drawer restores focus to the opener (was dropping focus on `<body>`); regression test in `tests/nav-gestures.test.mjs`.
+- `dcaab02` — removed `scripts/copy-preview.mjs`: its only source directory `business-finance-public/` was retired before the current app (see `CHANGES.md` history note), and no package script, workflow, test, build-artifact check, or doc consumed the module.
+- `ff6759b` — removed the root `icons.svg` (a symbol sprite for the retired preview; unreferenced by any active source/page/script/test and never present in dist) and rewrote `THIRD_PARTY_NOTICES.md` to attribute the dependency the app actually ships: the `lucide` and `@lucide/svelte` npm packages (ISC, with Lucide's retained Feather MIT notice).
+- Kept, per the criteria: `approveLoan` (future configuration point), active `app.js`, `public/sw.js`. No test-only exports, CSS selectors, or ID helpers were bulk-removed.
+- Final-tree checks: full `npm test` 297/297 (exit 0), `npm run verify:build` green, and the 33-check browser QA re-run 33/33 (Actions runs 47043529747 / 47044286287 / 47044347317 all success, deploy success; live Pages URL HTTP 200).
 
 **Likely files:** `package.json`, `scripts/copy-preview.mjs`, `icons.svg`, `THIRD_PARTY_NOTICES.md`, and the specific tests/runtime files a verified cleanup touches.
 

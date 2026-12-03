@@ -82,7 +82,7 @@ Those facts do not mean every behavior is proven. The CI workflow runs `npm test
 - **“All marketplace inventory is static and nothing changes” — overstated.** Stock changes per buyer; it is not a shared seller-side ledger.
 - **“Task 1 has tested failure handling” — not supported by the checked tests.** The ordinary reset/cancel path is tested; no test injects an exception from `removeItem`.
 - **“All of `SCOPE.md`’s partial-work list is simply wrong” — overstated.** Some parts are genuinely stale, while other boundaries remain real: there is no secure identity, shared state, backend, or cross-device economy. The onboarding/canonical-profile statement needs nuance rather than blanket deletion.
-- **“Delete `icons.svg`” — not established.** It is referenced by `scripts/copy-preview.mjs` and described in `THIRD_PARTY_NOTICES.md:5`; remove only after checking every reference and retaining/removing notices consistently.
+- **“Delete `icons.svg`” — resolved 2026-12-03 (Task 24, `dcaab02` + `ff6759b`).** The reference audit found the sprite was a retired-preview artifact: unreferenced by any active source, page, script, or test, and never present in dist. Removed together with `scripts/copy-preview.mjs`; `THIRD_PARTY_NOTICES.md` now attributes the `lucide`/`@lucide/svelte` npm packages the app actually bundles.
 - **“Delete every test-only export, old CSS selector, or ID helper” — not an approved task.** These are cleanup candidates, not demonstrated user defects. Do not bulk-delete or refactor without a focused reference audit and relevant tests.
 
 ## Next work for the coding agent (frontend only)
