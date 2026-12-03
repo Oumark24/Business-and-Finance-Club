@@ -41,7 +41,7 @@
         <article class="panel admin-module-card"><h3>Investing practice</h3><span class="admin-module-copy">Fictional companies, fixed sample prices, and local-only positions; no brokerage or investment advice.</span><span class="admin-module-status limited">No live market</span></article>
         <article class="panel admin-module-card"><h3>Savings goals</h3><span class="admin-module-copy">Goal names, targets, and progress stay in this browser’s learning simulation.</span><span class="admin-module-status limited">Browser only</span></article>
         <article class="panel admin-module-card"><h3>Business ideas</h3><span class="admin-module-copy">The form saves notes in the browser; there is no submission, review, or approval workflow.</span><span class="admin-module-status limited">Not submitted</span></article>
-        <article class="panel admin-module-card"><h3>Other club systems</h3><span class="admin-module-copy">Jobs, rent, payroll, taxes, rewards, proposals, real-estate, and shared membership services are not connected in this local-first frontend build.</span><span class="admin-module-status off">Not available here</span></article>
+        <article class="panel admin-module-card"><h3>Real club systems</h3><span class="admin-module-copy">No real or connected club job board, payroll, housing, tax, or membership service exists in this build. The simulation’s own jobs, rent, payroll, taxes, and property features are fictional local learning models saved in this browser.</span><span class="admin-module-status off">Not connected</span></article>
       </div>
     </div>
 
@@ -50,7 +50,7 @@
         <article class="panel admin-setting-card"><h3>No account or sign-in</h3><span class="admin-module-copy">There are no user accounts, passwords, sessions, or real permissions in this local learning simulation.</span></article>
         <article class="panel admin-setting-card"><h3>Storage is not secure</h3><span class="admin-module-copy">Simulation data is stored in this browser and can be changed or cleared by anyone using this device.</span></article>
         <article class="panel admin-setting-card"><h3>No shared data or audit trail</h3><span class="admin-module-copy">Simulation transfers, profile views, and ideas are not transmitted, audited, or visible to other people.</span></article>
-        <article class="panel admin-setting-card"><h3>Fictional Orbs only</h3><span class="admin-module-copy">There is no cash, payment, live market, brokerage, tax, rent, or bank functionality.</span></article>
+        <article class="panel admin-setting-card"><h3>Fictional Orbs only</h3><span class="admin-module-copy">Orbs are fictional tokens with no cash value. There is no real payment, live market, brokerage, or connected banking, tax, or rent service; the simulation’s tax, rent, and banking features are fictional practice models in this browser.</span></article>
         <article class="panel admin-setting-card"><h3>Reset is available</h3><span class="admin-module-copy">Use Reset simulation data in the header to restore fictional profiles and balances. Saved scenario plans for each profile and Look Studio settings are kept.</span></article>
         <article class="panel admin-setting-card"><h3>No remote controls</h3><span class="admin-module-copy">This page does not configure or control any real club service or account.</span></article>
       </div>
