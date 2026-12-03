@@ -16,6 +16,7 @@ import {
 } from '../src/features/look-studio/store.js';
 import { applyPreferences } from '../src/features/look-studio/apply.js';
 import { mountLookStudio } from '../src/features/look-studio/controller.js';
+import { lookPreferencesForOnboarding } from '../src/features/onboarding/store.js';
 
 const PREVIEW_STORAGE_KEY = 'mh-orbs-demo-look-studio:v1';
 
@@ -110,6 +111,30 @@ test('storage read exceptions return defaults rather than escaping', () => {
   const storage = { getItem() { throw new Error('storage blocked'); } };
   assert.doesNotThrow(() => loadPreferences(storage));
   assert.deepEqual(loadPreferences(storage), DEFAULT_PREFERENCES);
+});
+
+test('a page change adopts preferences saved outside the controller', () => {
+  const window = new Window();
+  window.document.body.innerHTML = '<p id="look-message" role="status" aria-live="polite">Appearance settings are stored in this browser.</p>';
+  const root = window.document.documentElement;
+  const storage = memoryStorage();
+  const cleanup = mountLookStudio({ root, storage, matchMedia: () => mediaQuery(false) });
+  try {
+    assert.equal(root.dataset.lookMode, 'dark', 'the mount snapshot starts with the saved dark look');
+
+    // Onboarding saves through the shared preference store without going
+    // through this controller, then the next navigation re-applies the page.
+    const onboardingLook = lookPreferencesForOnboarding(loadPreferences(storage), { accent: 'violet', mode: 'light' });
+    const saved = savePreferences(onboardingLook, storage);
+    assert.ok(saved.ok);
+    window.dispatchEvent(new window.CustomEvent('mh-orbs:page-change', { detail: { page: 'overview' } }));
+
+    assert.equal(root.dataset.lookMode, 'light', 'the page change adopts the externally saved mode');
+    assert.equal(root.style.getPropertyValue('--look-color-primary'), '#b9a8ec', 'the page change adopts the externally saved accent color');
+  } finally {
+    cleanup();
+    window.happyDOM.abort();
+  }
 });
 
 test('mount warns when browser storage is unavailable and keeps safe defaults active', () => {

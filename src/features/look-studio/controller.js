@@ -400,6 +400,14 @@ export function mountLookStudio({ root, storage, matchMedia } = {}) {
     if (!isPage(page)) return;
     currentPage = page;
     root.dataset.currentPage = page;
+    // Other surfaces (onboarding) save through the shared preference store
+    // outside this controller. Adopt freshly stored values so this re-apply
+    // never clobbers them with the mount-time snapshot; on any read problem
+    // the in-memory session look stays authoritative.
+    const stored = loadPreferencesState(storage);
+    if (stored.status === 'loaded' && JSON.stringify(stored.preferences) !== JSON.stringify(preferences)) {
+      preferences = stored.preferences;
+    }
     render();
   }
 
