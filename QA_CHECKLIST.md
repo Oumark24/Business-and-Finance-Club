@@ -384,4 +384,7 @@ This later checkpoint supersedes earlier local-check-pending entries below; it d
 
 - [x] Four-tab quick bar with no More control, overlay drawer, focus return, deep links, and onboarding gate behavior remain unchanged except for the same-page drawer fix.
 - [ ] Not verified: physical touch hardware, real screen-reader/assistive-technology behavior, other browser engines, native safe areas, and live-Pages DOM interaction.
-- [ ] Normal commit/push and the push-triggered Pages workflow are performed after this evidence entry; the result is recorded in the completion handoff. Do not claim Task 31 live until a fresh successful run serves the new assets.
+- [x] Normal commit/push happened as `cfc21a1`; its naturally triggered Pages workflow [47420720917](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47420720917) completed with **success** (build + deploy).
+- [x] Live Pages entry fetched 2026-12-04: HTTP 200, serving `assets/index-D6jmRAqh.js` + `assets/index-BkLXic-u.css`. A fresh `npm run build` from `cfc21a1` reproduced both hashes; the live CSS is byte-identical to local `dist`.
+- [x] Served bundle contains Task 30 `mh-orbs:request-new-profile`/`mh-orbs:request-reset`, Task 27 install-guidance markers, and Task 31 `aria-current` navigation; served CSS contains Task 28 `env(safe-area-*)` tokens.
+- [x] Task 31 is verified live.

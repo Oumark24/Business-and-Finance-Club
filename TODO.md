@@ -29,9 +29,9 @@
 Tasks 1–12 record the original implementation work, not a guarantee that every acceptance criterion survived later strict review. The source-checked follow-up queue and dated evidence are recorded in `PROJECT_AUDIT.md`, `QA_CHECKLIST.md`, and Tasks 13–29 below.
 
 - **Confirmed present:** local fictional simulation, blank real roster, fictional life backgrounds/events, the three approved goals, NYC market indicators, balanced fixture purchases, pending loan requests, local admin aggregates, resumable profiles, and the strict persisted-onboarding gate.
-- **Completed frontend follow-ups:** Tasks 13–28 record repairs to business drafts, canonical onboarding profiles/goals/appearance, marketplace accounting, mobile drawer access, NYC context, reset failures, event previews, Admin copy, release QA, cleanup, PWA installation guidance, and safe-area coverage. Task 29's independent review found and the fix commit `58c3983` closed a silent no-op onboarding-write gap; the post-fix suite passed 336/336 and the artifact build passed. The normal push and its Pages workflow remain pending.
+- **Completed frontend follow-ups:** Tasks 13–28 record repairs to business drafts, canonical onboarding profiles/goals/appearance, marketplace accounting, mobile drawer access, NYC context, reset failures, event previews, Admin copy, release QA, cleanup, PWA installation guidance, and safe-area coverage. Task 29's independent review found and the fix commit `58c3983` closed a silent no-op onboarding-write gap; the post-fix suite passed 336/336 and the artifact build passed. That push and later naturally triggered runs are now green (see Current CI status).
 - **Still intentionally later or blocked:** Task 9 needs Oumar’s decisions on action categories, thresholds, and reviewer roles. Real-participant identity, authentication, server authorization, cross-device state, and backend services remain outside this frontend queue. Physical iOS/Android and real assistive-technology behavior remain unverified.
-- **Current CI status:** The normal-push Pages run for Task 28's `7d37c1c` commit, [47350811436](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47350811436), completed with **failure**; its cause is undetermined and the run was not retried, cancelled, or manually dispatched. The prior successful run [47341004596](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47341004596) at `c367beb` is historical and does not establish CI success for `7d37c1c`. Task 28's local verification remains recorded below; inspect only the naturally triggered workflow after the normal Task 29 push. Never manually dispatch, cancel, or retry a workflow.
+- **Current CI status (updated 2026-12-04):** CI is green again. Four consecutive naturally triggered Pages runs completed with **success**: [47411268966](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47411268966) (`b9aaa6d`), [47414873017](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47414873017) (`820f64e`, deployed), [47418384719](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47418384719) (`3804a77`, deployed), and [47420720917](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47420720917) (`cfc21a1`, deployed). The earlier Task 28 failure [47350811436](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47350811436) at `7d37c1c` stays historical with an undetermined cause; it was never retried, cancelled, or manually dispatched. As of this update the live Pages entry serves the `cfc21a1` build (`assets/index-D6jmRAqh.js`, `assets/index-BkLXic-u.css`), byte-identical to a fresh local build, and the live bundle contains the Task 27 install-guidance, Task 28 safe-area, Task 30 recovery, and Task 31 navigation markers. Never manually dispatch, cancel, or retry a workflow.
 
 ## Queue
 
@@ -474,7 +474,7 @@ These tasks were added after reviewing the actual code on `main` at `ae1a4a2a88c
 **Prompt:** Implement Task 25 only from `docs/superpowers/specs/2026-12-03-guided-onboarding-design.md` and `docs/superpowers/plans/2026-12-03-guided-onboarding.md`. Add hydrated Chromium regression coverage and observe the intended RED before any production UI edit. Keep the existing browser-local schema and product boundaries. Run the Impeccable manual detector exactly once after UI edits. Update docs with evidence, run the focused browser test, `npm test`, `npm run verify:build`, and `git diff --check`; complete an independent read-only review; commit verified work directly on the user-authorized `main` and push normally to `origin/main`.
 
 
-### Task 26 — Stabilize real-Chromium CI tests (**LATEST PUSH FAILED: 47277641347; focused reload checks 20/20; local checks 321/321 + build/diff pass; push-triggered CI pending**)
+### Task 26 — Stabilize real-Chromium CI tests (**DONE — the FAILED-run header note below is historical; later naturally triggered runs 47411268966/47414873017/47418384719/47420720917 all succeeded**)
 **Goal:** Fix the observed GitHub Pages workflow test failures without skipping browser tests, changing product behavior, or editing the Pages workflow.
 
 **Confirmed causes:** The pre-fix run 47257479367 had a DevTools target-list timeout: each `connectToPage()` fetch consumed the full remaining connection deadline, so an abort could not be retried. Six nested onboarding checks used a generic readiness predicate that accepted pre-hydration state rather than the expected profile state. Parallel test files also allowed Chromium suites to contend. Review follow-up exposed two additional harness gaps: WebSocket opening was not deadline-bounded, and a completed-profile Edit card could render before the parent state unhides the simulator.
@@ -513,7 +513,7 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 **Latest full local check set before the status-heading updates (2026-12-04 01:25):** Serialized `npm test` passed **321/321, zero skipped** (190.2 seconds); `npm run verify:build` validated the canonical Svelte entry, five application assets, Pages base `/Business-and-Finance-Club/`, and no-backend artifact checks; `git diff --check` was clean. A final post-status-edit check set is required before push, with its result reported in the task handoff. No local result changes the failed normal-push Actions evidence; CI is not called fixed.
 
 
-### Task 27 — Close the PWA install-onboarding gap (incremental)
+### Task 27 — Close the PWA install-onboarding gap (incremental) (**DONE — install guidance is live; `beforeinstallprompt` and Share → Add to Home Screen markers verified in the served `cfc21a1` bundle**)
 
 **Goal:** Improve mobile installation onboarding from the supplied PWA transformation prompt without rewriting the app or claiming full native equivalence.
 
@@ -534,7 +534,7 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 
 
 
-### Task 28 — Complete viewport and safe-area coverage (initial local checkpoint; final verification update follows)
+### Task 28 — Complete viewport and safe-area coverage (**DONE — `env(safe-area-*)` tokens verified in the served Pages CSS at `cfc21a1`; the run-47350811436 push failure below is historical and superseded by later successful runs**)
 
 **Goal:** Add `viewport-fit=cover` and consistent safe-area behavior to the existing PWA shell without changing app flows or the product's DM Sans/Liquid Glass identity.
 
@@ -550,7 +550,7 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 
 **Task 28 push follow-up (2026-12-04):** Task 28 was pushed normally to `main` at `7d37c1ce7d75a0ed130b3e81ef0f1a1ce2415f6d`. Its naturally triggered Pages workflow [47350811436](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47350811436) completed with **failure**; the cause is undetermined. It was not retried, cancelled, or manually dispatched. This workflow result does not invalidate Task 28's local test/build evidence, but no successful deployment is claimed for that commit.
 
-### Task 29 — Require persisted onboarding before portal access (2026-12-04)
+### Task 29 — Require persisted onboarding before portal access (**DONE — gate is live at `cfc21a1`; see the page-loading race fix below**)
 
 **Goal:** Keep the no-login, browser-local PWA while requiring each student to complete and save the existing five-stage setup before opening any non-Overview portal route.
 
@@ -562,7 +562,7 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 
 **Task 29 page-loading race fix (2026-12-04; commit `820f64e`):** The recurring `Inspected target navigated or closed` failure was reproduced deterministically and traced to readiness `Runtime.evaluate` calls issued immediately after `Page.reload`, while Chrome destroys the old execution context. The readiness poll now retries only known navigation-race errors inside its existing bounded budget; all other evaluation errors still fail, real failures are preserved, and a never-settling navigation still times out. Focused onboarding/helper checks passed 20/20 three times, the full `tests/mobile-savings-geometry.test.mjs` passed 39/39, serialized `npm test` passed 339/339, `npm run verify:build` passed, and `git diff --check` was clean. Normal-push Pages workflow [47414873017](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47414873017) succeeded and deployed `820f64e`; the live Pages entry returned HTTP 200 with the current local asset hashes before Task 30 began.
 
-### Task 30 — Local profile recovery controls inside the strict gate (P1; 2026-12-04)
+### Task 30 — Local profile recovery controls inside the strict gate (**DONE — delivery verified, see update below**)
 
 **Goal:** Let a student switch, create, reopen, or reset browser-local profiles from inside the gated setup, without weakening the strict onboarding gate or exposing the blocked portal shell.
 
@@ -581,7 +581,7 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 
 **Task 30 delivery update (2026-12-04):** Task 30 was committed normally as `3804a77d89754557103a0b892941f36b1479987f` and pushed to `main`. Its naturally triggered Pages workflow [47418384719](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47418384719) completed with **success** in both `build` and `deploy` jobs. The live Pages entry returned HTTP 200 with title `MH Orbs — Business & Finance Club`; live asset hashes `assets/index-DaiGnbTZ.js` and `assets/index-BkLXic-u.css` matched the local build, and the live `app-DhLyqzvM.js` chunk contained the new `mh-orbs:request-new-profile` and `mh-orbs:request-reset` boundaries. Task 30 is therefore verified as served by Pages.
 
-### Task 31 — Navigation and shell consistency (P2; 2026-12-04)
+### Task 31 — Navigation and shell consistency (**DONE — commit `cfc21a1`; delivery verified, see update below**)
 
 **Goal:** Validate the four-tab phone quick bar, overlay drawer, focus return, deep links, route announcements, and state preservation, and fix any user-facing inconsistency found.
 
@@ -602,3 +602,5 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 **Boundary:** This validates Chromium/happy-dom navigation behavior; physical touch hardware, real screen-reader/assistive-technology behavior, other browser engines, and live-Pages DOM interaction remain unverified. No backend, data collection, real roster data, salary forecast, dependency, Pages-base change, or workflow change was introduced.
 
 **Delivery:** Normal commit/push and the naturally triggered Pages result are reported in the completion handoff. Task 31 is not claimed live until a fresh successful run serves the new assets.
+
+**Task 31 delivery update (2026-12-04):** Task 31 was committed normally as `cfc21a14359f08084ca04b22bbedfbde695fcb00` and pushed to `main`. Its naturally triggered Pages workflow [47420720917](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47420720917) (run 247) completed with **success**. The live Pages entry was fetched on 2026-12-04 and serves `assets/index-D6jmRAqh.js` + `assets/index-BkLXic-u.css`; a fresh `npm run build` from the same commit reproduced both hashes, and the live CSS is byte-identical to local `dist`. The live bundle contains the Task 30 `mh-orbs:request-new-profile` / `mh-orbs:request-reset` boundaries, Task 27 install-guidance markers, and Task 31 `aria-current` navigation; the live CSS contains the Task 28 `env(safe-area-*)` tokens. Task 31 is therefore verified as served by Pages.
