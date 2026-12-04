@@ -78,6 +78,24 @@ function storedDemo() {
   return JSON.parse(browserWindow.localStorage.getItem(DEMO_KEY));
 }
 
+function setOnboardingCompletion(completed, memberId = 'test-student') {
+  const id = `practice-${memberId}`;
+  const profile = createPracticeProfile({
+    id,
+    alias: 'Avery',
+    goals: ['positive-cash-flow'],
+    step: completed ? 5 : 2,
+    completed
+  });
+  const result = saveOnboardingState({ profiles: [profile], lastProfileId: id });
+  assert.equal(result.ok, true, 'the controller fixture should be confirmed in local storage');
+}
+
+function clearOnboarding() {
+  browserWindow.localStorage.removeItem(ONBOARDING_STORAGE_KEY);
+  browserWindow.localStorage.removeItem(ONBOARDING_LAST_PROFILE_KEY);
+}
+
 function updateStoredDemo(mutator) {
   const demo = storedDemo();
   mutator(demo);
@@ -191,6 +209,7 @@ beforeEach(() => {
   browserWindow.confirm = () => true;
   browserWindow.document.getElementById('reset-demo-button').click();
   browserWindow.document.querySelectorAll('form').forEach((form) => form.reset());
+  setOnboardingCompletion(true);
   networkCalls = 0;
 });
 
@@ -263,6 +282,93 @@ test('a direct Savings link preserves the initial local-simulation status', asyn
     browserWindow.document.getElementById('portal-status').textContent,
     /^LOCAL LEARNING SIMULATION · BROWSER ONLY ·/
   );
+});
+
+test('an incomplete student stays on Overview for direct routes, navigation, and history', async () => {
+  setOnboardingCompletion(false);
+  await reloadAppWithCurrentStorage('https://club.test/Business-and-Finance-Club/?page=savings&from=fixture');
+
+  const assertClampedToOverview = () => {
+    const url = new URL(browserWindow.location.href);
+    assert.equal(url.pathname, '/Business-and-Finance-Club/');
+    assert.equal(url.searchParams.get('page'), 'overview');
+    assert.equal(url.searchParams.get('from'), 'fixture');
+    assert.equal(browserWindow.document.documentElement.dataset.currentPage, 'overview');
+    assert.equal(browserWindow.document.querySelector('[data-portal-page="overview"]').hidden, false);
+    assert.equal(browserWindow.document.querySelector('[data-portal-page="savings"]').hidden, true);
+  };
+
+  assertClampedToOverview();
+  browserWindow.document.querySelector('#mobile-bottom-nav [data-portal-target="savings"]').click();
+  assertClampedToOverview();
+
+  browserWindow.history.pushState({}, '', '/Business-and-Finance-Club/?page=admin&from=fixture');
+  browserWindow.dispatchEvent(new browserWindow.PopStateEvent('popstate'));
+  assertClampedToOverview();
+  assert.equal(browserWindow.document.querySelector('[data-portal-page="admin"]').hidden, true);
+});
+
+test('a saved completed local profile can enter a direct destination normally', async () => {
+  setOnboardingCompletion(true);
+  await reloadAppWithCurrentStorage('https://club.test/Business-and-Finance-Club/?page=savings&from=fixture');
+
+  assert.equal(browserWindow.document.documentElement.dataset.currentPage, 'savings');
+  assert.equal(browserWindow.document.querySelector('[data-portal-page="savings"]').hidden, false);
+  assert.equal(browserWindow.document.querySelector('[data-portal-page="overview"]').hidden, true);
+  assert.equal(new URL(browserWindow.location.href).searchParams.get('from'), 'fixture');
+});
+
+test('test-admin bypasses setup while an incomplete student remains denied Admin', async () => {
+  clearOnboarding();
+  await reloadAppWithCurrentStorage('https://club.test/Business-and-Finance-Club/?page=overview');
+  const persona = browserWindow.document.getElementById('demo-persona-select');
+
+  persona.value = 'test-admin';
+  persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  browserWindow.history.pushState({}, '', '/Business-and-Finance-Club/?page=admin&from=fixture');
+  browserWindow.dispatchEvent(new browserWindow.PopStateEvent('popstate'));
+  assert.equal(browserWindow.document.documentElement.dataset.currentPage, 'admin');
+  assert.equal(browserWindow.document.querySelector('[data-portal-page="admin"]').hidden, false);
+
+  persona.value = 'test-student';
+  persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  setOnboardingCompletion(false);
+  browserWindow.history.pushState({}, '', '/Business-and-Finance-Club/?page=admin&from=fixture');
+  browserWindow.dispatchEvent(new browserWindow.PopStateEvent('popstate'));
+  assert.equal(browserWindow.document.documentElement.dataset.currentPage, 'overview');
+  assert.equal(browserWindow.document.querySelector('[data-portal-page="overview"]').hidden, false);
+  assert.equal(browserWindow.document.querySelector('[data-portal-page="admin"]').hidden, true);
+  assert.equal(new URL(browserWindow.location.href).searchParams.get('page'), 'overview');
+});
+
+test('missing, corrupt, and unavailable onboarding storage fail closed', async () => {
+  clearOnboarding();
+  await reloadAppWithCurrentStorage('https://club.test/Business-and-Finance-Club/?page=savings&from=missing');
+  assert.equal(browserWindow.document.documentElement.dataset.currentPage, 'overview', 'missing storage cannot unlock a route');
+
+  clearOnboarding();
+  browserWindow.localStorage.setItem(ONBOARDING_STORAGE_KEY, '{broken');
+  await reloadAppWithCurrentStorage('https://club.test/Business-and-Finance-Club/?page=investing&from=corrupt');
+  assert.equal(browserWindow.document.documentElement.dataset.currentPage, 'overview', 'malformed storage cannot unlock a route');
+
+  const storage = browserWindow.localStorage;
+  const originalGetItem = storage.getItem;
+  Object.defineProperty(storage, 'getItem', {
+    configurable: true,
+    value(key) {
+      if (key === ONBOARDING_STORAGE_KEY) throw new Error('Storage unavailable');
+      return Reflect.apply(originalGetItem, this, [key]);
+    }
+  });
+  try {
+    browserWindow.history.pushState({}, '', '/Business-and-Finance-Club/?page=business&from=unavailable');
+    browserWindow.dispatchEvent(new browserWindow.PopStateEvent('popstate'));
+    assert.equal(browserWindow.document.documentElement.dataset.currentPage, 'overview');
+    assert.equal(browserWindow.document.querySelector('[data-portal-page="business"]').hidden, true);
+    assert.equal(new URL(browserWindow.location.href).searchParams.get('page'), 'overview');
+  } finally {
+    Object.defineProperty(storage, 'getItem', { configurable: true, value: originalGetItem });
+  }
 });
 
 test('route changes announce the destination without stealing keyboard focus', () => {
@@ -2368,7 +2474,10 @@ test('onboarding welcome starts inside Overview with browser-only copy and no pr
   assert.match(welcome.textContent, /first name or nickname only/i);
   assert.match(welcome.textContent, /NYC interests/i);
   assert.match(form.textContent, /Saved in this browser only; nothing is shared or synced\./);
-  assert.ok(form.querySelector('#onboarding-skip'), 'students can skip setup from the first stage');
+  const dialog = browserWindow.document.getElementById('onboarding-dialog');
+  assert.ok(dialog, 'the server-rendered onboarding surface uses a dialog container');
+  assert.equal(dialog?.contains(form), true, 'the guided setup is contained by the modal');
+  assert.equal(form.querySelector('#onboarding-skip'), null, 'an incomplete profile exposes no Skip action');
   const fields = [...form.querySelectorAll('input, select, textarea')];
   assert.ok(fields.every((field) => ['text', 'checkbox', 'radio'].includes(field.type)), 'onboarding exposes no identity or address controls');
   assert.doesNotMatch(welcome.textContent, /legal name|last name|date of birth|home address|social security|account number/i);

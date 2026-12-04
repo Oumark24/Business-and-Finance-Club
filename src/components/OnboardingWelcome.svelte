@@ -38,6 +38,9 @@
   let systemReducedMotion = $state(false);
   let lookMotion = $state('standard');
   let completionMotion = $state(false);
+  let dialogElement = $state(null);
+  let lastFocusedStage = null;
+  let lastFocusedProfileId = null;
 
   const isStudentView = $derived(currentMemberId !== 'test-admin');
   const availableNeighborhoods = $derived(NEIGHBORHOODS.filter((item) => boroughs.includes(item.borough)));
@@ -132,6 +135,9 @@
       activeStage = stageForStep(profile?.step ?? 1);
       active = true;
     }
+    if (volatileDrafts[id] && activeStage === 'review') {
+      setNotice('This setup is still only available for this visit; retry Finish when local storage is available.', true);
+    }
   }
 
   function saveProfileDraft(memberId, step, completed = false) {
@@ -172,7 +178,7 @@
       if (profile.id === profileIdFor(currentMemberId)) savedProfile = volatileProfile;
       saveState = 'unsaved';
       if (result.ok && !confirmed) {
-        setNotice('This browser could not include this profile in its local setup list. Keep working in this visit, or use another saved profile.', true);
+        setNotice('This browser could not confirm the profile in its local setup list. Your choices remain for this visit only; try saving again as you continue.', true);
       }
       return false;
     }
@@ -283,6 +289,33 @@
     document.querySelector('#overview-page [data-onboarding-heading]')?.focus({ preventScroll: true });
   }
 
+  function preventDialogCancel(event) {
+    event.preventDefault();
+  }
+
+  function preventDialogEscape(event) {
+    if (event.key === 'Escape') event.preventDefault();
+  }
+
+  $effect(() => {
+    const dialog = dialogElement;
+    const shouldOpen = isStudentView && active;
+    const stage = activeStage;
+    const profileId = profileIdFor(currentMemberId);
+    if (!dialog) return;
+    if (!shouldOpen) {
+      if (dialog.open) dialog.close();
+      return;
+    }
+    const opened = !dialog.open;
+    if (opened) dialog.showModal();
+    if (opened || lastFocusedStage !== stage || lastFocusedProfileId !== profileId) {
+      lastFocusedStage = stage;
+      lastFocusedProfileId = profileId;
+      void focusStageHeading();
+    }
+  });
+
   async function focusOverviewHeading() {
     await tick();
     document.querySelector('#overview-page .dashboard-head h1')?.focus({ preventScroll: true });
@@ -346,15 +379,6 @@
     await focusStageHeading();
   }
 
-  async function skipForNow() {
-    clearNotice();
-    persistCurrentDraft(STEP_FOR_STAGE[activeStage] ?? 1, false);
-    completionMotion = false;
-    activeStage = 'welcome';
-    active = false;
-    await focusOverviewHeading();
-  }
-
   async function resumeSetup() {
     const profile = volatileDrafts[profileIdFor(currentMemberId)] ?? savedProfile;
     clearNotice();
@@ -387,12 +411,12 @@
 
     clearNotice();
     if (!applyAppearance()) {
-      setNotice('Look Studio could not save the appearance choice. Your setup is still here; retry Finish or Skip for now.', true);
+      setNotice('Look Studio could not save the appearance choice. Your setup is still here; retry Finish or edit your choices.', true);
       return;
     }
     const confirmed = persistCurrentDraft(5, true);
     if (!confirmed) {
-      setNotice('This setup could not be confirmed as saved in this browser. Your choices are still here; retry Finish or Skip for now.', true);
+      setNotice('This setup could not be confirmed as saved in this browser. Your choices are still here; retry Finish or edit your choices.', true);
       return;
     }
 
@@ -406,6 +430,26 @@
   }
 
   async function goToOverview() {
+    let loaded = null;
+    try {
+      loaded = loadOnboardingState();
+    } catch {
+      loaded = null;
+    }
+    const profiles = Array.isArray(loaded?.state?.profiles) ? loaded.state.profiles : [];
+    const profile = profiles.find((item) => item.id === profileIdFor(currentMemberId)) ?? null;
+    if (loaded?.status !== 'loaded' || profile?.completed !== true) {
+      if (profile) savedProfile = profile;
+      else if (savedProfile) savedProfile = { ...savedProfile, completed: false, step: 5 };
+      saveState = 'unsaved';
+      activeStage = 'review';
+      active = true;
+      setNotice('This browser could not verify the saved profile. Your choices remain here; retry Finish when local storage is available.', true);
+      await focusStageHeading();
+      return;
+    }
+
+    dialogElement?.close();
     activeStage = 'welcome';
     completionMotion = false;
     active = false;
@@ -439,7 +483,15 @@
 </script>
 
 {#if isStudentView && active}
-  <div class="onboarding-welcome onboarding-flow" aria-label="Student setup">
+  <dialog
+    id="onboarding-dialog"
+    bind:this={dialogElement}
+    class="onboarding-dialog onboarding-welcome onboarding-flow"
+    aria-modal="true"
+    aria-labelledby={activeStage === 'complete' ? 'onboarding-complete-title' : 'onboarding-stage-title'}
+    onkeydown={preventDialogEscape}
+    oncancel={preventDialogCancel}
+  >
     {#if activeStage === 'complete'}
       <section
         class="onboarding-stage onboarding-complete"
@@ -633,11 +685,10 @@
           {:else}
             <button class="btn btn-primary" id="onboarding-continue" type="button" onclick={continueStage}>{activeStage === 'welcome' ? 'Get started' : 'Continue'}</button>
           {/if}
-          <button class="btn btn-secondary" id="onboarding-skip" type="button" onclick={skipForNow}>Skip for now</button>
         </div>
       </section>
     {/if}
-  </div>
+  </dialog>
 {:else if isStudentView}
   <section id="onboarding-status-card" class="status-box onboarding-status" aria-label="Student profile setup">
     <div class="onboarding-status-copy">
@@ -663,11 +714,35 @@
 {/if}
 
 <style>
+  .onboarding-dialog.onboarding-welcome {
+    box-sizing: border-box;
+    width: min(900px, calc(100vw - 24px - var(--safe-area-left, 0px) - var(--safe-area-right, 0px)));
+    max-width: none;
+    max-height: calc(100vh - 24px - var(--safe-area-top, 0px) - var(--safe-area-bottom, 0px));
+    max-height: calc(100dvh - 24px - var(--safe-area-top, 0px) - var(--safe-area-bottom, 0px));
+    margin: auto;
+    padding: 0;
+    border: 0;
+    border-radius: var(--look-radius, var(--radius-panel, 16px));
+    background: transparent;
+    color: var(--color-text);
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .onboarding-dialog[open] { display: grid; }
+
+  .onboarding-dialog::backdrop {
+    background: rgba(5, 10, 18, 0.64);
+    backdrop-filter: blur(3px);
+  }
+
   .onboarding-welcome {
     width: 100%;
     max-width: 900px;
     min-width: 0;
-    margin: 0 auto var(--space-5, 20px);
+    margin: 0;
   }
 
   .onboarding-flow {

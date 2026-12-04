@@ -520,10 +520,27 @@ function setMobileNav(open, { restoreFocus = false } = {}) {
   if (!isOpen && wasOpen) mobileNavOpener = null;
 }
 
+function hasCompletedOnboarding(memberId) {
+  if (memberId === 'test-admin') return true;
+  const normalizedMemberId = String(memberId ?? '').trim();
+  if (!normalizedMemberId || !/^[a-zA-Z0-9_-]+$/.test(normalizedMemberId)) return false;
+  const profileId = normalizedMemberId.startsWith('practice-')
+    ? normalizedMemberId
+    : `practice-${normalizedMemberId}`;
+  try {
+    const result = loadOnboardingState();
+    return result.status === 'loaded'
+      && result.state.profiles.some((profile) => profile.id === profileId && profile.completed === true);
+  } catch {
+    return false;
+  }
+}
+
 function showPortalPage(page = 'overview', { source } = {}) {
   const valid = new Set(['overview', 'savings', 'investing', 'business', 'activity', 'profile', 'admin', 'look-studio']);
   const requested = valid.has(page) ? page : 'overview';
-  const target = requested === 'admin' && state.member?.role !== 'admin' ? 'overview' : requested;
+  const unlocked = requested === 'overview' || hasCompletedOnboarding(state.member?.id);
+  const target = !unlocked || (requested === 'admin' && state.member?.role !== 'admin') ? 'overview' : requested;
   const previousPage = activePortalPage;
   activePortalPage = target;
   document.querySelectorAll('[data-portal-page]').forEach((view) => { view.hidden = view.dataset.portalPage !== target; });

@@ -855,13 +855,36 @@ async function evaluate(send, expression) {
 }
 
 async function revealOverviewSimulator(send) {
-  await evaluate(send, `document.querySelector('#onboarding-skip')?.click(); true`);
   for (let attempt = 0; attempt < 120; attempt += 1) {
-    const visible = await evaluate(send, `(() => { const simulator = document.querySelector('#overview-simulator'); return Boolean(simulator && !simulator.hidden && getComputedStyle(simulator).display !== 'none'); })()`);
-    if (visible) return;
+    const state = await evaluate(send, `(() => {
+      const simulator = document.querySelector('#overview-simulator');
+      return {
+        visible: Boolean(simulator && !simulator.hidden && getComputedStyle(simulator).display !== 'none'),
+        stage: document.querySelector('#overview-page [data-onboarding-step]')?.getAttribute('data-onboarding-step') ?? null
+      };
+    })()`);
+    if (state.visible) return;
+    if (state.stage === 'personalization') {
+      await evaluate(send, `(() => {
+        const field = document.querySelector('#onboarding-alias');
+        if (field && !field.value.trim()) {
+          field.value = 'Practice student';
+          field.dispatchEvent(new Event('input', { bubbles: true }));
+          field.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        document.querySelector('#onboarding-continue')?.click();
+        return true;
+      })()`);
+    } else if (state.stage === 'welcome' || state.stage === 'goals' || state.stage === 'preferences') {
+      await evaluate(send, `document.querySelector('#onboarding-continue')?.click(); true`);
+    } else if (state.stage === 'review') {
+      await evaluate(send, `document.querySelector('#onboarding-finish')?.click(); true`);
+    } else if (state.stage === 'complete') {
+      await evaluate(send, `document.querySelector('#onboarding-go-to-overview')?.click(); true`);
+    }
     await delay(50);
   }
-  throw new Error('Optional onboarding did not reveal the Overview simulator for its existing geometry regression.');
+  throw new Error('Completing the five-stage onboarding flow did not reveal the Overview simulator.');
 }
 
 function scrollIntoViewAndWaitExpression(selector) {
@@ -1103,6 +1126,10 @@ test('mobile Savings submit clears the fixed nav in normal and memory-only stora
       mobile: true
     });
     await send('Page.navigate', {
+      url: `http://127.0.0.1:${port}/Business-and-Finance-Club/?page=overview`
+    });
+    await revealOverviewSimulator(send);
+    await send('Page.navigate', {
       url: `http://127.0.0.1:${port}/Business-and-Finance-Club/?page=savings`
     });
 
@@ -1335,7 +1362,7 @@ test('mobile scenario save reveals the complete outcome above the fixed navigati
   }
 });
 
-test('guided onboarding supports profile-scoped optional setup', { timeout: 180000 }, async (t) => {
+test('guided onboarding enforces profile-scoped required setup', { timeout: 180000 }, async (t) => {
   if (process.platform === 'win32') {
     t.skip('Chromium descendant cleanup uses POSIX process groups; this live browser regression is POSIX-only.');
     return;
@@ -1509,6 +1536,12 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
     );
     const assertWelcome = async () => {
       assert.equal(await currentStage(), 'welcome', 'the active student starts at the Welcome stage inside Overview');
+      const dialog = await evaluate(send, `(() => {
+        const element = document.querySelector('#onboarding-dialog');
+        return { exists: Boolean(element), open: Boolean(element?.open), modal: Boolean(element?.matches(':modal')), ariaModal: element?.getAttribute('aria-modal') ?? null };
+      })()`);
+      assert.deepEqual(dialog, { exists: true, open: true, modal: true, ariaModal: 'true' },
+        'incomplete setup opens one native modal dialog');
     };
     const click = async (selector) => {
       await evaluate(send, `(() => {
@@ -1609,22 +1642,41 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
             && style.visibility !== 'collapse'
             && rect.width > 0 && rect.height > 0;
         };
-        return Boolean(
-          performance.timeOrigin !== ${JSON.stringify(previousDocumentTimeOrigin)}
-          && shell && isVisible(shell)
-          && route === 'overview'
-          && page && page.dataset.portalPage === 'overview' && isVisible(page)
-          && select?.options.length >= 5
-          && select.value === ${JSON.stringify(expectedMemberId)}
-          && demo.active_member_id === ${JSON.stringify(expectedMemberId)}
-          && profileMarker?.textContent.trim() === ${JSON.stringify(expectedMemberId)}
-          && profileStateMatches
-          && status?.textContent.includes('LOCAL LEARNING SIMULATION')
-          && isVisible(expected)
-          && simulator && isVisible(simulator) === ${JSON.stringify(expectedSimulatorVisible)}
-        );
+        const pageActive = Boolean(page && !page.hidden && getComputedStyle(page).display !== 'none');
+        const pageRect = page?.getBoundingClientRect();
+        const simulatorVisible = isVisible(simulator);
+        return {
+          ready: performance.timeOrigin !== ${JSON.stringify(previousDocumentTimeOrigin)}
+            && isVisible(shell)
+            && route === 'overview'
+            && page?.dataset.portalPage === 'overview' && pageActive
+            && select?.options.length >= 5
+            && select.value === ${JSON.stringify(expectedMemberId)}
+            && demo.active_member_id === ${JSON.stringify(expectedMemberId)}
+            && profileMarker?.textContent.trim() === ${JSON.stringify(expectedMemberId)}
+            && profileStateMatches
+            && status?.textContent.includes('LOCAL LEARNING SIMULATION')
+            && isVisible(expected)
+            && simulator && simulatorVisible === ${JSON.stringify(expectedSimulatorVisible)},
+          origin: performance.timeOrigin,
+          previousOrigin: ${JSON.stringify(previousDocumentTimeOrigin)},
+          shellPresent: Boolean(shell), shellVisible: isVisible(shell), route,
+          pageDataset: page?.dataset.portalPage ?? null, pageActive, pageHidden: page?.hidden ?? null,
+          pageDisplay: page ? getComputedStyle(page).display : null,
+          pageVisibility: page ? getComputedStyle(page).visibility : null,
+          pageRect: pageRect ? { width: pageRect.width, height: pageRect.height } : null,
+          selectOptions: select?.options.length ?? null, selectValue: select?.value ?? null,
+          demoMemberId: demo.active_member_id ?? null,
+          profileMarker: profileMarker?.textContent.trim() ?? null,
+          storageStatus: setupState.status, profile, profileStateMatches,
+          statusMatches: Boolean(status?.textContent.includes('LOCAL LEARNING SIMULATION')),
+          expectedSelector: ${JSON.stringify(expectedSelector)}, expectedVisible: isVisible(expected),
+          simulatorPresent: Boolean(simulator), simulatorVisible,
+          expectedSimulatorVisible: ${JSON.stringify(expectedSimulatorVisible)}
+        };
       })()`,
-      `the visible app shell, active Overview route, profile ${expectedMemberId} (completed: ${expectedProfileCompleted}), expected state ${expectedSelector}, and simulator visibility ${expectedSimulatorVisible} should hydrate`
+      `the visible app shell, active Overview route, profile ${expectedMemberId} (completed: ${expectedProfileCompleted}), expected state ${expectedSelector}, and simulator visibility ${expectedSimulatorVisible} should hydrate`,
+      (value) => value?.ready === true
     );
     const reloadAndWaitForOverview = async (
       expectedSelector = '[data-onboarding-step="welcome"]',
@@ -1899,11 +1951,20 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
       assert.match(snapshot.privacy, /not shared or synced/i);
       assert.doesNotMatch(snapshot.fields, /legal name|last name|date of birth|e-?mail|phone|street address|home address|postal code|social security|account number|income amount|real balance/i);
       await evaluate(send, `(() => { window.__onboardingNavEvent = { captured: false, bubbled: false }; const root = document.querySelector('#portal-view'); root?.addEventListener('click', (event) => { if (event.target?.closest?.('[data-portal-target="savings"]')) window.__onboardingNavEvent.captured = true; }, { capture: true, once: true }); root?.addEventListener('click', (event) => { if (event.target?.closest?.('[data-portal-target="savings"]')) window.__onboardingNavEvent.bubbled = true; }, { once: true }); return Boolean(root?.contains(document.querySelector('#mobile-bottom-nav [data-portal-target="savings"]'))); })()`);
+      try {
       await click('#mobile-bottom-nav [data-portal-target="savings"]');
       const navResult = await evaluate(send, `(() => { const page = document.querySelector('[data-portal-page="savings"]'); const button = document.querySelector('#mobile-bottom-nav [data-portal-target="savings"]'); return { ...window.__onboardingNavEvent, visible: Boolean(page && !page.hidden), href: location.href, pageHidden: page?.hidden ?? null, buttonHidden: button?.hidden ?? null, buttonDisabled: button?.disabled ?? null, buttonDisplay: button ? getComputedStyle(button).display : null, buttonAriaCurrent: button?.getAttribute('aria-current') ?? null, portalView: document.querySelector('#portal-view')?.hidden ?? null }; })()`);
-      assert.equal(navResult.visible, true, `the student can reach another page while setup is active: ${JSON.stringify(navResult)}`);
-      await click('#mobile-bottom-nav [data-portal-target="overview"]');
-      await waitForStage('welcome');
+      assert.equal(navResult.visible, false, `the modal gate must prevent access to Savings: ${JSON.stringify(navResult)}`);
+      assert.equal(new URL(navResult.href).searchParams.get('page'), 'overview', 'the visible route and address bar remain clamped');
+      assert.equal(await currentStage(), 'welcome');
+      assert.equal(await evaluate(send, `document.querySelector('#onboarding-dialog')?.matches(':modal') ?? false`), true);
+      await evaluate(send, `history.pushState({}, '', '/Business-and-Finance-Club/?page=activity&from=fixture'); window.dispatchEvent(new PopStateEvent('popstate')); true`);
+      const historyResult = await evaluate(send, `({ page: document.documentElement.dataset.currentPage, urlPage: new URL(location.href).searchParams.get('page'), activityHidden: document.querySelector('[data-portal-page="activity"]')?.hidden })`);
+      assert.deepEqual(historyResult, { page: 'overview', urlPage: 'overview', activityHidden: true },
+        'direct history changes are also clamped while setup is incomplete');
+      } finally {
+        await evaluate(send, `history.replaceState({}, '', '/Business-and-Finance-Club/?page=overview'); window.dispatchEvent(new PopStateEvent('popstate')); true`);
+      }
     });
 
     await t.test('five stages validate, focus, and retain exact goals', async () => {
@@ -2031,19 +2092,35 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
       assert.equal(appearance.lookMode, 'light', 'the selected mode uses the existing Look Studio mode');
     });
 
-    await t.test('Skip returns to Overview without completing on every stage', async () => {
+    await t.test('the modal stays open on every stage, blocks Escape, and contains focus', async () => {
       for (const target of ['welcome', 'personalization', 'goals', 'preferences', 'review']) {
         await resetOnboarding();
         await assertWelcome();
         await moveToStage(target);
-        await click('#onboarding-skip');
-        await waitForValue(
-          `Boolean(document.querySelector('#overview-simulator') && !document.querySelector('#overview-simulator').hidden && getComputedStyle(document.querySelector('#overview-simulator')).display !== 'none')`,
-          `Skip from ${target} should return to the Overview simulator`
-        );
-        assert.equal(await currentStage(), null, `Skip from ${target} closes the guided setup`);
+        const isolation = await evaluate(send, `(() => {
+          const dialog = document.querySelector('#onboarding-dialog');
+          const outside = document.querySelector('#mobile-bottom-nav [data-portal-target="savings"]');
+          outside?.focus();
+          return {
+            open: Boolean(dialog?.open), modal: Boolean(dialog?.matches(':modal')),
+            focusInside: Boolean(dialog?.contains(document.activeElement)),
+            skipAction: [...(dialog?.querySelectorAll('button') ?? [])].some((button) => /skip/i.test(button.textContent)),
+            simulatorVisible: Boolean(document.querySelector('#overview-simulator') && !document.querySelector('#overview-simulator').hidden)
+          };
+        })()`);
+        assert.equal(isolation.open, true, `the ${target} stage remains open`);
+        assert.equal(isolation.modal, true, `the ${target} stage remains a native modal`);
+        assert.equal(isolation.focusInside, true, `focus cannot move to shell navigation during ${target}`);
+        assert.equal(isolation.skipAction, false, `the ${target} stage exposes no Skip action`);
+        assert.equal(isolation.simulatorVisible, false, `the Overview simulator stays behind the ${target} gate`);
+        await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+        await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+        await delay(40);
+        assert.equal(await evaluate(send, `document.querySelector('#onboarding-dialog')?.open ?? false`), true,
+          `Escape must not close the ${target} modal`);
+        assert.equal(await currentStage(), target);
         const profile = await readProfile();
-        assert.notEqual(profile?.completed, true, `Skip from ${target} never marks the profile complete`);
+        assert.notEqual(profile?.completed, true, `the ${target} stage cannot claim completion`);
       }
     });
 
@@ -2199,8 +2276,20 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
       assert.equal(afterReturningToProfile.stage, 'review', 'the unconfirmed completed draft stays resumable at Review');
       assert.equal(afterReturningToProfile.status, 'unsaved', 'the failed completion remains visibly unsaved');
       assert.doesNotMatch(afterReturningToProfile.card, /setup complete/i, 'a profile switch never turns an unconfirmed write into a completion claim');
-      await click('#onboarding-skip');
-      assert.equal(await visible('#overview-simulator'), true, 'Skip remains available when storage is blocked');
+      const failureCopy = await evaluate(send, `({ message: document.querySelector('.onboarding-message')?.textContent ?? '', dialogOpen: document.querySelector('#onboarding-dialog')?.open ?? false })`);
+      assert.match(failureCopy.message, /retry Finish/i, 'the visible storage error offers a real retry path');
+      assert.equal(failureCopy.dialogOpen, true, 'failed persistence leaves the dialog open');
+      await click('#mobile-bottom-nav [data-portal-target="savings"]');
+      const blockedAfterFailure = await evaluate(send, `({
+        page: document.documentElement.dataset.currentPage,
+        urlPage: new URL(location.href).searchParams.get('page'),
+        stage: document.querySelector('#overview-page [data-onboarding-step]')?.getAttribute('data-onboarding-step') ?? null,
+        dialogOpen: document.querySelector('#onboarding-dialog')?.open ?? false,
+        simulatorVisible: Boolean(document.querySelector('#overview-simulator') && !document.querySelector('#overview-simulator').hidden)
+      })`);
+      assert.deepEqual(blockedAfterFailure, {
+        page: 'overview', urlPage: 'overview', stage: 'review', dialogOpen: true, simulatorVisible: false
+      }, 'an unsaved setup remains locked even after a route request');
     });
 
     await t.test('profileSwitchKeepsVolatileDraftUnderOriginalProfile', async () => {
@@ -2288,12 +2377,14 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
 
     await t.test('guidedSetupFitsMobileAndHonorsReducedMotion', async () => {
       for (const scenario of [
-        { width: 320, media: 'reduce', look: 'standard' },
-        { width: 390, media: 'no-preference', look: 'reduced' }
+        { width: 320, height: 844, media: 'reduce', look: 'standard' },
+        { width: 390, height: 844, media: 'no-preference', look: 'reduced' },
+        { width: 320, height: 520, media: 'no-preference', look: 'standard' },
+        { width: 844, height: 390, media: 'no-preference', look: 'standard' }
       ]) {
         await send('Emulation.setDeviceMetricsOverride', {
           width: scenario.width,
-          height: 844,
+          height: scenario.height,
           deviceScaleFactor: 1,
           mobile: true
         });
@@ -2327,8 +2418,44 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
         assert.ok(firstStage.documentWidth <= scenario.width, `the ${scenario.width}px setup has no horizontal page overflow: ${JSON.stringify(firstStage)}`);
         assert.ok(firstStage.wizardWidth <= scenario.width, `the ${scenario.width}px wizard has no horizontal overflow`);
         assert.equal(firstStage.nav, true, 'the app navigation remains mounted beside setup');
-        assert.ok(firstStage.buttons.length >= 2 && firstStage.buttons.every((item) => item.name), 'visible setup actions have accessible names');
+        assert.ok(firstStage.buttons.length >= 1 && firstStage.buttons.every((item) => item.name), 'visible setup actions have accessible names');
         assert.ok(firstStage.buttons.every((item) => item.height >= 44), `setup actions remain 44px touch targets: ${JSON.stringify(firstStage.buttons)}`);
+
+        await moveToStage('personalization');
+        const dialogLayout = await evaluate(send, `(() => {
+          const dialog = document.querySelector('#onboarding-dialog');
+          const action = dialog?.querySelector('#onboarding-continue');
+          if (dialog) dialog.scrollTop = dialog.scrollHeight;
+          const box = dialog?.getBoundingClientRect();
+          const actionBox = action?.getBoundingClientRect();
+          return {
+            modal: Boolean(dialog?.matches(':modal')),
+            headingFocused: document.activeElement === dialog?.querySelector('[data-onboarding-heading]'),
+            viewportHeight: visualViewport?.height ?? innerHeight,
+            dialogTop: box?.top ?? null,
+            dialogBottom: box?.bottom ?? null,
+            dialogHeight: box?.height ?? null,
+            dialogClientWidth: dialog?.clientWidth ?? null,
+            dialogScrollWidth: dialog?.scrollWidth ?? null,
+            dialogScrollHeight: dialog?.scrollHeight ?? null,
+            dialogClientHeight: dialog?.clientHeight ?? null,
+            actionTop: actionBox?.top ?? null,
+            actionBottom: actionBox?.bottom ?? null,
+            documentWidth: document.documentElement.scrollWidth
+          };
+        })()`);
+        assert.equal(dialogLayout.modal, true, 'short and landscape viewports keep setup modal');
+        assert.equal(dialogLayout.headingFocused, true, 'stage entry moves focus to its heading without waiting for motion');
+        assert.ok(dialogLayout.dialogTop >= -1 && dialogLayout.dialogBottom <= dialogLayout.viewportHeight + 1,
+          `the dialog stays inside the usable viewport: ${JSON.stringify(dialogLayout)}`);
+        assert.ok(dialogLayout.dialogScrollHeight >= dialogLayout.dialogClientHeight,
+          `the dialog exposes a vertical scroll surface: ${JSON.stringify(dialogLayout)}`);
+        assert.ok(dialogLayout.actionTop >= dialogLayout.dialogTop - 1 && dialogLayout.actionBottom <= dialogLayout.dialogBottom + 1,
+          `the primary action can be scrolled into view: ${JSON.stringify(dialogLayout)}`);
+        assert.ok(dialogLayout.dialogScrollWidth <= dialogLayout.dialogClientWidth + 1,
+          `the dialog has no horizontal scroll region: ${JSON.stringify(dialogLayout)}`);
+        assert.ok(dialogLayout.documentWidth <= scenario.width,
+          `the page has no horizontal overflow in ${scenario.width}x${scenario.height}: ${JSON.stringify(dialogLayout)}`);
 
         await evaluate(send, `document.querySelector('#onboarding-continue')?.focus(); true`);
         for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -2339,14 +2466,16 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
         }
         assert.equal(await evaluate(send, `document.activeElement?.matches(':focus-visible') ?? false`), true,
           'keyboard navigation exposes a visible focus indicator');
+        await fill('#onboarding-alias', 'Mobile student');
         await click('#onboarding-continue');
-        await waitForStage('personalization');
+        await waitForStage('goals');
         const reduced = await evaluate(send, `(() => {
-          const stage = document.querySelector('[data-onboarding-step="personalization"]');
+          const stage = document.querySelector('[data-onboarding-step="goals"]');
           const style = getComputedStyle(stage);
           const labels = [...(stage?.querySelectorAll('label.onboarding-option') ?? [])];
           return {
             headingFocused: document.activeElement === stage?.querySelector('[data-onboarding-heading]'),
+            reducedMotion: stage?.getAttribute('data-reduced-motion') === 'true',
             transitionProperty: style.transitionProperty,
             transform: style.transform,
             optionTargets: labels.map((label) => label.getBoundingClientRect().height),
@@ -2357,8 +2486,12 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
         assert.equal(reduced.overflow, true, `the personalization stage fits at ${scenario.width}px`);
         assert.ok(reduced.optionTargets.length > 0 && reduced.optionTargets.every((height) => height >= 44),
           'choice labels remain reachable 44px touch targets');
-        assert.doesNotMatch(reduced.transitionProperty, /transform/i, 'reduced motion removes movement transitions');
-        assert.equal(reduced.transform, 'none', 'reduced motion has no stage movement transform');
+        const shouldReduceMotion = scenario.media === 'reduce' || scenario.look === 'reduced';
+        assert.equal(reduced.reducedMotion, shouldReduceMotion, 'system and Look Studio motion settings combine predictably');
+        if (shouldReduceMotion) {
+          assert.doesNotMatch(reduced.transitionProperty, /transform/i, 'reduced motion removes movement transitions');
+          assert.equal(reduced.transform, 'none', 'reduced motion has no stage movement transform');
+        }
       }
     });
   } catch (error) {
@@ -2428,6 +2561,20 @@ test('PWA install guidance adapts to iOS Safari, Android install prompts, and st
     });
 
     const appUrl = `http://127.0.0.1:${port}/Business-and-Finance-Club/?page=overview`;
+    const completedProfile = {
+      id: 'practice-test-student', alias: 'Avery', goals: ['positive-cash-flow'], interests: [],
+      boroughs: [], neighborhoods: [], careers: [], mode: 'dark', accent: 'gold',
+      step: 5, completed: true, updatedAt: '2026-12-04T00:00:00.000Z'
+    };
+    await send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        const profile = ${JSON.stringify(completedProfile)};
+        localStorage.setItem(${JSON.stringify(ONBOARDING_STORAGE_KEY)}, JSON.stringify({
+          version: ${JSON.stringify(ONBOARDING_SCHEMA_VERSION)}, profiles: [profile]
+        }));
+        localStorage.setItem(${JSON.stringify(ONBOARDING_LAST_PROFILE_KEY)}, profile.id);
+      })();`
+    });
     const startupHarnessUrl = `http://127.0.0.1:${port}/Business-and-Finance-Club/tests/fixtures/pwa-install-startup.html`;
     const openWithProfile = async (userAgent, platform) => {
       const previousTimeOrigin = await evaluate(send, 'performance.timeOrigin').catch(() => null);
@@ -2438,18 +2585,20 @@ test('PWA install guidance adapts to iOS Safari, Android install prompts, and st
       for (let attempt = 0; attempt < 120; attempt += 1) {
         snapshot = await evaluate(send, `({
           ready: Boolean(document.querySelector('.app-shell') && document.querySelector('#portal-view')),
+          completedProfileReady: Boolean(document.querySelector('#onboarding-status-card #onboarding-edit')
+            && !document.querySelector('#onboarding-dialog')?.open),
           timeOrigin: performance.timeOrigin,
           userAgent: navigator.userAgent,
           platform: navigator.platform
         })`);
-        ready = snapshot.ready
+        ready = snapshot.ready && snapshot.completedProfileReady
           && snapshot.userAgent === userAgent
           && snapshot.platform === platform
           && (previousTimeOrigin === null || snapshot.timeOrigin !== previousTimeOrigin);
         if (ready) break;
         await delay(50);
       }
-      assert.equal(ready, true, `a fresh hydrated app shell uses the requested mobile profile: ${JSON.stringify(snapshot)}`);
+      assert.equal(ready, true, `a fresh hydrated app shell uses the requested mobile profile and completed setup: ${JSON.stringify(snapshot)}`);
     };
 
     const captureSafeAreaLayout = async () => evaluate(send, `(() => {
