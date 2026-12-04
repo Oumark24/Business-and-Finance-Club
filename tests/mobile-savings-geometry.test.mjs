@@ -2452,8 +2452,45 @@ test('PWA install guidance adapts to iOS Safari, Android install prompts, and st
       assert.equal(ready, true, `a fresh hydrated app shell uses the requested mobile profile: ${JSON.stringify(snapshot)}`);
     };
 
+    const captureSafeAreaLayout = async () => evaluate(send, `(() => {
+      const root = document.documentElement;
+      root.style.setProperty('--safe-area-top', '28px');
+      root.style.setProperty('--safe-area-right', '14px');
+      root.style.setProperty('--safe-area-bottom', '24px');
+      root.style.setProperty('--safe-area-left', '10px');
+      const styleFor = (selector) => {
+        const element = document.querySelector(selector);
+        return element ? getComputedStyle(element) : null;
+      };
+      const topbar = styleFor('.topbar');
+      const main = styleFor('main.wrap');
+      const drawer = styleFor('#portal-view > .portal-nav');
+      const bottomNav = styleFor('.mobile-bottom-nav');
+      const bottomNavElement = document.querySelector('.mobile-bottom-nav');
+      return {
+        viewportMeta: document.querySelector('meta[name="viewport"]')?.content ?? null,
+        viewportWidth: document.documentElement.clientWidth,
+        documentWidth: document.documentElement.scrollWidth,
+        topbarPaddingTop: topbar?.paddingTop ?? null,
+        mainPaddingInline: main ? [main.paddingLeft, main.paddingRight] : null,
+        drawerPadding: drawer ? [drawer.paddingTop, drawer.paddingRight, drawer.paddingBottom, drawer.paddingLeft] : null,
+        bottomNavPaddingBottom: bottomNav?.paddingBottom ?? null,
+        bottomNavBottom: bottomNavElement?.getBoundingClientRect().bottom ?? null,
+        viewportHeight: window.innerHeight
+      };
+    })()`);
+
     const iosSafari = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
     await openWithProfile(iosSafari, 'iPhone');
+    const iosSafeArea = await captureSafeAreaLayout();
+    assert.match(iosSafeArea.viewportMeta, /viewport-fit=cover/i, `iOS profile opts into the full safe-area viewport: ${JSON.stringify(iosSafeArea)}`);
+    assert.equal(iosSafeArea.viewportWidth, 390, `iOS profile uses the requested phone viewport: ${JSON.stringify(iosSafeArea)}`);
+    assert.equal(iosSafeArea.documentWidth, 390, `iOS safe-area layout has no horizontal overflow: ${JSON.stringify(iosSafeArea)}`);
+    assert.equal(iosSafeArea.topbarPaddingTop, '28px', `iOS shell header clears the simulated top inset: ${JSON.stringify(iosSafeArea)}`);
+    assert.deepEqual(iosSafeArea.mainPaddingInline, ['10px', '14px'], `iOS main content clears both simulated side insets: ${JSON.stringify(iosSafeArea)}`);
+    assert.deepEqual(iosSafeArea.drawerPadding, ['43px', '28px', '39px', '24px'], `iOS drawer content clears all simulated safe edges: ${JSON.stringify(iosSafeArea)}`);
+    assert.equal(iosSafeArea.bottomNavPaddingBottom, '31px', `iOS bottom navigation clears the simulated gesture inset: ${JSON.stringify(iosSafeArea)}`);
+    assert.equal(iosSafeArea.bottomNavBottom, iosSafeArea.viewportHeight, `iOS bottom navigation remains fixed to the viewport edge with its content inset: ${JSON.stringify(iosSafeArea)}`);
     await send('Page.bringToFront');
     const ios = await evaluate(send, `(() => {
       const guide = document.querySelector('[data-install-guidance]');
@@ -2499,6 +2536,15 @@ test('PWA install guidance adapts to iOS Safari, Android install prompts, and st
 
     const androidChrome = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
     await openWithProfile(androidChrome, 'Android');
+    const androidSafeArea = await captureSafeAreaLayout();
+    assert.match(androidSafeArea.viewportMeta, /viewport-fit=cover/i, `Android profile opts into the full safe-area viewport: ${JSON.stringify(androidSafeArea)}`);
+    assert.equal(androidSafeArea.viewportWidth, 390, `Android profile uses the requested phone viewport: ${JSON.stringify(androidSafeArea)}`);
+    assert.equal(androidSafeArea.documentWidth, 390, `Android safe-area layout has no horizontal overflow: ${JSON.stringify(androidSafeArea)}`);
+    assert.equal(androidSafeArea.topbarPaddingTop, '28px', `Android shell header clears the simulated top inset: ${JSON.stringify(androidSafeArea)}`);
+    assert.deepEqual(androidSafeArea.mainPaddingInline, ['10px', '14px'], `Android main content clears both simulated side insets: ${JSON.stringify(androidSafeArea)}`);
+    assert.deepEqual(androidSafeArea.drawerPadding, ['43px', '28px', '39px', '24px'], `Android drawer content clears all simulated safe edges: ${JSON.stringify(androidSafeArea)}`);
+    assert.equal(androidSafeArea.bottomNavPaddingBottom, '31px', `Android bottom navigation clears the simulated gesture inset: ${JSON.stringify(androidSafeArea)}`);
+    assert.equal(androidSafeArea.bottomNavBottom, androidSafeArea.viewportHeight, `Android bottom navigation remains fixed to the viewport edge with its content inset: ${JSON.stringify(androidSafeArea)}`);
     assert.equal(await evaluate(send, `Boolean(document.querySelector('[data-install-guidance]'))`), false,
       'Android does not show a nonfunctional install guide before the browser offers its native prompt');
 

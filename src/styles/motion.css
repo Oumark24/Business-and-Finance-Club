@@ -13,7 +13,6 @@
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth; }
 }
-html { scroll-padding-top: 88px; }
 
 /* ---- Page + card entrance (CSS-only: a hidden→visible flip restarts the animation) ---- */
 @keyframes rise {

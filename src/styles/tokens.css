@@ -89,7 +89,10 @@
   --duration-standard: 180ms;
   --duration-emphasis: 240ms;
   --ease-standard: cubic-bezier(0.2, 0.75, 0.25, 1);
+  --safe-area-top: env(safe-area-inset-top, 0px);
+  --safe-area-right: env(safe-area-inset-right, 0px);
   --safe-area-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-area-left: env(safe-area-inset-left, 0px);
 
   --look-color-primary: #e8c477;
   --look-color-secondary: #8bb4cf;

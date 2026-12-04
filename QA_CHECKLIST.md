@@ -270,3 +270,24 @@ This later checkpoint supersedes earlier local-check-pending entries below; it d
 - [x] `git diff --check` was clean after the independent review disposition. No source code changed after review.
 - [ ] Deferred Minor: desktop Chromium install eligibility/UX was not tested; see the review disposition above.
 - [ ] Physical iOS/Android, actual screen-reader/assistive-technology, other-engine, and live-Pages DOM checks remain unverified. The Pages workflow result is not known until the normal push-triggered run is available; no workflow was manually dispatched, cancelled, or retried.
+
+
+### Task 28 initial QA checkpoint (before expanded tests, simulated-device assertions, and documentation closeout)
+
+- [x] At that checkpoint, `node --test tests/safe-area.test.mjs` passed **5/5**, combined safe-area/PWA/mobile UX passed **19/19**, and serialized `npm test` passed **327/327 with zero skips** (199.72 seconds). Those counts are historical, not current-tree verification.
+- [x] `npm run verify:build` and `git diff --check` passed at the initial checkpoint; the Impeccable detector returned `[]`.
+- [x] The later independent review found no Critical or Important source issues. It identified that the browser check did not render public controls or a visible Look Studio toast; those surfaces remain covered only by source-level declaration assertions and are not represented as measured browser behavior.
+- [ ] Native iOS/Android inset values and physical cutout/gesture-bar behavior, actual assistive technology, other browser engines, and live-Pages DOM remain unverified. See the final Task 28 record below for the current simulated-browser evidence and fresh checks.
+
+
+### Task 28 final post-review verification (2026-12-04; local, pre-push)
+
+- [x] `node --test tests/safe-area.test.mjs`: **8/8 passed, zero skipped**; combined safe-area/PWA/mobile-UX command: **22/22 passed, zero skipped**.
+- [x] Hydrated Chromium PWA/device-profile regression: **1/1 passed, zero skipped**. Simulated iOS Safari and Android Chrome user agents at 390×844; injected representative safe-area tokens (top 28px, right 14px, bottom 24px, left 10px); measured the topbar, main-content side clearance, drawer padding, bottom navigation, and no horizontal overflow.
+- [x] Serialized `npm test`: **330/330 passed, zero skipped** (193.95 seconds).
+- [x] `npm run verify:build` passed; validated the canonical Svelte entry, five application assets, Pages base `/Business-and-Finance-Club/`, and no-backend artifact checks.
+- [x] The Impeccable detector returned `[]`. Independent read-only review found no Critical or Important source issues.
+- [ ] Public floating controls and the visible Look Studio toast have source-declaration assertions only; their rendered safe-area bounds were not measured. The mobile drawer's computed padding is measured while closed.
+- [ ] Native `env()` inset values, physical iOS/Android cutout and gesture-bar behavior, real Safari/Android Chrome, actual assistive technology, other browser engines, and live-Pages DOM remain unverified. This is Chromium user-agent emulation with injected CSS tokens, not physical-device validation.
+- [x] `git diff --check` passed after the final evidence updates.
+- [ ] Normal commit/push and the push-triggered Pages result remain pending. No workflow was manually dispatched, cancelled, or retried.

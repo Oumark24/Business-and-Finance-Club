@@ -285,8 +285,8 @@
 .public-skip-link {
   position: fixed;
   z-index: 100;
-  top: 8px;
-  left: 8px;
+  top: calc(8px + var(--safe-area-top));
+  left: calc(8px + var(--safe-area-left));
   display: inline-flex;
   min-height: 44px;
   align-items: center;
@@ -318,8 +318,8 @@
 .public-desktop-nav {
   position: sticky;
   z-index: 10;
-  top: 92px;
-  max-height: calc(100vh - 112px);
+  top: calc(92px + var(--safe-area-top));
+  max-height: calc(100vh - 112px - var(--safe-area-top) - var(--safe-area-bottom));
 }
 
 .public-desktop-nav .nav-tab,
@@ -369,10 +369,10 @@
   .public-secondary-nav:not([hidden]) {
     position: fixed;
     z-index: 44;
-    inset: auto 12px calc(76px + var(--safe-area-bottom)) auto;
+    inset: auto calc(12px + var(--safe-area-right)) calc(76px + var(--safe-area-bottom)) auto;
     display: grid;
-    width: min(280px, calc(100vw - 24px));
-    max-height: calc(100vh - 156px);
+    width: min(280px, calc(100vw - 24px - var(--safe-area-left) - var(--safe-area-right)));
+    max-height: calc(100vh - 156px - var(--safe-area-top) - var(--safe-area-bottom));
     align-content: start;
     gap: 4px;
     overflow: auto;

@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { compile } from 'svelte/compiler';
+import { Window } from 'happy-dom';
+
+const readProjectFile = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function blocksFor(css, selector) {
+  const pattern = selector.split(/\s+/).map(escapeRegex).join('\\s+');
+  const expression = new RegExp(`${pattern}\\s*\\{([^}]*)\\}`, 'g');
+  return [...css.matchAll(expression)].map((match) => match[1]);
+}
+
+function firstBlock(css, selector) {
+  return blocksFor(css, selector)[0] ?? '';
+}
+
+function declarations(block) {
+  return new Map([...block.matchAll(/([\w-]+)\s*:\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim()]));
+}
+
+function applyAppStyles(window) {
+  const mainJs = readProjectFile('src/main.js');
+  const stylesheetNames = [...mainJs.matchAll(/import\s+['"]\.\/styles\/([^'"]+\.css)['"]/g)].map(([, name]) => name);
+  const style = window.document.createElement('style');
+  style.textContent = stylesheetNames.map((name) => readProjectFile(`src/styles/${name}`)).join('\n');
+  window.document.head.append(style);
+  window.document.documentElement.style.setProperty('--safe-area-top', '24px');
+  window.document.body.innerHTML = '<div class="look-studio-page"><div class="look-preview-column"></div></div>';
+}
+
+function applyLookStudioComponentStyles(window) {
+  const source = readProjectFile('src/pages/LookStudioPage.svelte');
+  const { css } = compile(source, { filename: 'src/pages/LookStudioPage.svelte' });
+  const style = window.document.createElement('style');
+  style.textContent = css.code;
+  window.document.head.append(style);
+}
+
+test('computed document scroll padding preserves the mobile or desktop header clearance plus top inset', async () => {
+  for (const { width, expected } of [
+    { width: 390, expected: 'calc(78px + 24px)' },
+    { width: 760, expected: 'calc(78px + 24px)' },
+    { width: 761, expected: 'calc(88px + 24px)' },
+    { width: 820, expected: 'calc(88px + 24px)' },
+    { width: 1024, expected: 'calc(88px + 24px)' },
+  ]) {
+    const window = new Window({ url: 'https://club.test/Business-and-Finance-Club/' });
+    try {
+      await window.happyDOM.setViewport({ width, height: 844 });
+      applyAppStyles(window);
+      const style = window.getComputedStyle(window.document.documentElement);
+      assert.equal(style.scrollPaddingBlockStart, expected, `anchor and focus scrolling at ${width}px should retain its header clearance plus the 24px inset`);
+      assert.ok(
+        style.scrollPaddingTop === '' || style.scrollPaddingTop === expected,
+        `physical top padding at ${width}px must not conflict with the logical block-start value; got ${style.scrollPaddingTop}`,
+      );
+    } finally {
+      await window.happyDOM.abort();
+    }
+  }
+});
+
+test('computed Overview sticky section navigation clears the sticky topbar and top inset at mobile, tablet, and desktop widths', async () => {
+  for (const { width, expected } of [
+    { width: 390, expected: 'calc(74px + 24px)' },
+    { width: 820, expected: 'calc(80px + 24px)' },
+    { width: 1024, expected: 'calc(80px + 24px)' },
+  ]) {
+    const window = new Window({ url: 'https://club.test/Business-and-Finance-Club/' });
+    try {
+      await window.happyDOM.setViewport({ width, height: 844 });
+      applyAppStyles(window);
+      applyLookStudioComponentStyles(window);
+      window.document.body.innerHTML = '<header class="topbar"><div class="topbar-inner"></div></header><section id="overview-page"><nav class="overview-section-nav"></nav></section>';
+      const nav = window.document.querySelector('.overview-section-nav');
+      const style = window.getComputedStyle(nav);
+      assert.equal(style.position, 'sticky', 'Overview navigation should remain sticky');
+      assert.equal(style.top, expected, `Overview navigation at ${width}px should sit below the safe-area-aware topbar; got ${style.top}`);
+    } finally {
+      await window.happyDOM.abort();
+    }
+  }
+});
+
+test('computed Look Studio sticky preview offsets include the top inset at mobile, tablet, and desktop widths', async () => {
+  for (const { width, expected } of [
+    { width: 390, expected: 'calc(72px + 24px)' },
+    { width: 820, expected: 'calc(74px + 24px)' },
+    { width: 1024, expected: 'calc(88px + 24px)' },
+  ]) {
+    const window = new Window({ url: 'https://club.test/Business-and-Finance-Club/?page=look-studio' });
+    try {
+      await window.happyDOM.setViewport({ width, height: 844 });
+      applyAppStyles(window);
+      const preview = window.document.querySelector('.look-preview-column');
+      const value = window.getComputedStyle(preview).top;
+      assert.equal(value, expected, `sticky preview at ${width}px should retain its intended header clearance plus the 24px inset; got ${value}`);
+    } finally {
+      await window.happyDOM.abort();
+    }
+  }
+});
+
+test('production entry and install fixture opt into viewport-fit=cover', () => {
+  for (const path of ['index.html', 'tests/fixtures/pwa-install-startup.html']) {
+    const html = readProjectFile(path);
+    assert.match(html, /<meta\s+name="viewport"\s+content="[^"]*viewport-fit=cover[^"]*">/i, `${path} must expose the device safe area`);
+  }
+});
+
+test('safe-area design tokens define all four edges with a zero fallback', () => {
+  const root = declarations(firstBlock(readProjectFile('src/styles/tokens.css'), ':root'));
+  for (const edge of ['top', 'right', 'bottom', 'left']) {
+    assert.equal(root.get(`--safe-area-${edge}`), `env(safe-area-inset-${edge}, 0px)`, `the ${edge} inset should fall back to zero when unsupported`);
+  }
+});
+
+test('sticky header and document scrolling account for the top and side insets', () => {
+  const base = readProjectFile('src/styles/base.css');
+  const shell = readProjectFile('src/styles/shell.css');
+  const pages = readProjectFile('src/styles/pages.css');
+  const responsive = readProjectFile('src/styles/responsive.css');
+  const html = declarations(firstBlock(base, 'html'));
+  const topbar = declarations(firstBlock(shell, '.topbar'));
+  const wrap = declarations(firstBlock(shell, '.wrap'));
+  const portalRail = declarations(firstBlock(shell, '#portal-view > .portal-nav'));
+  const portalRailHeight = declarations(blocksFor(shell, '.portal-nav').find((block) => declarations(block).has('max-height')) ?? '');
+  const publicRail = declarations(firstBlock(pages, '.public-desktop-nav'));
+  const mobileHtml = blocksFor(responsive, 'html');
+
+  assert.equal(html.get('scroll-padding-block-start'), 'calc(88px + var(--safe-area-top))');
+  assert.equal(html.get('scroll-padding-inline'), 'var(--safe-area-left) var(--safe-area-right)');
+  assert.equal(topbar.get('padding-block-start'), 'var(--safe-area-top)');
+  assert.equal(wrap.get('padding-inline'), 'var(--safe-area-left) var(--safe-area-right)');
+  assert.equal(portalRail.get('top'), 'calc(92px + var(--safe-area-top))');
+  assert.equal(portalRailHeight.get('max-height'), 'calc(100vh - 112px - var(--safe-area-top) - var(--safe-area-bottom))');
+  assert.equal(publicRail.get('top'), 'calc(92px + var(--safe-area-top))');
+  assert.equal(publicRail.get('max-height'), 'calc(100vh - 112px - var(--safe-area-top) - var(--safe-area-bottom))');
+  assert.ok(mobileHtml.some((block) => /scroll-padding-block-start:\s*calc\(78px\s*\+\s*var\(--safe-area-top\)\)/.test(block)), 'mobile anchor scrolling should preserve the existing header clearance plus the top inset');
+  assert.match(responsive, /main\.wrap\s*\{[^}]*padding-block:\s*22px\s+calc\([^}]*var\(--safe-area-bottom\)/s, 'main content should remain clear of the bottom navigation and gesture area');
+});
+
+test('mobile drawer and bottom navigation keep controls inside all relevant safe edges', () => {
+  const responsive = readProjectFile('src/styles/responsive.css');
+  const drawer = firstBlock(responsive, '#portal-view > .portal-nav');
+  const navBlocks = blocksFor(responsive, '.mobile-bottom-nav');
+  const bottomNav = declarations(navBlocks.find((block) => block.includes('position: fixed')) ?? '');
+  const compactNav = declarations(navBlocks.find((block) => block.includes('padding-inline:')) ?? '');
+
+  for (const edge of ['top', 'right', 'bottom', 'left']) {
+    assert.ok(drawer.includes(`var(--safe-area-${edge})`), `drawer content should respect the ${edge} inset`);
+  }
+  for (const edge of ['left', 'right', 'bottom']) {
+    assert.ok([...bottomNav.values()].some((value) => value.includes(`var(--safe-area-${edge})`)), `bottom navigation should respect the ${edge} inset`);
+  }
+  assert.ok([...compactNav.values()].some((value) => value.includes('var(--safe-area-left)')));
+  assert.ok([...compactNav.values()].some((value) => value.includes('var(--safe-area-right)')));
+});
+
+test('public floating controls and the Look Studio toast stay within safe areas', () => {
+  const pages = readProjectFile('src/styles/pages.css');
+  const lookStudio = readProjectFile('src/pages/LookStudioPage.svelte');
+  const skipLink = declarations(firstBlock(pages, '.public-skip-link'));
+  const secondaryNav = declarations(firstBlock(pages, '.public-secondary-nav:not([hidden])'));
+  const toast = declarations(firstBlock(lookStudio, '.look-undo-toast'));
+
+  assert.match(skipLink.get('top') ?? '', /var\(--safe-area-top\)/);
+  assert.match(skipLink.get('left') ?? '', /var\(--safe-area-left\)/);
+  assert.match(secondaryNav.get('inset') ?? '', /var\(--safe-area-right\).*var\(--safe-area-bottom\)/);
+  assert.match(toast.get('inset-inline') ?? '', /var\(--safe-area-left\).*var\(--safe-area-right\)/);
+  assert.match(toast.get('bottom') ?? '', /var\(--safe-area-bottom\)/);
+  assert.equal(toast.get('max-width'), 'min(calc(92vw - var(--safe-area-left) - var(--safe-area-right)), 480px)');
+});

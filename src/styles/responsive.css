@@ -59,7 +59,7 @@
 @media (max-width: 760px) {
   html {
     overflow-x: clip;
-    scroll-padding-top: 78px;
+    scroll-padding-block-start: calc(78px + var(--safe-area-top));
   }
 
   .wrap {
@@ -212,7 +212,7 @@
     gap: 15px;
     overflow-y: auto;
     margin: 0;
-    padding: calc(15px + var(--safe-area-top, 0px)) 14px calc(15px + var(--safe-area-bottom, 0px));
+    padding: calc(15px + var(--safe-area-top)) calc(14px + var(--safe-area-right)) calc(15px + var(--safe-area-bottom)) calc(14px + var(--safe-area-left));
     border-top: 0;
     border-left: 0;
     border-radius: 0 var(--radius-panel) var(--radius-panel) 0;
@@ -266,7 +266,7 @@
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 4px;
-    padding: 7px 8px calc(7px + var(--safe-area-bottom));
+    padding: 7px calc(8px + var(--safe-area-right)) calc(7px + var(--safe-area-bottom)) calc(8px + var(--safe-area-left));
     border-top: 1px solid var(--color-border-strong);
     background: color-mix(in srgb, var(--color-topbar) 92%, transparent);
     box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.16);
@@ -472,7 +472,7 @@
     position: fixed;
     z-index: 44;
     top: 50%;
-    left: 48px;
+    left: calc(48px + var(--safe-area-left));
     width: 4px;
     height: 44px;
     border-radius: 999px;
@@ -560,7 +560,7 @@
 
   .mobile-bottom-nav {
     gap: 2px;
-    padding-inline: 5px;
+    padding-inline: calc(5px + var(--safe-area-left)) calc(5px + var(--safe-area-right));
   }
 
   .mobile-nav-tab {

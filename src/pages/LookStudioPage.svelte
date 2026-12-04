@@ -511,9 +511,15 @@
 
   :global(#overview-page .overview-section-nav) {
     position: sticky;
-    top: 8px;
+    top: calc(80px + var(--safe-area-top)); /* 72px topbar min + 1px border + 7px gap */
     z-index: 5;
     backdrop-filter: blur(8px);
+  }
+
+  @media (max-width: 760px) {
+    :global(#overview-page .overview-section-nav) {
+      top: calc(74px + var(--safe-area-top)); /* 66px topbar min + 1px border + 7px gap */
+    }
   }
 
   :global(html[data-look-density='compact'] #overview-page) {
@@ -622,11 +628,11 @@
   .look-card-footer { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
   .look-undo-toast {
     position: fixed;
-    inset-inline: 0;
-    bottom: 84px;
+    inset-inline: var(--safe-area-left) var(--safe-area-right);
+    bottom: calc(84px + var(--safe-area-bottom));
     margin-inline: auto;
     width: max-content;
-    max-width: min(92vw, 480px);
+    max-width: min(calc(92vw - var(--safe-area-left) - var(--safe-area-right)), 480px);
     display: flex;
     align-items: center;
     gap: 10px;
