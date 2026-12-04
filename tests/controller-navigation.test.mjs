@@ -31,6 +31,33 @@ let cacheDir;
 let renderedAppBody;
 let networkCalls = 0;
 let mobileViewport = true;
+// Mirrors the OS "(prefers-color-scheme: dark)" answer; false keeps the
+// historical harness behavior where the scheme query never matched.
+let systemSchemeDark = false;
+
+function schemeAwareMatchMedia(windowRef) {
+  return (media) => ({
+    media,
+    matches:
+      (media === '(max-width: 760px)' && mobileViewport)
+      || (media === '(prefers-color-scheme: dark)' && systemSchemeDark),
+    onchange: null,
+    addListener() {},
+    removeListener() {},
+    addEventListener() {},
+    removeEventListener() {},
+    dispatchEvent() { return true; }
+  });
+}
+
+function appendThemeColorMeta(windowRef) {
+  // Mirrors the entry HTML so appearance code can sync browser chrome.
+  const meta = windowRef.document.createElement('meta');
+  meta.setAttribute('name', 'theme-color');
+  meta.setAttribute('content', '#090d18');
+  windowRef.document.head.appendChild(meta);
+  return meta;
+}
 
 function submit(formId) {
   const form = browserWindow.document.getElementById(formId);
@@ -119,16 +146,7 @@ function goalContributionForm(goalName) {
 async function reloadAppWithCurrentStorage(url = baseUrl) {
   const previousWindow = browserWindow;
   const nextWindow = new Window({ url });
-  nextWindow.matchMedia = (media) => ({
-    media,
-    matches: media === '(max-width: 760px)' && mobileViewport,
-    onchange: null,
-    addListener() {},
-    removeListener() {},
-    addEventListener() {},
-    removeEventListener() {},
-    dispatchEvent() { return true; }
-  });
+  nextWindow.matchMedia = schemeAwareMatchMedia(nextWindow);
   nextWindow.requestAnimationFrame = (callback) => { callback(0); return 1; };
   nextWindow.cancelAnimationFrame = () => {};
   nextWindow.confirm = () => true;
@@ -139,6 +157,7 @@ async function reloadAppWithCurrentStorage(url = baseUrl) {
     nextWindow.localStorage.setItem(key, previousWindow.localStorage.getItem(key));
   }
   nextWindow.document.body.innerHTML = renderedAppBody;
+  appendThemeColorMeta(nextWindow);
   browserWindow = nextWindow;
   const injected = {
     window: nextWindow,
@@ -160,16 +179,7 @@ async function reloadAppWithCurrentStorage(url = baseUrl) {
 
 before(async () => {
   browserWindow = new Window({ url: baseUrl });
-  browserWindow.matchMedia = (media) => ({
-    media,
-    matches: media === '(max-width: 760px)' && mobileViewport,
-    onchange: null,
-    addListener() {},
-    removeListener() {},
-    addEventListener() {},
-    removeEventListener() {},
-    dispatchEvent() { return true; }
-  });
+  browserWindow.matchMedia = schemeAwareMatchMedia(browserWindow);
   browserWindow.requestAnimationFrame = (callback) => { callback(0); return 1; };
   browserWindow.cancelAnimationFrame = () => {};
   browserWindow.confirm = () => true;
@@ -202,6 +212,7 @@ before(async () => {
   const { default: ProductApp } = await vite.ssrLoadModule('/src/AuthenticatedApp.svelte');
   renderedAppBody = render(ProductApp).body;
   browserWindow.document.body.innerHTML = renderedAppBody;
+  appendThemeColorMeta(browserWindow);
   await vite.ssrLoadModule('/app.js');
 });
 
@@ -2003,6 +2014,39 @@ test('a visit without saved look preferences applies the Look Studio defaults', 
   const root = browserWindow.document.documentElement;
   assert.equal(root.dataset.lookMode, DEFAULT_PREFERENCES.global.mode);
   assert.equal(root.style.getPropertyValue('--look-color-primary'), DEFAULT_PREFERENCES.global.colors.primary);
+  assert.equal(networkCalls, 0);
+});
+
+test('system appearance resolves through the OS scheme on load and syncs browser theme-color', async () => {
+  const preferences = loadPreferences(browserWindow.localStorage);
+  const originalGlobal = JSON.stringify(preferences.global);
+  preferences.global.mode = 'system';
+  assert.equal(savePreferences(preferences, browserWindow.localStorage).ok, true);
+
+  systemSchemeDark = false;
+  await reloadAppWithCurrentStorage();
+  let root = browserWindow.document.documentElement;
+  assert.equal(root.dataset.lookMode, 'system');
+  assert.equal(root.dataset.lookResolvedMode, 'light', 'a light OS scheme resolves the day look on load');
+  assert.equal(root.dataset.lookLight, 'day');
+  assert.equal(
+    browserWindow.document.querySelector('meta[name="theme-color"]')?.getAttribute('content'),
+    '#f8fafd',
+    'light-mode browser chrome matches the day top bar'
+  );
+
+  systemSchemeDark = true;
+  await reloadAppWithCurrentStorage();
+  root = browserWindow.document.documentElement;
+  assert.equal(root.dataset.lookResolvedMode, 'dark', 'a dark OS scheme resolves the night look on load');
+  assert.equal(root.dataset.lookLight, 'night');
+  assert.equal(browserWindow.document.querySelector('meta[name="theme-color"]')?.getAttribute('content'), '#090d18');
+
+  // Restore the shared look storage so later tests keep their fixtures.
+  const restored = loadPreferences(browserWindow.localStorage);
+  restored.global = JSON.parse(originalGlobal);
+  assert.equal(savePreferences(restored, browserWindow.localStorage).ok, true);
+  systemSchemeDark = false;
   assert.equal(networkCalls, 0);
 });
 

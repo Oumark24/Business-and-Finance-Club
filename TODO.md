@@ -604,3 +604,24 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 **Delivery:** Normal commit/push and the naturally triggered Pages result are reported in the completion handoff. Task 31 is not claimed live until a fresh successful run serves the new assets.
 
 **Task 31 delivery update (2026-12-04):** Task 31 was committed normally as `cfc21a14359f08084ca04b22bbedfbde695fcb00` and pushed to `main`. Its naturally triggered Pages workflow [47420720917](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47420720917) (run 247) completed with **success**. The live Pages entry was fetched on 2026-12-04 and serves `assets/index-D6jmRAqh.js` + `assets/index-BkLXic-u.css`; a fresh `npm run build` from the same commit reproduced both hashes, and the live CSS is byte-identical to local `dist`. The live bundle contains the Task 30 `mh-orbs:request-new-profile` / `mh-orbs:request-reset` boundaries, Task 27 install-guidance markers, and Task 31 `aria-current` navigation; the live CSS contains the Task 28 `env(safe-area-*)` tokens. Task 31 is therefore verified as served by Pages.
+
+### Task 32 — System appearance follows the OS and theme-color stays in sync (P2; 2026-12-04)
+
+**Goal:** Make the "System" appearance mode follow the OS light/dark scheme on startup, during onboarding, in Look Studio, and on live OS scheme changes, and close Task 27's recorded remaining gap by keeping `<meta name="theme-color">` in step with the resolved mode so installed-PWA browser chrome matches the app surface.
+
+**Findings (source-checked before the fix):**
+- Startup applied saved preferences through `applyPreferences` alone (`app.js`); its internal system resolution defaults to dark on a fresh document, so a student who chose "System" with a light OS got the night look on every load until Look Studio was opened.
+- OS scheme changes were handled only while Look Studio was open (`controller.js` media listener); no other path re-resolved the scheme.
+- `<meta name="theme-color">` was static (`#090d18`) and never followed the resolved mode.
+
+**Implementation:** New `src/features/look-studio/system-mode.js` is the single source for OS-scheme resolution (`resolveSystemMode`, dark fallback when matchMedia is unavailable), theme-color mapping (light `#f8fafd` = day top-bar color, dark `#090d18` = existing static value), `applyResolvedMode` (resolved dataset pair + meta sync), and `watchSystemMode` (change subscription with legacy listener fallback and cleanup). Startup in `app.js` applies saved preferences through one `applySavedAppearance()` path that resolves "system" through the OS and registers the watcher so OS changes re-apply the saved look on any page. The Look Studio controller syncs browser chrome only when applying the real document surface; the preview canvas resolves its own mode without touching it. Onboarding's appearance step resolves "system" through the OS at apply time. No backend, dependency, manifest, service-worker, Pages-base, or workflow change.
+
+**Focused evidence (working tree on top of `8ab90fd`):**
+- `tests/system-mode.test.mjs` (new): **6/6 passed, zero skipped** — scheme resolution including the missing-matchMedia dark fallback, theme-color mapping, meta sync including a missing meta, dataset+chrome application, and watcher fire/cleanup/tolerance cases.
+- `tests/look-studio.test.mjs`: **27/27 passed**, including new regressions proving the controller syncs chrome from the document look and never from the preview canvas.
+- `tests/controller-navigation.test.mjs`: **71/71 passed, zero skipped** (57.7 seconds), including a new startup regression seeding mode `system` under both OS schemes: light scheme resolves the day look with theme-color `#f8fafd`, dark scheme the night look with `#090d18`.
+- Adjacent suites (page-routes, onboarding-store, design-system, mobile-ux, pwa, safe-area): **54/54 passed**.
+- `npm run verify:build`: passed; canonical Svelte entry, five application assets, `/Business-and-Finance-Club/` Pages base, no backend connectors.
+- Full serialized `npm test`: **355/355 passed, 0 failed, 0 skipped** (290.8 seconds); `git diff --check` clean.
+
+**Boundary:** Chromium/happy-dom evidence only; physical devices, real assistive technology, other engines, and live-Pages DOM interaction remain unverified. System mode with unavailable matchMedia keeps the historical dark default.

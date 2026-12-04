@@ -388,3 +388,30 @@ This later checkpoint supersedes earlier local-check-pending entries below; it d
 - [x] Live Pages entry fetched 2026-12-04: HTTP 200, serving `assets/index-D6jmRAqh.js` + `assets/index-BkLXic-u.css`. A fresh `npm run build` from `cfc21a1` reproduced both hashes; the live CSS is byte-identical to local `dist`.
 - [x] Served bundle contains Task 30 `mh-orbs:request-new-profile`/`mh-orbs:request-reset`, Task 27 install-guidance markers, and Task 31 `aria-current` navigation; served CSS contains Task 28 `env(safe-area-*)` tokens.
 - [x] Task 31 is verified live.
+
+## Docs-push workflow 47425481880 failure note (2026-12-04)
+
+- [x] The docs-only commit `8ab90fd` (Task 31 delivery records; no source, test, build, or workflow changes) triggered Pages workflow [47425481880](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47425481880), which failed in the `Test application` step with exit code 1. Raw logs are not retrievable without repository admin rights; only the exit code is public via check annotations.
+- [x] Evidence the failure is unrelated to the diff: no test reads `TODO.md`, `QA_CHECKLIST.md`, or `PROJECT_AUDIT.md` (verified by source search), and run [47420720917](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47420720917) passed the byte-identical test code 24 minutes earlier. This matches the previously documented intermittent CI class; the run was not retried, cancelled, or manually dispatched.
+- [ ] The next naturally triggered push workflow is the follow-up evidence; if it fails on a named test, that test becomes the diagnosis target.
+
+## Task 32 system appearance and theme-color QA (P2; 2026-12-04; local verification)
+
+### Defect and fix
+
+- [x] Source-checked: startup resolved "system" mode to dark on every fresh load regardless of the OS scheme; OS scheme changes were only handled while Look Studio was open; `<meta name="theme-color">` was static.
+- [x] `src/features/look-studio/system-mode.js` now owns scheme resolution, theme-color mapping (light `#f8fafd`, dark `#090d18`), dataset application, and change watching with cleanup.
+- [x] Startup (`app.js`), the Look Studio controller, and onboarding all resolve "system" through the OS; browser chrome follows the real document surface only, never the Look Studio preview canvas.
+
+### Automated checks
+
+- [x] `node --test tests/system-mode.test.mjs` (new): **6/6 passed, zero skipped**.
+- [x] `node --test tests/look-studio.test.mjs`: **27/27 passed**, including preview-canvas-must-not-clobber-chrome and light-look chrome regressions.
+- [x] `node --test --test-concurrency=1 tests/controller-navigation.test.mjs`: **71/71 passed, zero skipped** (57.7 seconds), including the seeded `system`-mode startup regression under both OS schemes.
+- [x] `node --test --test-concurrency=1 tests/page-routes.test.mjs tests/onboarding-store.test.mjs tests/design-system.test.mjs tests/mobile-ux.test.mjs tests/pwa.test.mjs tests/safe-area.test.mjs`: **54/54 passed**.
+- [x] `npm run verify:build`: passed (canonical Svelte entry, five application assets, Pages base, no backend connectors).
+- [x] Full serialized `npm test`: **355/355 passed, 0 failed, 0 skipped** (290.8 seconds), exit 0. `git diff --check`: clean.
+
+### Boundary
+
+- [ ] Not verified: physical devices, real assistive technology, other browser engines, native safe-area/theme-color behavior on real iOS/Android, and live-Pages DOM interaction.

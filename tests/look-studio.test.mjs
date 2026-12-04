@@ -607,6 +607,73 @@ test('system mode follows preference changes and removes its listener on cleanup
   window.happyDOM.abort();
 });
 
+test('browser theme-color follows the applied document look but never the preview canvas', () => {
+  const window = new Window();
+  const themeMeta = window.document.createElement('meta');
+  themeMeta.setAttribute('name', 'theme-color');
+  themeMeta.setAttribute('content', '#090d18');
+  window.document.head.appendChild(themeMeta);
+  window.document.body.innerHTML = `
+    <select data-look-scope aria-label="Apply appearance to">
+      <option value="global">All pages</option>
+      <option value="overview">Overview</option>
+    </select>
+    <div data-look-preview-canvas></div>
+    <p id="look-message" role="status" aria-live="polite"></p>
+  `;
+  const root = window.document.documentElement;
+  const storage = memoryStorage({
+    [PREFERENCES_STORAGE_KEY]: JSON.stringify({
+      schemaVersion: 1,
+      global: { mode: 'dark' },
+      pageOverrides: { overview: { mode: 'light' } }
+    })
+  });
+  const cleanup = mountLookStudio({ root, storage, matchMedia: () => mediaQuery(false) });
+  try {
+    assert.equal(themeMeta.getAttribute('content'), '#090d18', 'the dark document look drives dark browser chrome');
+
+    const scope = window.document.querySelector('[data-look-scope]');
+    scope.value = 'overview';
+    scope.dispatchEvent(new window.Event('change', { bubbles: true }));
+    assert.equal(root.dataset.lookResolvedMode, 'dark', 'the document keeps its own resolved mode');
+    assert.equal(window.document.querySelector('[data-look-preview-canvas]').dataset.lookResolvedMode, 'light',
+      'the preview resolves the overview override');
+    assert.equal(themeMeta.getAttribute('content'), '#090d18', 'the preview canvas must not clobber browser chrome');
+
+    scope.value = 'global';
+    scope.dispatchEvent(new window.Event('change', { bubbles: true }));
+    assert.equal(themeMeta.getAttribute('content'), '#090d18');
+  } finally {
+    cleanup();
+    window.happyDOM.abort();
+  }
+});
+
+test('a light document look syncs light browser chrome from the controller path', () => {
+  const window = new Window();
+  const themeMeta = window.document.createElement('meta');
+  themeMeta.setAttribute('name', 'theme-color');
+  themeMeta.setAttribute('content', '#090d18');
+  window.document.head.appendChild(themeMeta);
+  window.document.body.innerHTML = '<p id="look-message" role="status" aria-live="polite"></p>';
+  const storage = memoryStorage({
+    [PREFERENCES_STORAGE_KEY]: JSON.stringify({ schemaVersion: 1, global: { mode: 'light' } })
+  });
+  const cleanup = mountLookStudio({
+    root: window.document.documentElement,
+    storage,
+    matchMedia: () => mediaQuery(false)
+  });
+  try {
+    assert.equal(window.document.documentElement.dataset.lookResolvedMode, 'light');
+    assert.equal(themeMeta.getAttribute('content'), '#f8fafd');
+  } finally {
+    cleanup();
+    window.happyDOM.abort();
+  }
+});
+
 test('storage-unavailable preference changes still apply for the session with a status message', () => {
   const window = new Window();
   window.document.body.innerHTML = `

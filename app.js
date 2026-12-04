@@ -1,6 +1,7 @@
 import { ArrowLeftRight, ArrowRightLeft, Banknote, ChartNoAxesCombined, createIcons, House, Receipt, ShoppingBasket, TrainFront } from 'lucide';
 import { mountPageRouter, pageFromUrl, urlWithPage } from './src/lib/page-routes.js';
 import { applyPreferences } from './src/features/look-studio/apply.js';
+import { applyResolvedMode, resolveSystemMode, watchSystemMode } from './src/features/look-studio/system-mode.js';
 import { loadPreferences } from './src/features/look-studio/store.js';
 import {
   BOROUGH_POLICIES,
@@ -2895,8 +2896,21 @@ function initialize() {
   $('demo-persona-select').value = state.member.id;
   setStorageNotice();
   // Re-apply the saved Look Studio appearance on every visit, so onboarding
-  // and Look Studio choices survive reloads on any page.
-  applyPreferences(document.documentElement, loadPreferences(), pageFromUrl(window.location.href));
+  // and Look Studio choices survive reloads on any page. "System" mode
+  // resolves through the OS scheme instead of always falling back to dark,
+  // the browser theme-color chrome follows the resolved mode, and OS scheme
+  // changes re-apply the same saved appearance outside Look Studio too.
+  const applySavedAppearance = () => {
+    const settings = applyPreferences(document.documentElement, loadPreferences(), pageFromUrl(window.location.href));
+    if (settings) {
+      applyResolvedMode(
+        document.documentElement,
+        settings.mode === 'system' ? resolveSystemMode(document) : settings.mode
+      );
+    }
+  };
+  applySavedAppearance();
+  watchSystemMode(document, applySavedAppearance);
   renderAll();
   mountPageRouter({ root: $('portal-view'), onPageChange: showPortalPage });
   showPortalPage(pageFromUrl(window.location.href));

@@ -10,6 +10,7 @@ import {
   savePreferences
 } from './store.js';
 import { applyPreferences } from './apply.js';
+import { syncThemeColor } from './system-mode.js';
 
 const PAGE_SET = new Set(PAGE_IDS);
 const SETTING_PATHS = new Set([
@@ -149,6 +150,9 @@ export function mountLookStudio({ root, storage, matchMedia } = {}) {
       : settings.mode;
     target.dataset.lookResolvedMode = resolvedMode;
     target.dataset.lookLight = resolvedMode === 'dark' ? 'night' : 'day';
+    // Only the real document surface may drive browser chrome; the Look
+    // Studio preview canvas resolves its own mode without touching it.
+    if (target === root) syncThemeColor(documentRef, resolvedMode);
     return settings;
   }
 

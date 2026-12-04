@@ -6,6 +6,7 @@
     lookPreferencesForOnboarding, saveOnboardingState
   } from '../features/onboarding/store.js';
   import { applyPreferences } from '../features/look-studio/apply.js';
+  import { applyResolvedMode, resolveSystemMode } from '../features/look-studio/system-mode.js';
   import { loadPreferences, savePreferences } from '../features/look-studio/store.js';
 
   let { active = $bindable(false) } = $props();
@@ -468,6 +469,12 @@
       const lookResult = savePreferences(lookPreferencesForOnboarding(loadPreferences(), { accent, mode }));
       if (!lookResult.ok) return false;
       const applied = applyPreferences(document.documentElement, lookResult.preferences);
+      if (applied) {
+        applyResolvedMode(
+          document.documentElement,
+          applied.mode === 'system' ? resolveSystemMode(document) : applied.mode
+        );
+      }
       lookMotion = lookResult.preferences.global.motion;
       return Boolean(applied);
     } catch {
