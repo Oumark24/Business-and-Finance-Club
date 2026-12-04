@@ -2831,8 +2831,8 @@ function joinAnd(items) {
   return `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 }
 
-function resetLocalDemo() {
-  if (!window.confirm('Reset this browser’s simulation data to its initial state? This clears: wallet and savings balances, savings goals, transfers, trades, business and payroll history, roster entries, locally created profiles and their setup, and the simulated month. Saved scenario plans for each profile and Look Studio appearance settings are kept. Nothing was ever shared with the club.')) return;
+function resetLocalDemo(options = {}) {
+  if (!options?.skipConfirm && !window.confirm('Reset this browser’s simulation data to its initial state? This clears: wallet and savings balances, savings goals, transfers, trades, business and payroll history, roster entries, locally created profiles and their setup, and the simulated month. Saved scenario plans for each profile and Look Studio appearance settings are kept. Nothing was ever shared with the club.')) return;
   const cleared = [];
   const refused = [];
   // Attempt every removal even after one fails, so each store's real fate is
@@ -2853,8 +2853,10 @@ function resetLocalDemo() {
     state.adminActivePanel = 'members';
     state.publicRoster = createEmptyPublicRoster();
     state.publicRosterStatus = 'empty';
-    renderLocalState('This browser’s simulation data and local roster entries have been reset. Saved scenario plans for each profile and Look Studio settings were kept.');
+    const message = 'This browser’s simulation data and local roster entries have been reset. Saved scenario plans for each profile and Look Studio settings were kept.';
+    renderLocalState(message);
     showPortalPage('overview');
+    window.dispatchEvent(new window.CustomEvent('mh-orbs:local-data-reset', { detail: { ok: true, message } }));
     return;
   }
   // Partial or fully refused reset: never let the normal save path write
@@ -2877,6 +2879,7 @@ function resetLocalDemo() {
     : 'Browser storage would not clear any of the saved stores, so the reset stopped: nothing was cleared and nothing was overwritten. This visit runs on the fictional defaults without saving.';
   renderLocalState(message);
   showPortalPage('overview');
+  window.dispatchEvent(new window.CustomEvent('mh-orbs:local-data-reset', { detail: { ok: false, message } }));
 }
 
 function initialize() {
@@ -2913,6 +2916,10 @@ function initialize() {
     renderProfileOptions();
   });
   $('reset-demo-button').addEventListener('click', resetLocalDemo);
+  // The gated onboarding surface cannot reach the shell buttons, so it asks
+  // the controller to run the same local-only profile and reset operations.
+  window.addEventListener('mh-orbs:request-new-profile', () => createLocalProfile());
+  window.addEventListener('mh-orbs:request-reset', () => resetLocalDemo({ skipConfirm: true }));
   $('transfer-form').addEventListener('submit', onTransfer);
   $('move-form').addEventListener('submit', onMove);
   $('life-event-form').addEventListener('submit', onLifeEventSubmit);

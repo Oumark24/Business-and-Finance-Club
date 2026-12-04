@@ -2306,6 +2306,166 @@ test('guided onboarding enforces profile-scoped required setup', { timeout: 1800
       assert.equal(await visible('#overview-simulator'), true, 'the normal Overview remains available to Admin');
     });
 
+    await t.test('profileRecoveryControlsSwitchReopenAndResetInsideTheGate', async () => {
+      await resetOnboarding();
+      await assertWelcome();
+      const initialRecovery = await evaluate(send, `(() => {
+        const details = document.querySelector('.onboarding-recovery');
+        return {
+          exists: Boolean(details),
+          open: Boolean(details?.open),
+          options: [...document.querySelectorAll('#onboarding-profile-select option')].map((option) => option.value),
+          groups: [...document.querySelectorAll('#onboarding-profile-select optgroup')].map((group) => group.label)
+        };
+      })()`);
+      assert.equal(initialRecovery.exists, true, 'the gate contains a separated recovery surface');
+      assert.equal(initialRecovery.open, false, 'recovery controls stay calm and collapsed until requested');
+      assert.ok(initialRecovery.options.includes('test-student'), 'the student fixture is offered for recovery');
+      assert.ok(initialRecovery.options.includes('sample-jordan'), 'practice fixtures are offered for recovery');
+      assert.equal(initialRecovery.options.includes('test-admin'), false, 'the Admin bypass is never offered inside student setup');
+      assert.deepEqual(initialRecovery.groups, ['Practice fixtures'], 'fixture profiles are labelled as practice samples');
+
+      await click('.onboarding-recovery summary');
+      await waitForValue(`document.querySelector('.onboarding-recovery')?.open === true`, 'the recovery controls open');
+      await click('#onboarding-new-profile');
+      const createdId = await waitForValue(
+        `JSON.parse(localStorage.getItem(${JSON.stringify(demoKey)}) || '{}').active_member_id ?? null`,
+        'the new local practice profile becomes active',
+        (value) => typeof value === 'string' && value.startsWith('practice-') && !value.startsWith('practice-sample-')
+      );
+      assert.match(createdId, /^practice-/);
+      await waitForStage('welcome');
+      assert.deepEqual(
+        await evaluate(send, `[...document.querySelectorAll('#onboarding-profile-select optgroup')].map((group) => group.label)`),
+        ['Practice fixtures', 'Your local profiles'],
+        'local profiles are visibly separate from shared practice fixtures'
+      );
+
+      await moveToStage('personalization');
+      await fill('#onboarding-alias', 'Kai');
+      const savedKai = await evaluate(send, `(() => {
+        const state = JSON.parse(localStorage.getItem(${JSON.stringify(onboardingKey)}) || '{}');
+        return state.profiles?.find((profile) => profile.id === ${JSON.stringify(createdId)}) ?? null;
+      })()`);
+      assert.equal(savedKai?.alias, 'Kai', 'the new local profile saves its own draft');
+      assert.equal(savedKai?.completed, false);
+
+      const switchFromGate = async (memberId) => {
+        await evaluate(send, `(() => {
+          const select = document.querySelector('#onboarding-profile-select');
+          select.value = ${JSON.stringify(memberId)};
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+          return true;
+        })()`);
+        await waitForValue(
+          `document.querySelector('#onboarding-switch-profile')?.disabled === false`,
+          `the switch control enables for ${memberId}`
+        );
+        await click('#onboarding-switch-profile');
+        await waitForValue(
+          `JSON.parse(localStorage.getItem(${JSON.stringify(demoKey)}) || '{}').active_member_id ?? null`,
+          `the gate switches to ${memberId}`,
+          (value) => value === memberId
+        );
+        await delay(80);
+      };
+
+      await switchFromGate('test-student');
+      await waitForStage('welcome');
+      assert.equal(await evaluate(send, `document.querySelector('#onboarding-alias')?.value ?? null`), null,
+        'the fixture does not inherit the local profile draft');
+
+      await switchFromGate(createdId);
+      await waitForStage('personalization');
+      assert.equal(await evaluate(send, `document.querySelector('#onboarding-alias')?.value ?? null`), 'Kai',
+        'switching back reopens the local profile at its saved step and draft');
+
+      const blocked = await evaluate(send, `({
+        page: document.documentElement.dataset.currentPage,
+        savingsHidden: document.querySelector('[data-portal-page="savings"]')?.hidden ?? null,
+        dialogOpen: Boolean(document.querySelector('#onboarding-dialog')?.open),
+        simulatorVisible: Boolean(document.querySelector('#overview-simulator') && !document.querySelector('#overview-simulator').hidden)
+      })`);
+      assert.deepEqual(blocked, { page: 'overview', savingsHidden: true, dialogOpen: true, simulatorVisible: false },
+        'profile recovery never exposes a blocked page or the simulator');
+
+      await click('#onboarding-reset-data');
+      await waitForValue(`Boolean(document.querySelector('#onboarding-reset-confirm'))`, 'reset exposes its local-data warning');
+      assert.match(await evaluate(send, `document.querySelector('.onboarding-reset-warning')?.textContent ?? ''`),
+        /simulation balances and activity|roster entries|Look Studio/i);
+      await click('#onboarding-reset-cancel');
+      await waitForValue(`!document.querySelector('#onboarding-reset-confirm')`, 'cancelling reset removes the warning');
+      assert.equal(
+        await evaluate(send, `JSON.parse(localStorage.getItem(${JSON.stringify(demoKey)}) || '{}').active_member_id ?? null`),
+        createdId,
+        'cancelling reset keeps the active local profile'
+      );
+      assert.notEqual(await evaluate(send, `localStorage.getItem(${JSON.stringify(onboardingKey)})`), null,
+        'cancelling reset keeps the saved local setup');
+
+      await click('#onboarding-reset-data');
+      await waitForValue(`Boolean(document.querySelector('#onboarding-reset-confirm'))`, 'reset is armed again');
+      await click('#onboarding-reset-confirm');
+      await waitForValue(
+        `JSON.parse(localStorage.getItem(${JSON.stringify(demoKey)}) || '{}').active_member_id ?? null`,
+        'a confirmed reset restores the default student fixture',
+        (value) => value === 'test-student'
+      );
+      await waitForStage('welcome');
+      const resetState = await evaluate(send, `({
+        onboarding: localStorage.getItem(${JSON.stringify(onboardingKey)}),
+        roster: localStorage.getItem('mh-orbs-public-roster:v1'),
+        dialogOpen: Boolean(document.querySelector('#onboarding-dialog')?.open),
+        message: document.querySelector('.onboarding-message')?.textContent ?? ''
+      })`);
+      assert.equal(resetState.onboarding, null, 'a confirmed reset clears local profiles and setup');
+      assert.equal(resetState.roster, null, 'a confirmed reset keeps the public roster blank');
+      assert.equal(resetState.dialogOpen, true, 'the reset profile stays gated until onboarding is completed');
+      assert.match(resetState.message, /reset/i);
+    });
+
+    await t.test('refusedOnboardingResetStaysGatedAndNonDestructive', async () => {
+      await resetOnboarding();
+      await assertWelcome();
+      await click('.onboarding-recovery summary');
+      await waitForValue(`document.querySelector('.onboarding-recovery')?.open === true`, 'the recovery controls open');
+      await click('#onboarding-new-profile');
+      const createdId = await waitForValue(
+        `JSON.parse(localStorage.getItem(${JSON.stringify(demoKey)}) || '{}').active_member_id ?? null`,
+        'the new local practice profile becomes active',
+        (value) => typeof value === 'string' && value.startsWith('practice-') && !value.startsWith('practice-sample-')
+      );
+      await moveToStage('personalization');
+      await fill('#onboarding-alias', 'Preserved');
+      const onboardingBefore = await evaluate(send, `localStorage.getItem(${JSON.stringify(onboardingKey)})`);
+      assert.notEqual(onboardingBefore, null);
+
+      await evaluate(send, `sessionStorage.setItem(${JSON.stringify(failureFlag)}, '1'); true`);
+      await click('#onboarding-reset-data');
+      await waitForValue(`Boolean(document.querySelector('#onboarding-reset-confirm'))`, 'reset exposes its local-data warning');
+      await click('#onboarding-reset-confirm');
+      await waitForValue(
+        `(document.querySelector('.onboarding-recovery-notice')?.textContent ?? '').length > 0`,
+        'the refused reset reports an outcome'
+      );
+      const refusedState = await evaluate(send, `({
+        notice: document.querySelector('.onboarding-recovery-notice')?.textContent ?? '',
+        dialogOpen: Boolean(document.querySelector('#onboarding-dialog')?.open),
+        stage: document.querySelector('#overview-page [data-onboarding-step]')?.getAttribute('data-onboarding-step') ?? null,
+        currentMember: document.querySelector('#demo-persona-select')?.value ?? null
+      })`);
+      assert.match(refusedState.notice, /reset is incomplete|nothing was cleared/i,
+        'a blocked removal reports exactly what storage refused');
+      assert.equal(refusedState.dialogOpen, true, 'a failed reset never silently dismisses the gate');
+      assert.ok(refusedState.stage, 'the student remains on an onboarding stage');
+
+      await evaluate(send, `sessionStorage.removeItem(${JSON.stringify(failureFlag)}); true`);
+      const onboardingAfter = await evaluate(send, `localStorage.getItem(${JSON.stringify(onboardingKey)})`);
+      assert.equal(onboardingAfter, onboardingBefore, 'the onboarding store that refused removal keeps its previous bytes');
+      assert.notEqual(createdId, 'test-student');
+      await resetOnboarding();
+    });
+
     await t.test('browserStorageFailureLeavesDraftVolatileAndNeverShowsFalseSave', async () => {
       await resetOnboarding();
       await assertWelcome();
@@ -2510,7 +2670,8 @@ test('guided onboarding enforces profile-scoped required setup', { timeout: 1800
         await assertWelcome();
         const firstStage = await evaluate(send, `(() => {
           const wizard = document.querySelector('[data-onboarding-step="welcome"]');
-          const buttons = [...(wizard?.querySelectorAll('button') ?? [])];
+          const buttons = [...(wizard?.querySelectorAll('button') ?? [])]
+            .filter((button) => (button.checkVisibility ? button.checkVisibility() : button.getClientRects().length > 0));
           const rects = buttons.map((button) => ({
             name: (button.getAttribute('aria-label') || button.innerText || '').trim(),
             height: button.getBoundingClientRect().height
@@ -2531,8 +2692,37 @@ test('guided onboarding enforces profile-scoped required setup', { timeout: 1800
         assert.ok(firstStage.documentWidth <= scenario.width, `the ${scenario.width}px setup has no horizontal page overflow: ${JSON.stringify(firstStage)}`);
         assert.ok(firstStage.wizardWidth <= scenario.width, `the ${scenario.width}px wizard has no horizontal overflow`);
         assert.equal(firstStage.nav, true, 'the app navigation remains mounted beside setup');
-        assert.ok(firstStage.buttons.length >= 1 && firstStage.buttons.every((item) => item.name), 'visible setup actions have accessible names');
+        assert.ok(firstStage.buttons.length >= 1 && firstStage.buttons.every((item) => item.name), `visible setup actions have accessible names: ${JSON.stringify(firstStage.buttons)}`);
         assert.ok(firstStage.buttons.every((item) => item.height >= 44), `setup actions remain 44px touch targets: ${JSON.stringify(firstStage.buttons)}`);
+
+        await click('.onboarding-recovery summary');
+        await waitForValue(`document.querySelector('.onboarding-recovery')?.open === true`, 'the recovery options should open');
+        const recoveryLayout = await evaluate(send, `(() => {
+          const dialog = document.querySelector('#onboarding-dialog');
+          const details = document.querySelector('.onboarding-recovery');
+          const select = document.querySelector('#onboarding-profile-select');
+          const buttons = [...(details?.querySelectorAll('button') ?? [])];
+          return {
+            documentWidth: document.documentElement.scrollWidth,
+            dialogClientWidth: dialog?.clientWidth ?? null,
+            dialogScrollWidth: dialog?.scrollWidth ?? null,
+            selectWidth: select?.getBoundingClientRect().width ?? null,
+            buttons: buttons.map((button) => ({
+              name: (button.getAttribute('aria-label') || button.innerText || '').trim(),
+              height: button.getBoundingClientRect().height
+            }))
+          };
+        })()`);
+        assert.ok(recoveryLayout.documentWidth <= scenario.width,
+          `the ${scenario.width}px setup keeps recovery options free of page overflow: ${JSON.stringify(recoveryLayout)}`);
+        assert.ok(recoveryLayout.dialogScrollWidth <= recoveryLayout.dialogClientWidth + 1,
+          `open recovery options add no horizontal dialog scroll: ${JSON.stringify(recoveryLayout)}`);
+        assert.ok(recoveryLayout.selectWidth <= recoveryLayout.dialogClientWidth,
+          'the profile select fits inside the dialog content width');
+        assert.ok(recoveryLayout.buttons.length >= 3 && recoveryLayout.buttons.every((item) => item.name && item.height >= 44),
+          `open recovery actions keep accessible names and 44px targets: ${JSON.stringify(recoveryLayout.buttons)}`);
+        await click('.onboarding-recovery summary');
+        await waitForValue(`document.querySelector('.onboarding-recovery')?.open === false`, 'the recovery options should close');
 
         await moveToStage('personalization');
         const dialogLayout = await evaluate(send, `(() => {

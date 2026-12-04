@@ -2479,7 +2479,31 @@ test('onboarding welcome starts inside Overview with browser-only copy and no pr
   assert.equal(dialog?.contains(form), true, 'the guided setup is contained by the modal');
   assert.equal(form.querySelector('#onboarding-skip'), null, 'an incomplete profile exposes no Skip action');
   const fields = [...form.querySelectorAll('input, select, textarea')];
-  assert.ok(fields.every((field) => ['text', 'checkbox', 'radio'].includes(field.type)), 'onboarding exposes no identity or address controls');
+  assert.ok(fields.every((field) => ['text', 'checkbox', 'radio', 'select-one'].includes(field.type)), 'onboarding exposes no identity or address controls');
+  assert.equal(form.querySelector('input[type="email"], input[type="tel"], input[type="password"], textarea'), null,
+    'onboarding collects no contact, credential, or free-form address fields');
   assert.doesNotMatch(welcome.textContent, /legal name|last name|date of birth|home address|social security|account number/i);
+  assert.equal(networkCalls, 0);
+});
+
+test('the gated onboarding surface separates profile fixtures from local switch and reset controls', async () => {
+  await reloadAppWithCurrentStorage();
+  const dialog = browserWindow.document.getElementById('onboarding-dialog');
+  assert.ok(dialog, 'the setup surface is server-rendered inside the dialog');
+
+  const profileSelect = browserWindow.document.getElementById('onboarding-profile-select');
+  assert.ok(profileSelect, 'the gated surface exposes a local profile switch');
+  const options = [...profileSelect.options];
+  assert.ok(options.some((option) => option.value === 'test-student'), 'the student fixture can be reopened');
+  assert.ok(options.some((option) => option.value === 'sample-jordan'), 'practice fixtures stay available');
+  assert.equal(options.some((option) => option.value === 'test-admin'), false, 'the Admin fixture is not offered inside student setup');
+  const groupLabels = [...profileSelect.querySelectorAll('optgroup')].map((group) => group.label);
+  assert.deepEqual(groupLabels, ['Practice fixtures'], 'before any local profile exists, only fixture profiles are listed');
+  assert.ok(browserWindow.document.getElementById('onboarding-new-profile'), 'a new local practice profile can be created');
+  assert.ok(browserWindow.document.getElementById('onboarding-reset-data'), 'local data can be reset from the gated surface');
+  assert.equal(browserWindow.document.getElementById('onboarding-reset-confirm'), null,
+    'reset stays behind an explicit local-data warning');
+  assert.match(browserWindow.document.querySelector('.onboarding-recovery-help').textContent,
+    /does not sign you in or grant real permissions/i);
   assert.equal(networkCalls, 0);
 });

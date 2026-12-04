@@ -325,3 +325,31 @@ This later checkpoint supersedes earlier local-check-pending entries below; it d
 - [x] GitHub Actions reported **334 passed, 2 failed, 0 skipped of 336**. One nested hydrated-browser subtest, `guidedSetupFitsMobileAndHonorsReducedMotion`, failed with `Inspected target navigated or closed` at `tests/mobile-savings-geometry.test.mjs:569`; its parent `guided onboarding enforces profile-scoped required setup` was also marked failed. The two reported failures are the child and its parent.
 - [ ] The browser-target closure's root cause remains undetermined. The local post-fix suite (336/336) and `npm run verify:build` had passed; this Actions run is not green and does not verify deployment. No source fix or workflow retry was made. Run `47350811436` was not retried, cancelled, or manually dispatched.
 - [ ] Physical iOS/Android, native inset behavior, real assistive technology, other browser engines, and live-Pages DOM interaction remain unverified.
+
+### Task 29 page-loading race fix QA (commit `820f64e`; 2026-12-04)
+
+- [x] Root cause reproduced: readiness `Runtime.evaluate` could hit the destroyed execution context immediately after `Page.reload`.
+- [x] Retry is limited to known navigation-race errors inside the existing poll budget; other evaluation errors still fail, real failures remain visible, and a never-settling navigation still times out.
+- [x] Focused onboarding/helper regression: **20/20 passed** three consecutive times.
+- [x] Full `tests/mobile-savings-geometry.test.mjs`: **39/39 passed**.
+- [x] Serialized `npm test`: **339/339 passed**; `npm run verify:build` passed; `git diff --check` clean.
+- [x] [Pages workflow 47414873017](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47414873017) completed successfully, including build, test application, artifact upload, and deployment.
+- [x] Live Pages entry returned HTTP 200 with title `MH Orbs — Business & Finance Club`; live asset hashes matched the local build at that commit.
+
+## Task 30 local profile recovery controls QA (P1; 2026-12-04; local verification)
+
+### Automated checks
+
+- [x] Focused hydrated onboarding parent `node --test --test-concurrency=1 --test-name-pattern='guided onboarding enforces profile-scoped required setup' tests/mobile-savings-geometry.test.mjs`: **19/19 passed, zero skipped** (42.6 seconds).
+- [x] Coverage includes fixture/local optgroup separation, `test-admin` absent from the student selector, switching without losing the outgoing draft, creation of a new local practice profile, reopening the saved setup, reset arm/cancel flow, confirmed reset returning to the default student fixture, and a refused reset that stays gated with unchanged onboarding bytes.
+- [x] With the recovery surface open, the mobile layout had no document or dialog horizontal overflow; the profile select and action buttons fit; visible actions had accessible names and at least 44px height.
+- [x] `node --test --test-concurrency=1 tests/controller-navigation.test.mjs`: **68/68 passed, zero skipped** (56.5 seconds), including the static recovery-surface boundary and unchanged no-identity/no-email/textarea onboarding constraints.
+- [x] Serialized `npm test`: **342/342 passed, 0 failed, 0 skipped** (286.5 seconds).
+- [x] `npm run verify:build`: passed; validated the canonical Svelte entry, five application assets, GitHub Pages base `/Business-and-Finance-Club/`, and no-backend artifact checks.
+- [x] `git diff --check`: clean after removing an accidental extra blank line at EOF in `tests/controller-navigation.test.mjs`.
+
+### Boundary and delivery
+
+- [x] Profile selection and reset remain browser-local; practice fixtures are shared samples and user-created profiles belong only to this browser. The public roster stays blank and no real student or financial data is used.
+- [ ] Not verified: physical iOS/Android devices, native safe-area inset values, real Safari/Android Chrome, real assistive-technology/screen-reader behavior, other browser engines, and live-Pages DOM. Chromium/CDP emulation is not physical-device evidence.
+- [ ] Normal commit/push and the push-triggered Pages workflow are performed after this evidence entry; the result is recorded in the completion handoff. Do not claim Task 30 live until a fresh successful run serves the new assets.

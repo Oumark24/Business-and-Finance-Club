@@ -12,6 +12,14 @@
 
   const STAGES = Object.freeze(['welcome', 'personalization', 'goals', 'preferences', 'review']);
   const STEP_FOR_STAGE = Object.freeze({ welcome: 1, personalization: 2, goals: 3, preferences: 4, review: 5, complete: 5 });
+  // Keep the server-rendered surface useful before hydration: these mirror the
+  // fixture options in the top bar, minus the Admin-only bypass.
+  const INITIAL_PROFILE_CATALOG = Object.freeze([
+    { id: 'test-student', label: 'Student view', kind: 'fixture' },
+    { id: 'sample-jordan', label: 'Sample Jordan (practice)', kind: 'fixture' },
+    { id: 'sample-riley', label: 'Sample Riley (practice)', kind: 'fixture' },
+    { id: 'sample-casey', label: 'Sample Casey (practice)', kind: 'fixture' }
+  ]);
   const profileIdFor = (memberId) => {
     const id = String(memberId ?? 'test-student');
     return id.startsWith('practice-') ? id : `practice-${id}`;
@@ -35,6 +43,14 @@
   let saveState = $state('ready');
   let savedProfile = $state(null);
   let volatileDrafts = $state({});
+  let profileCatalog = $state([...INITIAL_PROFILE_CATALOG]);
+  let pendingProfileId = $state('test-student');
+  let recoveryOpen = $state(false);
+  let resetArmed = $state(false);
+  let resetNotice = $state('');
+  let resetNoticeIsError = $state(false);
+  let onboardingResetRequested = false;
+  let resetInFlight = false;
   let systemReducedMotion = $state(false);
   let lookMotion = $state('standard');
   let completionMotion = $state(false);
@@ -47,6 +63,8 @@
   const activeAccent = $derived(ACCENTS.find((item) => item.id === accent) ?? ACCENTS[0]);
   const currentStepNumber = $derived(STEP_FOR_STAGE[activeStage] ?? 5);
   const reducedMotion = $derived(systemReducedMotion || lookMotion === 'reduced');
+  const fixtureProfiles = $derived(profileCatalog.filter((item) => item.kind === 'fixture'));
+  const localProfiles = $derived(profileCatalog.filter((item) => item.kind === 'local'));
 
   function activeMemberId() {
     try {
@@ -56,6 +74,28 @@
     } catch {
       return 'test-student';
     }
+  }
+
+  // The top-bar select is the controller's canonical list of switchable
+  // simulation members. Mirror it here, minus the Admin fixture, so a gated
+  // student can recover or switch profiles without reaching the blocked shell.
+  function refreshProfileCatalog() {
+    const select = typeof document === 'undefined' ? null : document.getElementById('demo-persona-select');
+    const options = select ? [...select.options] : [];
+    const catalog = options
+      .filter((option) => option.value && option.value !== 'test-admin')
+      .map((option) => ({
+        id: option.value,
+        label: option.textContent?.trim() || option.value,
+        kind: option.value.startsWith('practice-') ? 'local' : 'fixture'
+      }));
+    if (currentMemberId && currentMemberId !== 'test-admin' && !catalog.some((item) => item.id === currentMemberId)) {
+      catalog.unshift({ id: currentMemberId, label: 'Current local profile', kind: 'local' });
+    }
+    profileCatalog = catalog;
+    pendingProfileId = catalog.some((item) => item.id === currentMemberId)
+      ? currentMemberId
+      : (catalog[0]?.id ?? '');
   }
 
   function stageForStep(value) {
@@ -208,11 +248,101 @@
 
   function handleMemberChange(event) {
     const nextMemberId = typeof event?.detail?.memberId === 'string' ? event.detail.memberId : activeMemberId();
-    if (hasLoadedMember && nextMemberId === currentMemberId) return;
-    if (hasLoadedMember) flushCurrentMember();
+    if (!hasLoadedMember || nextMemberId !== currentMemberId) {
+      if (hasLoadedMember && !resetInFlight) flushCurrentMember();
+      currentMemberId = nextMemberId;
+      hasLoadedMember = true;
+      loadCurrentMember(nextMemberId);
+      resetArmed = false;
+    }
+    refreshProfileCatalog();
+  }
+
+  function switchLocalProfile() {
+    const nextMemberId = pendingProfileId;
+    if (!nextMemberId || nextMemberId === currentMemberId) {
+      setNotice('Choose a different local profile to switch.');
+      return;
+    }
+    const select = document.getElementById('demo-persona-select');
+    if (!select || ![...select.options].some((option) => option.value === nextMemberId)) {
+      setNotice('That local profile is no longer available in this browser. Choose another profile.', true);
+      refreshProfileCatalog();
+      return;
+    }
+    flushCurrentMember();
+    clearNotice();
+    resetNotice = '';
+    resetNoticeIsError = false;
+    resetArmed = false;
+    select.value = nextMemberId;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function createLocalPracticeProfile() {
+    flushCurrentMember();
+    clearNotice();
+    resetArmed = false;
+    const previousId = currentMemberId;
+    window.dispatchEvent(new CustomEvent('mh-orbs:request-new-profile'));
+    if (currentMemberId === previousId) {
+      setNotice('This browser could not create another local profile. It may have reached the local profile limit.', true);
+    }
+  }
+
+  async function reopenSavedSetup() {
+    loadCurrentMember(currentMemberId);
+    if (activeStage === 'welcome') activeStage = stageForStep(savedProfile?.step ?? 1);
+    setNotice('Reopened the setup saved for this local profile in this browser.');
+    await focusStageHeading();
+  }
+
+  async function armReset() {
+    resetArmed = true;
+    resetNotice = '';
+    resetNoticeIsError = false;
+    await tick();
+    document.getElementById('onboarding-reset-cancel')?.focus({ preventScroll: true });
+  }
+
+  async function cancelReset() {
+    resetArmed = false;
+    resetNotice = '';
+    resetNoticeIsError = false;
+    await tick();
+    document.getElementById('onboarding-reset-data')?.focus({ preventScroll: true });
+  }
+
+  function confirmReset() {
+    resetArmed = false;
+    resetNotice = '';
+    resetNoticeIsError = false;
+    onboardingResetRequested = true;
+    resetInFlight = true;
+    try {
+      window.dispatchEvent(new CustomEvent('mh-orbs:request-reset'));
+    } finally {
+      resetInFlight = false;
+    }
+  }
+
+  function handleLocalDataReset(event) {
+    if (!onboardingResetRequested) return;
+    onboardingResetRequested = false;
+    const detail = event?.detail ?? {};
+    const message = typeof detail.message === 'string' ? detail.message : '';
+    const ok = detail.ok === true;
+    const nextMemberId = activeMemberId();
     currentMemberId = nextMemberId;
     hasLoadedMember = true;
     loadCurrentMember(nextMemberId);
+    refreshProfileCatalog();
+    resetArmed = false;
+    resetNotice = message;
+    resetNoticeIsError = !ok;
+    recoveryOpen = !ok;
+    if (message) setNotice(message, !ok);
+    void focusStageHeading();
   }
 
   function persistCurrentStage() {
@@ -471,11 +601,13 @@
 
     select?.addEventListener('change', handleMemberChange);
     window.addEventListener('mh-orbs:member-changed', handleMemberChange);
+    window.addEventListener('mh-orbs:local-data-reset', handleLocalDataReset);
     handleMemberChange();
 
     return () => {
       select?.removeEventListener('change', handleMemberChange);
       window.removeEventListener('mh-orbs:member-changed', handleMemberChange);
+      window.removeEventListener('mh-orbs:local-data-reset', handleLocalDataReset);
       media?.removeEventListener?.('change', updateMedia);
       if (media && !media.removeEventListener) media.removeListener?.(updateMedia);
     };
@@ -686,6 +818,77 @@
             <button class="btn btn-primary" id="onboarding-continue" type="button" onclick={continueStage}>{activeStage === 'welcome' ? 'Get started' : 'Continue'}</button>
           {/if}
         </div>
+
+        <details
+          class="onboarding-recovery"
+          bind:open={recoveryOpen}
+          ontoggle={(event) => { if (event.currentTarget.open) refreshProfileCatalog(); }}
+        >
+          <summary>Profile and data options</summary>
+          <div class="onboarding-recovery-body">
+            <p class="onboarding-recovery-help">
+              These controls stay in this browser. Switching or reopening a profile does not sign you in or grant real permissions.
+            </p>
+            <div class="field onboarding-profile-switch">
+              <label for="onboarding-profile-select">Switch or reopen a local profile</label>
+              <select
+                class="control"
+                id="onboarding-profile-select"
+                value={pendingProfileId}
+                onchange={(event) => { pendingProfileId = event.currentTarget.value; clearNotice(); }}
+              >
+                {#if fixtureProfiles.length}
+                  <optgroup label="Practice fixtures">
+                    {#each fixtureProfiles as item (item.id)}
+                      <option value={item.id}>{item.label}</option>
+                    {/each}
+                  </optgroup>
+                {/if}
+                {#if localProfiles.length}
+                  <optgroup label="Your local profiles">
+                    {#each localProfiles as item (item.id)}
+                      <option value={item.id}>{item.label}</option>
+                    {/each}
+                  </optgroup>
+                {/if}
+              </select>
+              <span class="muted small" id="onboarding-profile-help">
+                Each profile keeps its own setup and simulation data. Practice fixtures are shared samples; your local profiles belong to this browser.
+              </span>
+            </div>
+            <div class="onboarding-recovery-actions">
+              <button
+                class="btn btn-secondary"
+                id="onboarding-switch-profile"
+                type="button"
+                onclick={switchLocalProfile}
+                disabled={pendingProfileId === currentMemberId}
+              >Switch profile</button>
+              <button class="btn btn-secondary" id="onboarding-new-profile" type="button" onclick={createLocalPracticeProfile}>New practice profile</button>
+              {#if savedProfile && !savedProfile.completed}
+                <button class="btn btn-secondary" id="onboarding-reopen-setup" type="button" onclick={reopenSavedSetup}>Reopen saved setup</button>
+              {/if}
+              {#if !resetArmed}
+                <button class="btn btn-secondary" id="onboarding-reset-data" type="button" onclick={armReset}>Reset this browser’s data…</button>
+              {/if}
+            </div>
+            {#if resetArmed}
+              <div class="onboarding-reset-warning" role="alert">
+                <strong>Reset local data?</strong>
+                <p>
+                  This clears this browser’s simulation balances and activity, local profiles and their setup, and roster entries. It keeps Look Studio appearance settings and saved scenario plans. Nothing was ever shared with the club.
+                </p>
+                <div class="onboarding-recovery-actions">
+                  <button class="btn btn-secondary" id="onboarding-reset-cancel" type="button" onclick={cancelReset}>Cancel</button>
+                  <button class="btn btn-primary" id="onboarding-reset-confirm" type="button" onclick={confirmReset}>Reset this browser’s data</button>
+                </div>
+              </div>
+            {/if}
+            {#if resetNotice}
+              <p class="onboarding-recovery-notice" class:error={resetNoticeIsError} role="status" aria-live="polite">{resetNotice}</p>
+            {/if}
+          </div>
+        </details>
       </section>
     {/if}
   </dialog>
@@ -993,6 +1196,87 @@
   .onboarding-actions .btn,
   .onboarding-complete .btn,
   .onboarding-status .btn { min-height: 44px; }
+
+  .onboarding-recovery {
+    min-width: 0;
+    padding-top: var(--space-3, 12px);
+    border-top: 1px solid var(--color-border);
+  }
+
+  .onboarding-recovery summary {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--color-text-muted);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .onboarding-recovery summary:focus-visible {
+    outline: 2px solid var(--look-color-primary, var(--color-accent));
+    outline-offset: 2px;
+    border-radius: var(--radius-control, 10px);
+  }
+
+  .onboarding-recovery-body {
+    display: grid;
+    gap: var(--space-3, 12px);
+    min-width: 0;
+    padding-top: var(--space-3, 12px);
+  }
+
+  .onboarding-recovery-help {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm, 0.875rem);
+    line-height: var(--line-height-body, 1.55);
+    overflow-wrap: anywhere;
+  }
+
+  .onboarding-profile-switch {
+    display: grid;
+    gap: var(--space-2, 8px);
+    min-width: 0;
+  }
+
+  .onboarding-profile-switch .control {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+  }
+
+  .onboarding-profile-switch .muted { line-height: 1.45; }
+
+  .onboarding-recovery-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2, 8px);
+  }
+
+  .onboarding-recovery-actions .btn { min-height: 44px; }
+
+  .onboarding-reset-warning {
+    display: grid;
+    gap: var(--space-3, 12px);
+    min-width: 0;
+    padding: var(--space-4, 16px);
+    border: 1px solid var(--color-negative);
+    border-radius: var(--radius-control, 10px);
+    background: var(--color-negative-soft);
+    overflow-wrap: anywhere;
+  }
+
+  .onboarding-reset-warning p { margin: 0; }
+
+  .onboarding-recovery-notice {
+    margin: 0;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm, 0.875rem);
+    line-height: var(--line-height-body, 1.55);
+    overflow-wrap: anywhere;
+  }
+
+  .onboarding-recovery-notice.error { color: var(--color-negative); }
 
   .onboarding-complete { align-content: start; }
   .onboarding-complete-label { color: var(--color-positive); font-weight: 700; }
