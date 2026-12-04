@@ -12,7 +12,7 @@
     "check:artifact": "node scripts/check-build-artifact.mjs",
     "verify:build": "npm run build && npm run check:artifact",
     "preview": "vite preview",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs"
   },
   "dependencies": {
     "@lucide/svelte": "^1.76.0",

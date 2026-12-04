@@ -32,6 +32,8 @@ npm run verify:build
 npm run dev
 ```
 
+The `npm test` script runs test files sequentially because multiple suites launch real headless Chromium; this avoids DevTools target contention on CI runners without skipping browser coverage.
+
 GitHub Pages remains the primary host, with `/Business-and-Finance-Club/` as the Vite base path. The static workflow builds and tests the canonical root app before publishing the `dist/` artifact.
 
 ## Project structure

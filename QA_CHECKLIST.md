@@ -140,3 +140,23 @@ The first full-suite rerun after matching the planned `$bindable(false)` default
 - [x] `npm run verify:build`: passed; canonical Svelte entry, five application assets, GitHub Pages base path, and no backend connectors in the public bundle.
 - [x] `git diff --check`: clean at the time of this verification.
 - [ ] Not performed: physical-phone checks, actual assistive-technology/screen-reader passes, other browser engines, or live-Pages DOM interaction.
+
+
+## CI failure diagnosis and browser-test reliability fix (2026-12-03; push verification pending)
+
+### Pre-fix workflow evidence
+
+- [x] GitHub Actions [run 47257479367](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47257479367) at `b55e806` failed in `npm test`: **301/309 pass, 8 fail**. The build, artifact upload, and deployment steps did not run.
+- [x] The budget-stress Chromium test failed in `connectToPage()` at the `/json/list` fetch with Undici's `TimeoutError`. The fetch was allowed to consume the entire 5-second connection window, and that timeout was rethrown instead of retried.
+- [x] Six nested guided-onboarding checks failed because a generic readiness predicate accepted either any stage or a status card before the requested state was ready. The observed symptoms were `null !== 'welcome'` and a missing `#onboarding-edit`; the component intentionally omits a wizard stage for a completed profile.
+- [x] An independent local full-suite diagnosis reproduced browser-target closure under default file concurrency (307/309), while the same pre-fix suite passed 309/309 when serialized. The isolated geometry/onboarding file passed 22/22, confirming that isolated green alone did not address CI contention.
+
+### Post-fix local verification (working tree based on `b55e806`)
+
+- [x] The new stalled-target regression failed before the fix with the expected `TimeoutError`, then passed after bounded per-request timeout/retry was added; the existing overall-deadline-abort regression also passed (2/2).
+- [x] Focused DevTools and hydrated-onboarding checks: 16/16 pass. Onboarding reload waits now require the exact expected stage/control instead of a generic status card.
+- [x] Fresh full `npm test`: **310/310 pass**, serialized with `--test-concurrency=1` (180.7 seconds; no skips).
+- [x] `npm run verify:build`: passed; canonical Svelte entry, five application assets, `/Business-and-Finance-Club/` base path, and no backend connectors in `dist/`.
+- [x] Final `git diff --check` passed on the complete code/documentation working tree; independent read-only review remains pending.
+- [ ] Push-triggered GitHub Actions verification for the fix commit is pending; no workflow was edited or manually dispatched.
+- [ ] Not performed: physical-phone checks, actual assistive-technology/screen-reader passes, other browser engines, or live-Pages DOM interaction. No product UI changed in this harness-only fix.

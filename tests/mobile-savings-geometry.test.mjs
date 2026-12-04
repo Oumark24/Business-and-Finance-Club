@@ -284,21 +284,23 @@ function isTransientDevToolsNetworkError(error) {
   return false;
 }
 
+const DEVTOOLS_TARGET_REQUEST_TIMEOUT_MS = 1000;
+
 async function connectToPage(browserEndpoint, timeoutMs = 5000) {
   const { port } = new URL(browserEndpoint);
   const deadline = Date.now() + timeoutMs;
   let pageTarget;
   while (Date.now() < deadline) {
     const remainingMs = Math.max(1, deadline - Date.now());
+    const requestTimeoutMs = Math.min(remainingMs, DEVTOOLS_TARGET_REQUEST_TIMEOUT_MS);
     let targetsResponse;
     try {
       targetsResponse = await fetch(`http://127.0.0.1:${port}/json/list`, {
-        signal: AbortSignal.timeout(remainingMs)
+        signal: AbortSignal.timeout(requestTimeoutMs)
       });
     } catch (error) {
-      if (error.name === 'TimeoutError'
-        || !isTransientDevToolsNetworkError(error)
-        || Date.now() >= deadline) throw error;
+      const retryable = error.name === 'TimeoutError' || isTransientDevToolsNetworkError(error);
+      if (!retryable || Date.now() >= deadline) throw error;
       await delay(Math.min(50, deadline - Date.now()));
       continue;
     }
@@ -308,7 +310,7 @@ async function connectToPage(browserEndpoint, timeoutMs = 5000) {
     if (pageTarget?.webSocketDebuggerUrl) break;
     if (Date.now() < deadline) await delay(50);
   }
-  assert.ok(pageTarget?.webSocketDebuggerUrl, 'Chromium opened a page target within 5 seconds');
+  assert.ok(pageTarget?.webSocketDebuggerUrl, `Chromium opened a page target within ${timeoutMs}ms`);
 
   const socket = new WebSocket(pageTarget.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
@@ -421,6 +423,50 @@ test('connectToPage retries a transient target-list network failure', { timeout:
     assert.equal(targetRequests, 2, 'connectToPage should retry after the connection reset');
   } finally {
     socket?.close();
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test('connectToPage retries a stalled target-list request while readiness time remains', { timeout: 4000 }, async () => {
+  let targetRequests = 0;
+  let port;
+  const server = createHttpServer((_request, response) => {
+    targetRequests += 1;
+    if (targetRequests === 1) return;
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify([{
+      type: 'page',
+      webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/page/after-timeout`
+    }]));
+  });
+  server.on('upgrade', (request, socket) => {
+    const key = request.headers['sec-websocket-key'];
+    const accept = createHash('sha1')
+      .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64');
+    socket.write([
+      'HTTP/1.1 101 Switching Protocols',
+      'Upgrade: websocket',
+      'Connection: Upgrade',
+      `Sec-WebSocket-Accept: ${accept}`,
+      '',
+      ''
+    ].join('\r\n'));
+    socket.on('data', () => socket.end(Buffer.from([0x88, 0x00])));
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  port = server.address().port;
+  let socket;
+
+  try {
+    ({ socket } = await connectToPage(`ws://127.0.0.1:${port}/devtools/browser/stalled-then-ready`, 1500));
+    assert.equal(targetRequests, 2, 'connectToPage should retry after one target-list request times out');
+  } finally {
+    socket?.close();
+    server.closeAllConnections();
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
 });
@@ -1086,9 +1132,9 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
       const element = document.querySelector(${JSON.stringify(selector)});
       return Boolean(element && !element.hidden && getComputedStyle(element).display !== 'none');
     })()`);
-    const waitForOverviewReady = async () => waitForValue(
-      `(() => { const page = document.querySelector('#overview-page'); const select = document.querySelector('#demo-persona-select'); const status = document.querySelector('#portal-status'); return Boolean(page && select?.options.length >= 5 && document.querySelector('#profile-id') && status?.textContent.includes('LOCAL LEARNING SIMULATION') && (page.querySelector('[data-onboarding-step]') || document.querySelector('#onboarding-status-card'))); })()`,
-      'the actual Overview route, student onboarding state, and local profile controller should hydrate'
+    const waitForOverviewReady = async (expectedSelector = '[data-onboarding-step="welcome"]') => waitForValue(
+      `(() => { const page = document.querySelector('#overview-page'); const select = document.querySelector('#demo-persona-select'); const status = document.querySelector('#portal-status'); return Boolean(page && select?.options.length >= 5 && document.querySelector('#profile-id') && status?.textContent.includes('LOCAL LEARNING SIMULATION') && page.querySelector(${JSON.stringify(expectedSelector)})); })()`,
+      `the actual Overview route, local profile controller, and expected state ${expectedSelector} should hydrate`
     );
     const resetOnboarding = async () => {
       await evaluate(send, `(() => {
@@ -1103,7 +1149,7 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
         return true;
       })()`);
       await send('Page.reload', { ignoreCache: true });
-      await waitForOverviewReady();
+      await waitForOverviewReady('[data-onboarding-step="welcome"]');
     };
     const setActiveMember = async (memberId) => {
       await evaluate(send, `(() => {
@@ -1153,7 +1199,7 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
       await evaluate(send, `localStorage.setItem(${JSON.stringify(lookKey)}, ${JSON.stringify(JSON.stringify(preferences))}); true`);
     };
 
-    await waitForOverviewReady();
+    await waitForOverviewReady('[data-onboarding-step="welcome"]');
 
     await t.test('welcome stays inside Overview with privacy and shell navigation', async () => {
       await resetOnboarding();
@@ -1361,7 +1407,7 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
         'Finish returns directly to the Overview simulator'
       );
       await send('Page.reload', { ignoreCache: true });
-      await waitForOverviewReady();
+      await waitForOverviewReady('#onboarding-status-card #onboarding-edit');
       assert.equal(await currentStage(), null, 'a completed profile does not reopen the wizard on reload');
       assert.equal(await visible('#overview-simulator'), true);
       assert.equal(await visible('#onboarding-edit'), true, 'Edit setup stays available on the Overview');
@@ -1413,7 +1459,7 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
       await assertWelcome();
       await evaluate(send, `sessionStorage.setItem(${JSON.stringify(failureFlag)}, '1'); true`);
       await send('Page.reload', { ignoreCache: true });
-      await waitForOverviewReady();
+      await waitForOverviewReady('[data-onboarding-step="welcome"]');
       await assertWelcome();
       assert.equal(await evaluate(send, `(() => { localStorage.setItem('mh-orbs-test-unrelated-storage', 'ok'); return localStorage.getItem('mh-orbs-test-unrelated-storage'); })()`), 'ok',
         'unrelated browser storage remains usable');
@@ -1460,7 +1506,7 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
       await assertWelcome();
       await evaluate(send, `sessionStorage.setItem(${JSON.stringify(failureFlag)}, '1'); true`);
       await send('Page.reload', { ignoreCache: true });
-      await waitForOverviewReady();
+      await waitForOverviewReady('[data-onboarding-step="welcome"]');
       await assertWelcome();
       await moveToStage('personalization');
       await fill('#onboarding-alias', 'Original only');
@@ -1501,7 +1547,7 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
         return true;
       })()`);
       await send('Page.reload', { ignoreCache: true });
-      await waitForOverviewReady();
+      await waitForOverviewReady('#onboarding-status-card #onboarding-edit');
       assert.equal(await currentStage(), null, 'completed setup stays on the dashboard until Edit setup is selected');
       await click('#onboarding-edit');
       await waitForStage('personalization');
@@ -1513,8 +1559,7 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
       assert.equal(edit.completed, false, 'the confirmed edit draft no longer claims completion');
       assert.equal(edit.step, 3);
       await send('Page.reload', { ignoreCache: true });
-      await waitForOverviewReady();
-      await waitForStage('goals');
+      await waitForOverviewReady('[data-onboarding-step="goals"]');
       const resumed = await readProfile();
       assert.equal(resumed.alias, 'Avery revised');
       assert.equal(resumed.completed, false, 'reload resumes the draft without a false completion claim');

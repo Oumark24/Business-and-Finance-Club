@@ -33,7 +33,7 @@ Students may inspect their own simulation data and progress. A local admin-only 
 
 **Coordinator proposal — pending owner approval:** default the student view to personal progress only, with no peer ranking. If comparative or cohort context is later offered, make it anonymous and optional. Do not present this proposal as already approved.
 
-## Current implementation snapshot (verified against source and tests; see Task 25 evidence below)
+## Current implementation snapshot (verified against source and tests; see Task 25 evidence in `PROJECT_AUDIT.md` and `QA_CHECKLIST.md`)
 
 The current app is a public, no-login Svelte 5/Vite frontend hosted on GitHub Pages. `src/AuthenticatedApp.svelte` provides the app shell, notice banner, and persistent navigation around the eight existing product pages. `src/pages/OverviewPage.svelte` hosts the optional five-stage student setup within Overview and shows the simulator when setup is skipped, completed, or not applicable. The Vite base is `/Business-and-Finance-Club/`.
 
@@ -61,6 +61,7 @@ The current tests cover the listed models, UI contracts, browser-local behavior,
 - Keep the product on GitHub Pages; do not switch hosting. Keep the existing base path, UI direction, accessibility, mobile behavior, and Lucide icon family.
 - Use a free/no-recurring-cost AI direction if AI is researched later, but no AI provider is approved and no AI is required for this frontend increment. Provide useful deterministic behavior without an API key.
 - Every task should remain independently reviewable, buildable, and pushable, with focused tests. Broader checks run at sensible milestones; do not skip essential verification.
+- Real-Chromium test files run sequentially through `npm test` because parallel browser processes can contend for DevTools targets on CI runners. This is test infrastructure only and does not change the product scope.
 - Work on `main`, one task and one meaningful commit at a time. O1 is the sole writer in this phase. Do not have multiple agents edit/push the shared working tree concurrently. Revisit a coordinated multi-agent workflow only after the owner returns to that discussion.
 - A push to `main` invokes the existing GitHub Pages workflow. Leave that workflow unchanged; do not manually dispatch it or treat it as part of the task. The owner handles live-site testing and any workflow follow-up.
 

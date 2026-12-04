@@ -31,7 +31,7 @@ Tasks 1–12 record the original implementation work, not a guarantee that every
 - **Confirmed present:** local fictional simulation, blank real roster, fictional life backgrounds/events, goal calculations, NYC market indicators, fixture purchases, pending loan requests, local admin aggregates, and resumable profile controls.
 - **Needs repair before the frontend queue is considered clean:** business setup currently launches and charges before the Task 9 review flow; onboarding has a seeded-profile alias mismatch, lacks the three exact approved financial goals, and does not apply appearance values through Look Studio; fixture purchases do not credit seller proceeds or share stock across local profiles; the closed mobile drawer has no keyboard/screen-reader opener; event selection ignores NYC market context; negative-wallet event impacts need a clearer preview; reset storage-failure behavior and test coverage are insufficient; Admin/manifest wording needs correction.
 - **Still intentionally later or blocked:** Task 9 policy needs Oumar’s action categories, thresholds, and reviewer roles; real participant identity, login, server authorization, cross-device state, and backend services remain outside this frontend queue.
-- **Not a blocker:** CI on current `main` has a successful 276/276 test, build/artifact, upload, and Pages deployment run. This does not substitute for current-commit browser, screen-reader, or physical-device checks.
+- **Current CI status:** The earlier 276/276 passing run is historical, not proof that current `main` is green. Actions [run 47257479367](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47257479367) on `b55e806` failed in `npm test` (301/309 pass, 8 fail), so build, artifact upload, and deployment did not run. The evidence-based harness follow-up is tracked in Task 26 below; the new push-triggered run is still required.
 
 ## Queue
 
@@ -472,3 +472,14 @@ These tasks were added after reviewing the actual code on `main` at `ae1a4a2a88c
 **Likely files:** `src/components/OnboardingWelcome.svelte`, `src/pages/OverviewPage.svelte`, `src/AuthenticatedApp.svelte`, `tests/mobile-savings-geometry.test.mjs`, `README.md`, `SCOPE.md`, `PROJECT_AUDIT.md`, `QA_CHECKLIST.md`.
 
 **Prompt:** Implement Task 25 only from `docs/superpowers/specs/2026-12-03-guided-onboarding-design.md` and `docs/superpowers/plans/2026-12-03-guided-onboarding.md`. Add hydrated Chromium regression coverage and observe the intended RED before any production UI edit. Keep the existing browser-local schema and product boundaries. Run the Impeccable manual detector exactly once after UI edits. Update docs with evidence, run the focused browser test, `npm test`, `npm run verify:build`, and `git diff --check`; complete an independent read-only review; commit verified work directly on the user-authorized `main` and push normally to `origin/main`.
+
+
+### Task 26 — Stabilize real-Chromium CI tests (**LOCAL VERIFICATION DONE; review, push, and Actions confirmation pending**)
+
+**Goal:** Fix the observed GitHub Pages workflow test failures without skipping browser tests, changing product behavior, or editing the Pages workflow.
+
+**Confirmed causes:** The pre-fix run 47257479367 had one DevTools target-list timeout: each `connectToPage()` fetch consumed the full remaining connection deadline, so an abort could not be retried. Six nested onboarding checks used a generic readiness predicate that accepted a pre-hydration/stale status card instead of the expected Welcome, completed-profile Edit control, or resumed Goals stage. Independently, parallel test files allowed live Chromium suites to contend; the full suite passed when run serially.
+
+**Implementation:** `connectToPage()` now bounds each target-list request and retries a timeout while overall time remains; onboarding reload checks name their expected DOM state; `npm test` uses Node `--test-concurrency=1`. The workflow file is unchanged, and no tests are skipped.
+
+**Verified locally (working tree based on `b55e806`):** New timeout regression observed RED (`TimeoutError`) then GREEN; DevTools + hydrated onboarding checks 16/16; fresh serialized `npm test` 310/310 in 180.7 seconds; `npm run verify:build` passed the Pages base/artifact/no-backend checks; final `git diff --check` passed after the documentation update. Independent read-only review is still pending; record the fix commit and actual push-triggered Actions result here after review and push. Physical-device and assistive-technology checks remain separate.
