@@ -15,11 +15,11 @@ Fictional profiles, balances, prices, and activity belong to the learning simula
 
 The reset confirmation matches the tested behavior: **Reset simulation data** clears both the simulation store and the separate roster key, with cancel keeping both stores. Failure-injection coverage is in place (`tests/controller-navigation.test.mjs`): if browser storage refuses removals, the reset reports exactly what was cleared and what was refused, never overwrites surviving records, and keeps protected mode until the simulation key actually clears.
 
-## Optional student setup
+## Required student onboarding
 
-Student practice profiles can use a five-stage setup inside Overview: Welcome, Personalization, Goals and interests, Preferences, and Review. **Skip for now** is available throughout; saved progress is tied to the active fictional profile in this browser, completed profiles open directly to Overview, and their saved setup can be edited later. Admin profiles do not receive the student wizard.
+Student practice profiles must complete and save the five-stage setup—Welcome, Personalization, Goals and interests, Preferences, and Review—before opening any portal page beyond Overview. While the active profile is incomplete, onboarding stays in a native modal dialog; Escape cannot dismiss it and there is no Skip action. The `test-admin` fixture bypasses student setup.
 
-Setup asks for a nickname or pseudonym and optional learning choices, NYC borough/neighborhood interests, career lenses, and appearance preferences. It does not ask for legal identity, contact details, an exact address, or personal financial details. If browser storage rejects a save, the interface marks the draft as unsaved and keeps it only for the current session; do not assume it will survive a reload. Browser data is not secure or synced across devices.
+Setup asks for a nickname or pseudonym and learning choices, NYC borough/neighborhood interests, career lenses, and appearance preferences. Progress and drafts are tied to the active fictional profile in this browser and can be resumed. It does not ask for legal identity, contact details, an exact address, or personal financial details. If browser storage rejects or cannot confirm a save, the interface marks the draft unsaved and offers a retry; the profile remains gated until completion is confirmed in local storage. Unsaved choices last only for the current visit. Browser data is not secure or synced across devices.
 
 ## Run locally
 

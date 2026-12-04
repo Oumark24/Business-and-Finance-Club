@@ -291,3 +291,19 @@ This later checkpoint supersedes earlier local-check-pending entries below; it d
 - [ ] Native `env()` inset values, physical iOS/Android cutout and gesture-bar behavior, real Safari/Android Chrome, actual assistive technology, other browser engines, and live-Pages DOM remain unverified. This is Chromium user-agent emulation with injected CSS tokens, not physical-device validation.
 - [x] `git diff --check` passed after the final evidence updates.
 - [ ] Normal commit/push and the push-triggered Pages result remain pending. No workflow was manually dispatched, cancelled, or retried.
+
+
+## Task 29 strict onboarding gate QA (2026-12-04; local verification)
+
+### Automated checks
+
+- [x] Controller navigation: `node --test tests/controller-navigation.test.mjs` — **67/67 passed**. Covers blocked incomplete-profile routes/navigation/history, completed-profile access, the `test-admin` fixture bypass, student Admin denial, and fail-closed storage.
+- [x] Hydrated browser suite: `node --test tests/mobile-savings-geometry.test.mjs` — **35/35 passed**; focused onboarding regression — **16/16 passed**. The onboarding checks cover the five stages, modal presence and focus, Escape prevention, storage-failure unsaved/retry state, and no route unlock before completion.
+- [x] Serialized `npm test`: **334/334 passed, 0 failed, 0 skipped**. Node reported `duration_ms 197323.492255` (197.323 seconds); Bash wall time was 197.551 seconds.
+- [x] `npm run verify:build`: passed; validated the canonical Svelte entry, five application assets, GitHub Pages base `/Business-and-Finance-Club/`, and no-backend artifact checks.
+
+### Coverage limits and delivery status
+
+- [x] Verified: local hydrated headless Chromium/CDP behavior and controller-level route/storage boundaries.
+- [ ] Not verified: physical iOS/Android devices, native safe-area inset values, real Safari/Android Chrome, or real assistive-technology/screen-reader behavior. Injected Chromium profiles are not native-device evidence.
+- [ ] Independent whole-change review, normal push, and the push-triggered Pages result are pending Task 3. The preceding Task 28 run [47350811436](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47350811436) failed for an undetermined reason and was not retried, cancelled, or manually dispatched; it is not evidence for Task 29.

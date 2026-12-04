@@ -258,3 +258,18 @@ There is no modal/dialog component in the current UI. No new modal behavior, the
 - The browser check used Chromium with iOS Safari and Android Chrome user-agent profiles at 390×844 and injected representative CSS safe-area token values. It measured topbar/content offsets, drawer padding, bottom-navigation inset, and no horizontal overflow. It does not establish native `env()` values or actual Safari/Android Chrome behavior.
 - Independent read-only review found no Critical or Important source findings. Public skip/secondary navigation and a visible Look Studio undo toast remain source-declaration-only safe-area coverage; their rendered bounds were not measured. Native device cutouts/gesture bars, physical phones, actual assistive technology, other engines, and live-Pages DOM remain unverified.
 - The Impeccable detector returned `[]`. `git diff --check` passed after the final evidence updates. Normal commit/push and the resulting naturally triggered Pages run remain pending; do not manually dispatch, cancel, or retry a workflow.
+
+
+## Task 29 — Strict student-onboarding gate (2026-12-04)
+
+The prior optional setup behavior is superseded. Before any student profile enters a non-Overview portal route, `app.js` now verifies that the **active canonical profile** has a persisted completion record. An incomplete profile remains on Overview; direct routes, navigation, and history changes do not bypass the gate. The `test-admin` fixture explicitly bypasses student setup, while an ordinary student remains denied Admin. Missing, malformed, or unavailable onboarding storage is fail-closed.
+
+The existing five stages remain in a native modal `<dialog>` while setup is incomplete. The dialog blocks Escape, contains focus, offers no Skip action, and moves focus to the active stage. A save that fails or cannot be confirmed is reported as unsaved, preserves choices only for the current visit, offers retry, and cannot unlock a route. Completion requires a confirmed local save and the explicit Overview action. The change adds no login, backend, identity collection, dependency, new roster data, or change to the schema-v1 local store.
+
+**Verified locally on the Task 1 source commit (`70fc71a`) before documentation edits:**
+- `node --test tests/controller-navigation.test.mjs`: **67/67 passed**.
+- `node --test tests/mobile-savings-geometry.test.mjs`: **35/35 passed**; the focused hydrated onboarding browser run passed **16/16**.
+- Serialized `npm test`: **334/334 passed, 0 failed, 0 skipped**. Node reported `duration_ms 197323.492255` (197.323 seconds); Bash wall time was 197.551 seconds.
+- `npm run verify:build`: passed. The artifact checker validated the canonical Svelte entry, five application assets, GitHub Pages base `/Business-and-Finance-Club/`, and absence of backend connectors in the published bundle.
+
+The browser regressions use hydrated headless Chromium/CDP against the local Vite server. This does **not** verify physical iOS/Android behavior, native safe-area inset values, real Safari/Android Chrome, or actual assistive-technology behavior. Those remain unverified. The whole-change independent review and normal push-triggered workflow are still pending at this documentation checkpoint.
