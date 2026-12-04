@@ -353,3 +353,35 @@ This later checkpoint supersedes earlier local-check-pending entries below; it d
 - [x] Profile selection and reset remain browser-local; practice fixtures are shared samples and user-created profiles belong only to this browser. The public roster stays blank and no real student or financial data is used.
 - [ ] Not verified: physical iOS/Android devices, native safe-area inset values, real Safari/Android Chrome, real assistive-technology/screen-reader behavior, other browser engines, and live-Pages DOM. Chromium/CDP emulation is not physical-device evidence.
 - [ ] Normal commit/push and the push-triggered Pages workflow are performed after this evidence entry; the result is recorded in the completion handoff. Do not claim Task 30 live until a fresh successful run serves the new assets.
+
+### Task 30 post-push Pages result (2026-12-04)
+
+- [x] Task 30 was committed normally as `3804a77d89754557103a0b892941f36b1479987f` and pushed to `main`.
+- [x] [Pages workflow 47418384719](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47418384719) completed with **success**; both `build` and `deploy` jobs completed.
+- [x] Live entry returned HTTP 200 with title `MH Orbs — Business & Finance Club`; live `assets/index-DaiGnbTZ.js` and `assets/index-BkLXic-u.css` matched local `dist`, and the live `assets/app-DhLyqzvM.js` chunk contained `mh-orbs:request-new-profile` and `mh-orbs:request-reset`.
+- [x] Task 30 is verified live. Physical iOS/Android, real assistive technology, other engines, and live-Pages DOM interaction remain unverified.
+
+## Task 31 navigation and shell consistency QA (P2; 2026-12-04; local verification)
+
+### Defect and fix
+
+- [x] Reproduced: choosing the already-active page inside the open mobile drawer left the drawer open because the router returned before the shell could close it.
+- [x] `src/lib/page-routes.js` now notifies the shell on same-page navigation so the drawer closes and focus returns to `#nav-toggle`, while skipping `pushState` to avoid a duplicate route entry.
+- [x] The new drawer regression was observed failing before the fix (`data-open` stayed `true`).
+
+### Automated checks
+
+- [x] `node --test --test-concurrency=1 tests/page-routes.test.mjs tests/nav-gestures.test.mjs`: **10/10 passed, zero skipped** (31.2 seconds).
+- [x] Same-page drawer case asserts closure, focus return to the opener, unchanged URL, and unchanged history length.
+- [x] `node --test --test-concurrency=1 tests/controller-navigation.test.mjs`: **70/70 passed, zero skipped** (56.8 seconds).
+- [x] All-route consistency check covers overview, savings, investing, business, activity, profile, and Look Studio: exactly one visible page view, correct `aria-current="page"` on every matching route target, and a live-region destination announcement.
+- [x] Unsaved Savings draft values survive navigating to Investing and back.
+- [x] Serialized `npm test`: **346/346 passed, 0 failed, 0 skipped** (286.7 seconds).
+- [x] `npm run verify:build`: passed; validated the canonical Svelte entry, five application assets, GitHub Pages base `/Business-and-Finance-Club/`, and no-backend artifact checks.
+- [x] `git diff --check`: clean.
+
+### Boundary and delivery
+
+- [x] Four-tab quick bar with no More control, overlay drawer, focus return, deep links, and onboarding gate behavior remain unchanged except for the same-page drawer fix.
+- [ ] Not verified: physical touch hardware, real screen-reader/assistive-technology behavior, other browser engines, native safe areas, and live-Pages DOM interaction.
+- [ ] Normal commit/push and the push-triggered Pages workflow are performed after this evidence entry; the result is recorded in the completion handoff. Do not claim Task 31 live until a fresh successful run serves the new assets.

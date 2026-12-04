@@ -270,3 +270,25 @@ test('an inboard horizontal swipe opens a dimmed overlay while the app stays in 
   assert.equal(nav.dataset.open, 'false', 'vertical scrolling leaves the drawer closed');
   assert.equal(backdrop.hidden, true);
 });
+
+test('choosing the already-active page inside the drawer closes it without adding history', async () => {
+  const document = browserWindow.document;
+  const nav = document.getElementById('portal-nav');
+  const opener = document.getElementById('nav-toggle');
+  const currentPage = document.documentElement.dataset.currentPage;
+  const activeRoute = [...nav.querySelectorAll('button[data-portal-target]:not([hidden])')]
+    .find((button) => button.dataset.portalTarget === currentPage);
+  assert.ok(opener && activeRoute, `the drawer contains the active ${currentPage} route`);
+  const historyLength = browserWindow.history.length;
+  const currentHref = browserWindow.location.href;
+
+  opener.click();
+  await new Promise((resolve) => browserWindow.setTimeout(resolve, 0));
+  assert.equal(nav.dataset.open, 'true', 'the drawer opens before the same-page choice');
+
+  activeRoute.click();
+  assert.equal(nav.dataset.open, 'false', 'choosing the already-active page still closes the drawer');
+  assert.ok(document.activeElement === opener, 'the same-page choice returns focus to the drawer opener');
+  assert.equal(browserWindow.location.href, currentHref, 'the same-page choice leaves the route URL unchanged');
+  assert.equal(browserWindow.history.length, historyLength, 'the same-page choice adds no duplicate history entry');
+});

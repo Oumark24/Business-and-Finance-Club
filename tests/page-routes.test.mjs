@@ -112,3 +112,49 @@ test('mountPageRouter initializes from the current URL, tracks nav and popstate,
     else globalThis.window = previousWindow;
   }
 });
+
+test('re-selecting the active route reaches the shell without pushing duplicate history', () => {
+  const initialHref = 'https://club.test/Business-and-Finance-Club/?page=overview&from=fixture';
+  let href = initialHref;
+  let pushes = 0;
+  const fakeWindow = {
+    location: {
+      get href() { return href; },
+      set href(value) { href = value; }
+    },
+    history: {
+      pushState(_state, _title, url) {
+        pushes += 1;
+        href = new URL(String(url), href).href;
+      }
+    },
+    addEventListener() {},
+    removeEventListener() {}
+  };
+  const previousWindow = globalThis.window;
+  globalThis.window = fakeWindow;
+
+  try {
+    const root = new EventTarget();
+    const navButton = { hidden: false, disabled: false, dataset: { portalTarget: 'overview' } };
+    root.closest = (selector) => selector === 'button[data-portal-target]' ? navButton : null;
+    const changedRoutes = [];
+    const cleanup = routes.mountPageRouter?.({
+      root,
+      onPageChange: (page, context) => changedRoutes.push({ page, source: context?.source })
+    });
+
+    root.dispatchEvent(new Event('click'));
+    assert.equal(pushes, 0, 'the active route does not create a duplicate history entry');
+    assert.equal(href, initialHref, 'the active route leaves the URL unchanged');
+    assert.deepEqual(changedRoutes, [
+      { page: 'overview', source: 'initial' },
+      { page: 'overview', source: 'navigation' }
+    ], 'the shell still receives the same-page navigation so it can close the drawer');
+
+    cleanup();
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});

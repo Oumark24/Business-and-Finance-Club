@@ -55,7 +55,12 @@ export function mountPageRouter({ root, onPageChange }) {
     if (!button || button.hidden || button.disabled) return;
 
     const page = normalizePageId(button.dataset?.portalTarget);
-    if (pageFromUrl(browserWindow.location.href) === page) return;
+    if (pageFromUrl(browserWindow.location.href) === page) {
+      // Re-selecting the active route must still reach the shell so an open
+      // drawer closes and focus returns, but it must not add a history entry.
+      onPageChange(page, { source: 'navigation' });
+      return;
+    }
 
     browserWindow.history.pushState(
       { page },

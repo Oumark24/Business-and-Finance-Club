@@ -389,6 +389,57 @@ test('route changes announce the destination without stealing keyboard focus', (
   assert.equal(browserWindow.document.activeElement, savingsButton);
 });
 
+test('every unlocked route keeps one visible page and the matching navigation state', () => {
+  const status = browserWindow.document.getElementById('portal-status');
+  const pages = ['savings', 'investing', 'activity', 'business', 'profile', 'look-studio', 'overview'];
+  const labels = {
+    overview: 'Home', savings: 'Savings', investing: 'Investing', business: 'Business',
+    activity: 'Activity', profile: 'Profile', 'look-studio': 'Look Studio'
+  };
+
+  for (const page of pages) {
+    browserWindow.history.pushState({}, '', `/Business-and-Finance-Club/?page=${page}&from=fixture`);
+    browserWindow.dispatchEvent(new browserWindow.PopStateEvent('popstate'));
+
+    assert.equal(browserWindow.document.documentElement.dataset.currentPage, page, `${page} is the current page`);
+    assert.deepEqual(
+      [...browserWindow.document.querySelectorAll('[data-portal-page]')]
+        .filter((view) => !view.hidden)
+        .map((view) => view.dataset.portalPage),
+      [page],
+      `only the ${page} view is visible`
+    );
+    for (const button of browserWindow.document.querySelectorAll('[data-portal-target]')) {
+      assert.equal(
+        button.getAttribute('aria-current'),
+        button.dataset.portalTarget === page ? 'page' : null,
+        `${button.dataset.portalTarget} reflects the ${page} route`
+      );
+    }
+    assert.match(status.textContent, new RegExp(`${labels[page]} page opened`, 'i'));
+  }
+});
+
+test('unsaved form drafts survive navigating away and back', () => {
+  browserWindow.history.pushState({}, '', '/Business-and-Finance-Club/?page=savings&from=fixture');
+  browserWindow.dispatchEvent(new browserWindow.PopStateEvent('popstate'));
+
+  const goalName = browserWindow.document.getElementById('savings-goal-name');
+  const goalTarget = browserWindow.document.getElementById('savings-goal-target');
+  goalName.value = 'Draft goal that was never submitted';
+  goalTarget.value = '250.00';
+
+  browserWindow.history.pushState({}, '', '/Business-and-Finance-Club/?page=investing&from=fixture');
+  browserWindow.dispatchEvent(new browserWindow.PopStateEvent('popstate'));
+  assert.equal(browserWindow.document.querySelector('[data-portal-page="savings"]').hidden, true);
+
+  browserWindow.history.pushState({}, '', '/Business-and-Finance-Club/?page=savings&from=fixture');
+  browserWindow.dispatchEvent(new browserWindow.PopStateEvent('popstate'));
+  assert.equal(browserWindow.document.querySelector('[data-portal-page="savings"]').hidden, false);
+  assert.equal(goalName.value, 'Draft goal that was never submitted');
+  assert.equal(goalTarget.value, '250.00');
+});
+
 test('Overview shortcuts provide direct access to the wallet actions section', () => {
   const shortcut = browserWindow.document.querySelector('.overview-section-nav a[href="#wallet-actions-title"]');
   const target = browserWindow.document.getElementById('wallet-actions-title');

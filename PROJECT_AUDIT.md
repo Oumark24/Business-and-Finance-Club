@@ -298,3 +298,18 @@ The roadmap’s P1 gap was that a gated student could not switch, reopen, or res
 - `git diff --check`: clean after a whitespace-only EOF fix.
 
 Profile data remains browser-local; fixtures are shared practice samples and local profiles belong only to that browser. The public roster remains blank and no real student or financial data is used. This is Chromium/CDP evidence, not physical iOS/Android, native safe-area, real screen-reader/assistive-technology, other-engine, or live-Pages DOM verification. The normal commit/push and push-triggered Pages result are reported in the completion handoff; Task 30 is not claimed live until a fresh successful workflow visibly serves its assets.
+
+**Task 30 delivery (2026-12-04):** P1 was pushed normally as `3804a77`. Pages workflow [47418384719](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47418384719) succeeded in build and deploy. The live entry returned HTTP 200 with the current local asset hashes, and the live app chunk contained the new profile-request/reset events, so the increment is verified live.
+
+## Task 31 — Navigation and shell consistency (P2; 2026-12-04)
+
+P2 was a validation pass with one concrete defect found and fixed. The router previously ignored a navigation button that targeted the already-active page, so selecting the current page from the open mobile drawer left the drawer open with focus inside it. `src/lib/page-routes.js` now calls the shell callback for a same-page choice while skipping `pushState`; the shell closes the drawer, returns focus to `#nav-toggle`, and leaves the URL and history length unchanged.
+
+Regression coverage now confirms:
+- `tests/nav-gestures.test.mjs` reproduces the open-drawer same-page choice and asserts closure, focus return, unchanged URL, and no new history entry. The case failed before the fix.
+- `tests/page-routes.test.mjs` verifies the same-page callback at the router boundary without a history push.
+- `tests/controller-navigation.test.mjs` walks overview, savings, investing, business, activity, profile, and Look Studio to prove exactly one page is visible, every route target adds/clears `aria-current="page"` correctly, and each route announces its destination. Another case proves an unsaved Savings draft survives navigating away and back.
+
+**Verified locally on a working tree based on `3804a77`:** page-routes plus nav-gestures **10/10 passed** (31.2 seconds); controller-navigation **70/70 passed** (56.8 seconds); serialized `npm test` **346/346 passed, zero skipped** (286.7 seconds); `npm run verify:build` passed the canonical Svelte entry, five application assets, `/Business-and-Finance-Club/` Pages base, and no-backend checks; `git diff --check` clean.
+
+No backend, data collection, real roster data, salary forecast, dependency, Pages-base change, or workflow change was introduced. Physical touch hardware, actual assistive technology, other browser engines, and live-Pages DOM interaction remain unverified. Normal commit/push and the resulting Pages result are recorded in the completion handoff; Task 31 is not claimed live before a fresh successful deployment.

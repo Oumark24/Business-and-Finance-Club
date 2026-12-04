@@ -578,3 +578,27 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 **Boundary:** Profile data remains browser-local; practice fixtures are shared samples and user-created profiles belong only to this browser. The public roster remains blank and no real student or financial data is used. This is Chromium/CDP verification, not physical iOS/Android, native safe-area, real screen-reader/assistive-technology, other-engine, or live-Pages DOM evidence.
 
 **Delivery:** Normal commit/push and verification of the naturally triggered Pages workflow are performed after this documentation update; the result is reported in the completion handoff. Until that fresh workflow succeeds and the live site serves the new assets, Task 30 is not claimed live.
+
+**Task 30 delivery update (2026-12-04):** Task 30 was committed normally as `3804a77d89754557103a0b892941f36b1479987f` and pushed to `main`. Its naturally triggered Pages workflow [47418384719](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47418384719) completed with **success** in both `build` and `deploy` jobs. The live Pages entry returned HTTP 200 with title `MH Orbs — Business & Finance Club`; live asset hashes `assets/index-DaiGnbTZ.js` and `assets/index-BkLXic-u.css` matched the local build, and the live `app-DhLyqzvM.js` chunk contained the new `mh-orbs:request-new-profile` and `mh-orbs:request-reset` boundaries. Task 30 is therefore verified as served by Pages.
+
+### Task 31 — Navigation and shell consistency (P2; 2026-12-04)
+
+**Goal:** Validate the four-tab phone quick bar, overlay drawer, focus return, deep links, route announcements, and state preservation, and fix any user-facing inconsistency found.
+
+**Finding and fix:** The router returned early when a navigation button targeted the already-active page. On mobile, that meant choosing the current page inside the open drawer did nothing: the drawer stayed open and focus stayed inside it. `src/lib/page-routes.js` now still notifies the shell for a same-page choice so `showPortalPage()` can close the drawer and restore focus to its opener, while deliberately skipping `pushState` so no duplicate history entry or URL change is created.
+
+**Regression coverage:**
+- `tests/nav-gestures.test.mjs` adds a browser-level case that opens the drawer on the active route, chooses that same route, and asserts the drawer closes, focus returns to `#nav-toggle`, the URL is unchanged, and history length does not grow.
+- `tests/page-routes.test.mjs` adds a router-level case proving same-page navigation reaches the shell without pushing history.
+- `tests/controller-navigation.test.mjs` adds an all-route check that exactly one page view is visible and every `[data-portal-target]` correctly adds or clears `aria-current="page"` for overview, savings, investing, business, activity, profile, and Look Studio; it also checks each destination’s live-region announcement. A second regression proves an unsaved Savings draft survives navigating away and back.
+
+**Evidence (working tree based on `3804a77`):**
+- `node --test --test-concurrency=1 tests/page-routes.test.mjs tests/nav-gestures.test.mjs`: **10/10 passed, zero skipped** (31.2 seconds). The new drawer case was observed failing before the router fix with the drawer still open.
+- `node --test --test-concurrency=1 tests/controller-navigation.test.mjs`: **70/70 passed, zero skipped** (56.8 seconds).
+- Serialized `npm test`: **346/346 passed, 0 failed, 0 skipped** (286.7 seconds).
+- `npm run verify:build`: passed; the artifact checker validated the canonical Svelte entry, five application assets, `/Business-and-Finance-Club/` Pages base, and no backend connectors.
+- `git diff --check`: clean.
+
+**Boundary:** This validates Chromium/happy-dom navigation behavior; physical touch hardware, real screen-reader/assistive-technology behavior, other browser engines, and live-Pages DOM interaction remain unverified. No backend, data collection, real roster data, salary forecast, dependency, Pages-base change, or workflow change was introduced.
+
+**Delivery:** Normal commit/push and the naturally triggered Pages result are reported in the completion handoff. Task 31 is not claimed live until a fresh successful run serves the new assets.
