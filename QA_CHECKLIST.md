@@ -209,3 +209,29 @@ This later checkpoint supersedes earlier local-check-pending entries below; it d
 - [x] No production component, build input, or workflow changed. `README.md` and `SCOPE.md` remain unchanged.
 - [ ] A new normal push-triggered Pages workflow must pass before CI can be called fixed; the latest observed run [47266818386](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47266818386) failed before build/deploy.
 - [ ] Physical-phone, actual assistive-technology/screen-reader, other-engine, and live-Pages DOM checks remain unperformed.
+
+
+## Task 26 reload-freshness regression follow-up (2026-12-04; independent review complete, local checks recorded, push-triggered CI pending)
+
+### Latest normal-push workflow evidence
+
+- [x] Run [47277641347](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47277641347) at `a52887f602cc0d3f404e802e095f7247d91f0f69` failed in `Test application`: **317/320 passed, 3 failed, zero skipped**. The two nested onboarding failures were a Welcome snapshot with `shell:false` and `readyState:"loading"`, and `completedProfileEditCanResumeAfterConfirmedDraftWrite` missing `#onboarding-back`; their enclosing onboarding parent was also marked failed. Artifact upload and Pages deployment did not run.
+
+### Diagnosis and focused regression
+
+- [x] Reproduced the harness gap: `Page.reload` acknowledgement can precede replacement of the current document, while the old Welcome document still satisfies readiness. The regression requires a new `performance.timeOrigin`, so it cannot pass on the prior document.
+- [x] `reloadAndWaitForOverview` now captures the prior document origin and passes the expected selector, simulator visibility, member ID, and completion state in their explicit argument positions before the origin. Normal onboarding reload paths use the wrapper; raw reloads remain in controlled freshness tests.
+- [x] The first focused attempt after adding the wrapper exposed a positional-argument mistake (origin used as expected simulator visibility); it was corrected. The combined focused command `node --test --test-concurrency=1 --test-name-pattern='guided onboarding supports profile-scoped optional setup|profile readiness requires|readiness preserves normalized|failure diagnostics tolerate|reload trace profile lookup tolerates' tests/mobile-savings-geometry.test.mjs` then passed **20/20, zero skipped**.
+- [x] Harness-only change: no product component, accessibility behavior, build input, or workflow changed; no tests were skipped.
+- [x] Independent read-only review of implementation, tests, accessibility implications, workflow boundaries, and documentation found no Critical or Important issues.
+- [x] Deferred Minor: timeout diagnostics do not name the prior `performance.timeOrigin`; current failures still include the last observed browser snapshot, and this diagnostic-only suggestion does not change readiness correctness.
+- [x] The check set immediately before this status update passed on that tree: serialized `npm test` **321/321, zero skipped** (190.2 seconds); `npm run verify:build` validated the canonical Svelte entry, five application assets, Pages base `/Business-and-Finance-Club/`, and no-backend artifact checks; `git diff --check` was clean. This status edit itself requires one post-edit rerun; its result is returned in the task handoff.
+- [ ] A new normal push-triggered Pages workflow must pass before CI can be called fixed; no workflow was manually dispatched, cancelled, or retried.
+- [ ] Physical-phone, actual screen-reader/assistive-technology, other-engine, and live-Pages DOM checks remain unperformed.
+
+
+### Pre-final local verification checkpoint (2026-12-04; checks ran before this entry)
+
+- [x] Serialized `npm test`: **321/321 passed, zero skipped** (194.3 seconds).
+- [x] `npm run verify:build` passed the canonical Svelte entry, five application assets, Pages base `/Business-and-Finance-Club/`, and no-backend artifact checks; `git diff --check` was clean.
+- [ ] Because this evidence entry changes the tree, rerun all three checks on the exact final tree before pushing; the exact-final result will be reported in the task handoff.

@@ -1574,7 +1574,8 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
       expectedSelector = '[data-onboarding-step="welcome"]',
       expectedSimulatorVisible = false,
       expectedMemberId = 'test-student',
-      expectedProfileCompleted = false
+      expectedProfileCompleted = false,
+      previousDocumentTimeOrigin = null
     ) => waitForValue(
       `(() => {
         const shell = document.querySelector('.app-shell');
@@ -1609,7 +1610,8 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
             && rect.width > 0 && rect.height > 0;
         };
         return Boolean(
-          shell && isVisible(shell)
+          performance.timeOrigin !== ${JSON.stringify(previousDocumentTimeOrigin)}
+          && shell && isVisible(shell)
           && route === 'overview'
           && page && page.dataset.portalPage === 'overview' && isVisible(page)
           && select?.options.length >= 5
@@ -1624,6 +1626,22 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
       })()`,
       `the visible app shell, active Overview route, profile ${expectedMemberId} (completed: ${expectedProfileCompleted}), expected state ${expectedSelector}, and simulator visibility ${expectedSimulatorVisible} should hydrate`
     );
+    const reloadAndWaitForOverview = async (
+      expectedSelector = '[data-onboarding-step="welcome"]',
+      expectedSimulatorVisible = false,
+      expectedMemberId = 'test-student',
+      expectedProfileCompleted = false
+    ) => {
+      const previousDocumentTimeOrigin = await evaluate(send, 'performance.timeOrigin');
+      await send('Page.reload', { ignoreCache: true });
+      await waitForOverviewReady(
+        expectedSelector,
+        expectedSimulatorVisible,
+        expectedMemberId,
+        expectedProfileCompleted,
+        previousDocumentTimeOrigin
+      );
+    };
     const resetOnboarding = async () => {
       await evaluate(send, `(() => {
         window.sessionStorage.removeItem(${JSON.stringify(failureFlag)});
@@ -1637,8 +1655,7 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
         return true;
       })()`);
       await armReloadTrace();
-      await send('Page.reload', { ignoreCache: true });
-      await waitForOverviewReady('[data-onboarding-step="welcome"]');
+      await reloadAndWaitForOverview('[data-onboarding-step="welcome"]');
     };
     const setActiveMember = async (memberId) => {
       await evaluate(send, `(() => {
@@ -1800,7 +1817,9 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
         });
         reloadCommand = send('Page.reload', { ignoreCache: true });
         await reloadCommand;
-        readiness = waitForOverviewReady('[data-onboarding-step="welcome"]').then(() => true, () => false);
+        readiness = waitForOverviewReady(
+          '[data-onboarding-step="welcome"]', false, 'test-student', false, previousTimeOrigin
+        ).then(() => true, () => false);
         const readyBeforeDocumentResponse = await Promise.race([
           readiness,
           delay(100).then(() => false)
@@ -1822,9 +1841,28 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
         await reloadCommand?.catch(() => {});
         await readiness;
       }
-      await waitForOverviewReady('[data-onboarding-step="welcome"]');
+      await waitForOverviewReady('[data-onboarding-step="welcome"]', false, 'test-student', false, previousTimeOrigin);
       assert.notEqual(await evaluate(send, 'performance.timeOrigin'), previousTimeOrigin,
         'the ready state after reload must belong to a new document');
+    });
+
+    await t.test('reload readiness waits for a newer document even when the old Welcome page is ready', async () => {
+      await waitForOverviewReady('[data-onboarding-step="welcome"]');
+      const previousTimeOrigin = await evaluate(send, 'performance.timeOrigin');
+      const readiness = waitForOverviewReady(
+        '[data-onboarding-step="welcome"]', false, 'test-student', false, previousTimeOrigin
+      ).then(() => true, () => false);
+      const readyBeforeReload = await Promise.race([
+        readiness,
+        delay(100).then(() => false)
+      ]);
+      await send('Page.reload', { ignoreCache: true });
+      const readyAfterReload = await readiness;
+      assert.equal(readyBeforeReload, false,
+        'readiness must not resolve from the still-matching document that existed before reload');
+      assert.equal(readyAfterReload, true, 'readiness resolves after the reloaded Welcome document hydrates');
+      assert.notEqual(await evaluate(send, 'performance.timeOrigin'), previousTimeOrigin,
+        'the accepted Welcome state belongs to the document loaded by this reload');
     });
 
     await t.test('welcome stays inside Overview with privacy and shell navigation', async () => {
@@ -2039,8 +2077,7 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
         'Finish returns directly to the Overview simulator'
       );
       await armReloadTrace();
-      await send('Page.reload', { ignoreCache: true });
-      await waitForOverviewReady('#onboarding-status-card #onboarding-edit', true, 'test-student', true);
+      await reloadAndWaitForOverview('#onboarding-status-card #onboarding-edit', true, 'test-student', true);
       const hiddenSimulatorStyleId = '__mh_orbs_test_hide_simulator';
       await evaluate(send, `(() => {
         const style = document.createElement('style');
@@ -2124,8 +2161,7 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
       await resetOnboarding();
       await assertWelcome();
       await evaluate(send, `sessionStorage.setItem(${JSON.stringify(failureFlag)}, '1'); true`);
-      await send('Page.reload', { ignoreCache: true });
-      await waitForOverviewReady('[data-onboarding-step="welcome"]');
+      await reloadAndWaitForOverview('[data-onboarding-step="welcome"]');
       await assertWelcome();
       assert.equal(await evaluate(send, `(() => { localStorage.setItem('mh-orbs-test-unrelated-storage', 'ok'); return localStorage.getItem('mh-orbs-test-unrelated-storage'); })()`), 'ok',
         'unrelated browser storage remains usable');
@@ -2171,8 +2207,7 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
       await resetOnboarding();
       await assertWelcome();
       await evaluate(send, `sessionStorage.setItem(${JSON.stringify(failureFlag)}, '1'); true`);
-      await send('Page.reload', { ignoreCache: true });
-      await waitForOverviewReady('[data-onboarding-step="welcome"]');
+      await reloadAndWaitForOverview('[data-onboarding-step="welcome"]');
       await assertWelcome();
       await moveToStage('personalization');
       await fill('#onboarding-alias', 'Original only');
@@ -2212,8 +2247,7 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
         localStorage.setItem(${JSON.stringify(onboardingLastKey)}, 'practice-test-student');
         return true;
       })()`);
-      await send('Page.reload', { ignoreCache: true });
-      await waitForOverviewReady('#onboarding-status-card #onboarding-edit', true, 'test-student', true);
+      await reloadAndWaitForOverview('#onboarding-status-card #onboarding-edit', true, 'test-student', true);
       assert.equal(await currentStage(), null, 'completed setup stays on the dashboard until Edit setup is selected');
       await click('#onboarding-edit');
       await waitForStage('personalization');
@@ -2224,8 +2258,7 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
       assert.equal(edit.alias, 'Avery revised');
       assert.equal(edit.completed, false, 'the confirmed edit draft no longer claims completion');
       assert.equal(edit.step, 3);
-      await send('Page.reload', { ignoreCache: true });
-      await waitForOverviewReady('[data-onboarding-step="goals"]');
+      await reloadAndWaitForOverview('[data-onboarding-step="goals"]');
       const resumed = await readProfile();
       assert.equal(resumed.alias, 'Avery revised');
       assert.equal(resumed.completed, false, 'reload resumes the draft without a false completion claim');
