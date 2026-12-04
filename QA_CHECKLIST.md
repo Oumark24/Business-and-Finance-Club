@@ -393,7 +393,7 @@ This later checkpoint supersedes earlier local-check-pending entries below; it d
 
 - [x] The docs-only commit `8ab90fd` (Task 31 delivery records; no source, test, build, or workflow changes) triggered Pages workflow [47425481880](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47425481880), which failed in the `Test application` step with exit code 1. Raw logs are not retrievable without repository admin rights; only the exit code is public via check annotations.
 - [x] Evidence the failure is unrelated to the diff: no test reads `TODO.md`, `QA_CHECKLIST.md`, or `PROJECT_AUDIT.md` (verified by source search), and run [47420720917](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47420720917) passed the byte-identical test code 24 minutes earlier. This matches the previously documented intermittent CI class; the run was not retried, cancelled, or manually dispatched.
-- [ ] The next naturally triggered push workflow is the follow-up evidence; if it fails on a named test, that test becomes the diagnosis target.
+- [x] Follow-up evidence: the next naturally triggered push workflow [47430074536](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47430074536) (run 249, Task 32 commit `a51c858`) completed with **success**, passing the same suite that failed at run 248. No workflow was edited, retried, or manually dispatched.
 
 ## Task 32 system appearance and theme-color QA (P2; 2026-12-04; local verification)
 
@@ -415,3 +415,9 @@ This later checkpoint supersedes earlier local-check-pending entries below; it d
 ### Boundary
 
 - [ ] Not verified: physical devices, real assistive technology, other browser engines, native safe-area/theme-color behavior on real iOS/Android, and live-Pages DOM interaction.
+
+### Delivery
+
+- [x] Task 32 committed and pushed normally as `a51c858`; its naturally triggered Pages workflow [47430074536](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47430074536) (run 249) completed with **success**.
+- [x] Live Pages entry fetched 2026-12-04: serves `assets/index-BpLMcr7b.js` + `assets/index-BkLXic-u.css`; the live JS is byte-identical to the local `dist` build of `a51c858` and contains the light theme-color value `#f8fafd` and the `(prefers-color-scheme: dark)` watcher.
+- [x] Task 32 is verified live.

@@ -605,7 +605,7 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 
 **Task 31 delivery update (2026-12-04):** Task 31 was committed normally as `cfc21a14359f08084ca04b22bbedfbde695fcb00` and pushed to `main`. Its naturally triggered Pages workflow [47420720917](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47420720917) (run 247) completed with **success**. The live Pages entry was fetched on 2026-12-04 and serves `assets/index-D6jmRAqh.js` + `assets/index-BkLXic-u.css`; a fresh `npm run build` from the same commit reproduced both hashes, and the live CSS is byte-identical to local `dist`. The live bundle contains the Task 30 `mh-orbs:request-new-profile` / `mh-orbs:request-reset` boundaries, Task 27 install-guidance markers, and Task 31 `aria-current` navigation; the live CSS contains the Task 28 `env(safe-area-*)` tokens. Task 31 is therefore verified as served by Pages.
 
-### Task 32 — System appearance follows the OS and theme-color stays in sync (P2; 2026-12-04)
+### Task 32 — System appearance follows the OS and theme-color stays in sync (**DONE — commit `a51c858`; delivery verified, see update below**)
 
 **Goal:** Make the "System" appearance mode follow the OS light/dark scheme on startup, during onboarding, in Look Studio, and on live OS scheme changes, and close Task 27's recorded remaining gap by keeping `<meta name="theme-color">` in step with the resolved mode so installed-PWA browser chrome matches the app surface.
 
@@ -625,3 +625,5 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 - Full serialized `npm test`: **355/355 passed, 0 failed, 0 skipped** (290.8 seconds); `git diff --check` clean.
 
 **Boundary:** Chromium/happy-dom evidence only; physical devices, real assistive technology, other engines, and live-Pages DOM interaction remain unverified. System mode with unavailable matchMedia keeps the historical dark default.
+
+**Task 32 delivery update (2026-12-04):** Task 32 was committed normally as `a51c8589f90134a0e4bce6545c3362583a6e9dfc` and pushed to `main`. Its naturally triggered Pages workflow [47430074536](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47430074536) (run 249) completed with **success** and also supplied the follow-up evidence that the docs-only run 248 failure was intermittent: run 249 passed the same suite. The live Pages entry was fetched on 2026-12-04 and serves `assets/index-BpLMcr7b.js` + `assets/index-BkLXic-u.css`; the live JS is byte-identical to the local `dist` build of `a51c858` and contains the light theme-color value `#f8fafd` plus the `(prefers-color-scheme: dark)` watcher. Task 32 is therefore verified as served by Pages.
