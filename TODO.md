@@ -453,7 +453,7 @@ These tasks were added after reviewing the actual code on `main` at `ae1a4a2a88c
 
 **Prompt:** Implement TODO Task 24 only after the behavior queue is complete. Inspect references and consumers before removing any alleged dead file/symbol/style. Treat each candidate independently; retain code with a deliberate future role or third-party notice. No broad cleanup, refactor, hosting change, or backend.
 
-### Task 25 — Guided, resumable student setup (**IN PROGRESS 2026-12-03**)
+### Task 25 — Guided, resumable student setup (**DONE 2026-12-03**)
 
 **Goal:** Replace the current one-screen profile form with an optional five-stage setup inside Overview, preserving browser-local profiles and returning users directly to the simulator.
 
@@ -467,7 +467,7 @@ These tasks were added after reviewing the actual code on `main` at `ae1a4a2a88c
 - Verify keyboard/focus and accessibility semantics, responsive bounds, profile switch/reset behavior, exact goal labels, and GitHub Pages base-path compatibility.
 - Update README, SCOPE, PROJECT_AUDIT, QA_CHECKLIST, and this TODO entry with current evidence; preserve historical audit/QA records and make no backend or dependency changes.
 
-**Progress evidence (2026-12-03; local working tree, before independent review):** The hydrated onboarding regression passed 12/12 (parent plus 11 named subtests); `node --test tests/controller-navigation.test.mjs` passed 63/63; the two affected Overview geometry regressions passed 2/2 after explicitly skipping optional setup and waiting for the simulator, with their geometry assertions unchanged; full `npm test` passed 309/309; and `npm run verify:build` passed with the Pages base and no-backend artifact check. Automated browser coverage is not a physical-device or real screen-reader pass. Independent read-only review, the one-time Impeccable detector, final completion evidence, and normal push/synchronization verification remain pending; keep Task 25 in progress until those gates finish.
+**Verified completion evidence (2026-12-03; feature commit `23c9b712321617df846c7d2407f8129f0f5ba14c`):** Hydrated onboarding regression `node --test --test-name-pattern="guided onboarding supports profile-scoped optional setup" tests/mobile-savings-geometry.test.mjs` passed 12/12; navigation/profile/reset `node --test tests/controller-navigation.test.mjs` passed 63/63; focused mobile geometry `node --test --test-name-pattern="budget-stress jump|mobile Savings submit|mobile scenario save" tests/mobile-savings-geometry.test.mjs` passed 3/3; `npm test` passed 309/309; `npm run verify:build` passed the canonical Svelte entry, five-asset, `/Business-and-Finance-Club/` base, and no-backend artifact checks; `git diff --check` was clean. The independent read-only review of `5f89b2195c9f89ba9f3aa45c366b098947c2fd09..23c9b712321617df846c7d2407f8129f0f5ba14c` found no Critical, Important, or Minor issues. The one-time Impeccable detector on the three changed UI files returned `[]`. Browser evidence is hydrated headless Chromium/CDP against local Vite; physical-phone checks, real screen-reader/assistive-technology passes, other browser engines, and live-Pages DOM interaction were not performed.
 
 **Likely files:** `src/components/OnboardingWelcome.svelte`, `src/pages/OverviewPage.svelte`, `src/AuthenticatedApp.svelte`, `tests/mobile-savings-geometry.test.mjs`, `README.md`, `SCOPE.md`, `PROJECT_AUDIT.md`, `QA_CHECKLIST.md`.
 
