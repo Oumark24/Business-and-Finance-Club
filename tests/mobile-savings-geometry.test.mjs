@@ -2372,3 +2372,350 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
     ], primaryError);
   }
 });
+
+
+test('PWA install guidance adapts to iOS Safari, Android install prompts, and standalone mode', { timeout: 60000 }, async (t) => {
+  if (process.platform === 'win32') {
+    t.skip('Chromium descendant cleanup uses POSIX process groups; this live browser regression is POSIX-only.');
+    return;
+  }
+
+  const chromiumPath = findChromium();
+  if (!chromiumPath) {
+    t.skip('Install Chromium or set CHROME_BIN to run the PWA install-guidance regression.');
+    return;
+  }
+
+  const vite = await createServer({
+    configFile: 'vite.config.js',
+    server: { host: '127.0.0.1', port: 0, strictPort: false },
+    clearScreen: false,
+    logLevel: 'silent'
+  });
+  const profileDir = await mkdtemp(join(tmpdir(), 'mh-orbs-pwa-install-'));
+  let browser;
+  let socket;
+  let send;
+  let standaloneScriptId;
+  let primaryError;
+  try {
+    await vite.listen();
+    const { port } = vite.httpServer.address();
+    browser = spawn(chromiumPath, [
+      '--headless=new',
+      '--no-sandbox',
+      '--disable-gpu',
+      '--disable-dev-shm-usage',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--remote-debugging-port=0',
+      '--remote-debugging-address=127.0.0.1',
+      `--user-data-dir=${profileDir}`,
+      'about:blank'
+    ], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+
+    const endpoint = await waitForDevTools(browser);
+    const page = await connectToPage(endpoint);
+    socket = page.socket;
+    send = page.send;
+    await send('Page.enable');
+    await send('Runtime.enable');
+    await send('Emulation.setDeviceMetricsOverride', {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 3,
+      mobile: true
+    });
+
+    const appUrl = `http://127.0.0.1:${port}/Business-and-Finance-Club/?page=overview`;
+    const startupHarnessUrl = `http://127.0.0.1:${port}/Business-and-Finance-Club/tests/fixtures/pwa-install-startup.html`;
+    const openWithProfile = async (userAgent, platform) => {
+      const previousTimeOrigin = await evaluate(send, 'performance.timeOrigin').catch(() => null);
+      await send('Emulation.setUserAgentOverride', { userAgent, platform });
+      await send('Page.navigate', { url: appUrl });
+      let ready = false;
+      let snapshot;
+      for (let attempt = 0; attempt < 120; attempt += 1) {
+        snapshot = await evaluate(send, `({
+          ready: Boolean(document.querySelector('.app-shell') && document.querySelector('#portal-view')),
+          timeOrigin: performance.timeOrigin,
+          userAgent: navigator.userAgent,
+          platform: navigator.platform
+        })`);
+        ready = snapshot.ready
+          && snapshot.userAgent === userAgent
+          && snapshot.platform === platform
+          && (previousTimeOrigin === null || snapshot.timeOrigin !== previousTimeOrigin);
+        if (ready) break;
+        await delay(50);
+      }
+      assert.equal(ready, true, `a fresh hydrated app shell uses the requested mobile profile: ${JSON.stringify(snapshot)}`);
+    };
+
+    const iosSafari = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+    await openWithProfile(iosSafari, 'iPhone');
+    await send('Page.bringToFront');
+    const ios = await evaluate(send, `(() => {
+      const guide = document.querySelector('[data-install-guidance]');
+      return {
+        platform: guide?.dataset.platform ?? null,
+        steps: guide?.querySelectorAll('ol li').length ?? 0,
+        copy: guide?.innerText ?? '',
+        labelled: Boolean(guide?.getAttribute('aria-labelledby')),
+        dismissName: guide?.querySelector('[data-install-dismiss]')?.textContent?.trim() ?? null
+      };
+    })()`);
+    assert.equal(ios.platform, 'ios', `iOS Safari shows its Add to Home Screen guide: ${JSON.stringify(ios)}`);
+    assert.equal(ios.steps, 2, 'iOS instructions are presented as two concise, ordered steps');
+    assert.match(ios.copy, /Share/i);
+    assert.match(ios.copy, /Add to Home Screen/i);
+    assert.equal(ios.labelled, true, 'install guidance is exposed as a labelled region');
+    assert.equal(ios.dismissName, 'Not now', 'the guide has a clearly named dismissal action');
+
+    await evaluate(send, `(() => {
+      document.querySelector('[data-install-dismiss]')?.focus();
+      document.querySelector('[data-install-dismiss]')?.click();
+      return true;
+    })()`);
+    let dismissed;
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      dismissed = await evaluate(send, `(() => {
+        const focusTarget = document.activeElement;
+        const focusStyle = getComputedStyle(focusTarget);
+        return {
+          visible: Boolean(document.querySelector('[data-install-guidance]')),
+          focusTarget: focusTarget?.id ?? null,
+          focusOutline: focusStyle.outlineStyle,
+          focusOutlineWidth: focusStyle.outlineWidth
+        };
+      })()`);
+      if (!dismissed.visible && dismissed.focusTarget === 'portal-view') break;
+      await delay(25);
+    }
+    assert.equal(dismissed.visible, false, 'dismissal removes the install guide');
+    assert.equal(dismissed.focusTarget, 'portal-view', 'keyboard focus moves to the labelled app region after dismissal');
+    assert.equal(dismissed.focusOutline, 'solid', `the focus target retains a visible outline: ${JSON.stringify(dismissed)}`);
+    assert.equal(dismissed.focusOutlineWidth, '3px', 'the app-region focus outline meets the shared focus-ring size');
+
+    const androidChrome = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+    await openWithProfile(androidChrome, 'Android');
+    assert.equal(await evaluate(send, `Boolean(document.querySelector('[data-install-guidance]'))`), false,
+      'Android does not show a nonfunctional install guide before the browser offers its native prompt');
+
+    await send('Page.navigate', { url: startupHarnessUrl });
+    let startupCapture;
+    for (let attempt = 0; attempt < 120; attempt += 1) {
+      startupCapture = await evaluate(send, `(() => ({
+        event: window.__mhStartupEvent ?? null,
+        platform: document.querySelector('[data-install-guidance]')?.dataset.platform ?? null
+      }))()`);
+      if (startupCapture.event && startupCapture.platform === 'android') break;
+      await delay(25);
+    }
+    assert.deepEqual(startupCapture, {
+      event: { prevented: true, guidePresentBeforeMount: false },
+      platform: 'android'
+    }, 'an install event captured before component mount is retained and shown after mount');
+
+    await openWithProfile(androidChrome, 'Android');
+    assert.equal(await evaluate(send, `Boolean(document.querySelector('[data-install-guidance]'))`), false,
+      'a fresh Android app page waits for its own browser install event');
+
+    const promptPrevented = await evaluate(send, `(() => {
+      const event = new Event('beforeinstallprompt', { cancelable: true });
+      event.prompt = async () => { window.__mhInstallPromptCalls = (window.__mhInstallPromptCalls || 0) + 1; };
+      event.userChoice = Promise.resolve({ outcome: 'accepted' });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    })()`);
+    let capturedPlatform;
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      capturedPlatform = await evaluate(send, `document.querySelector('[data-install-guidance]')?.dataset.platform ?? null`);
+      if (capturedPlatform === 'android') break;
+      await delay(25);
+    }
+    const captured = { platform: capturedPlatform, prevented: promptPrevented };
+    assert.deepEqual(captured, { platform: 'android', prevented: true },
+      'Android guidance appears only after beforeinstallprompt is captured and deferred');
+
+    await evaluate(send, `(() => {
+      const dismiss = document.querySelector('[data-install-dismiss]');
+      dismiss?.focus();
+      dismiss?.click();
+      return true;
+    })()`);
+    let androidDismissed;
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      androidDismissed = await evaluate(send, `(() => {
+        const focusTarget = document.activeElement;
+        const focusStyle = getComputedStyle(focusTarget);
+        return {
+          visible: Boolean(document.querySelector('[data-install-guidance]')),
+          focusTarget: focusTarget?.id ?? null,
+          focusOutline: focusStyle.outlineStyle,
+          focusOutlineWidth: focusStyle.outlineWidth
+        };
+      })()`);
+      if (!androidDismissed.visible && androidDismissed.focusTarget === 'portal-view') break;
+      await delay(25);
+    }
+    assert.deepEqual(androidDismissed, {
+      visible: false,
+      focusTarget: 'portal-view',
+      focusOutline: 'solid',
+      focusOutlineWidth: '3px'
+    }, 'dismissing Android guidance returns focus to the app region with its visible focus ring');
+
+    await send('Emulation.setEmulatedMedia', {
+      media: 'screen',
+      features: [{ name: 'forced-colors', value: 'active' }]
+    });
+    const forcedColorsFocus = await evaluate(send, `(() => {
+      const target = document.getElementById('portal-view');
+      target?.focus();
+      const probe = document.createElement('span');
+      probe.style.color = 'Highlight';
+      document.body.append(probe);
+      const result = {
+        active: matchMedia('(forced-colors: active)').matches,
+        actual: getComputedStyle(target).outlineColor,
+        expected: getComputedStyle(probe).color
+      };
+      probe.remove();
+      return result;
+    })()`);
+    assert.equal(forcedColorsFocus.active, true, 'Chromium is emulating forced-colors mode');
+    assert.equal(forcedColorsFocus.actual, forcedColorsFocus.expected,
+      `the app-region focus ring uses the system Highlight color: ${JSON.stringify(forcedColorsFocus)}`);
+    await send('Emulation.setEmulatedMedia', { media: 'screen', features: [] });
+
+    await openWithProfile(androidChrome, 'Android');
+    await evaluate(send, `(() => {
+      const event = new Event('beforeinstallprompt', { cancelable: true });
+      event.prompt = async () => { window.__mhInstallPromptCalls = (window.__mhInstallPromptCalls || 0) + 1; };
+      event.userChoice = Promise.resolve({ outcome: 'accepted' });
+      window.dispatchEvent(event);
+      return true;
+    })()`);
+    let readyToPrompt = false;
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      readyToPrompt = await evaluate(send, `Boolean(document.querySelector('[data-install-action]'))`);
+      if (readyToPrompt) break;
+      await delay(25);
+    }
+    assert.equal(readyToPrompt, true, 'the fresh Android page captures its own install prompt before use');
+
+    await evaluate(send, `document.querySelector('[data-install-action]')?.click(); true`);
+    let promptState;
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      promptState = await evaluate(send, `({
+        calls: window.__mhInstallPromptCalls || 0,
+        visible: Boolean(document.querySelector('[data-install-guidance]'))
+      })`);
+      if (promptState.calls > 0 && !promptState.visible) break;
+      await delay(25);
+    }
+    assert.deepEqual(promptState, { calls: 1, visible: false },
+      'the install action invokes the browser prompt once and then removes the one-use guide');
+
+    const repeatedPromptPrevented = await evaluate(send, `(() => {
+      const event = new Event('beforeinstallprompt', { cancelable: true });
+      event.prompt = async () => {};
+      event.userChoice = Promise.resolve({ outcome: 'accepted' });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    })()`);
+    await delay(50);
+    const repeatedPromptState = await evaluate(send, `({
+      calls: window.__mhInstallPromptCalls || 0,
+      visible: Boolean(document.querySelector('[data-install-guidance]'))
+    })`);
+    assert.deepEqual({ prevented: repeatedPromptPrevented, ...repeatedPromptState }, {
+      prevented: true,
+      calls: 1,
+      visible: false
+    }, 'a later beforeinstallprompt event stays suppressed after the one-use install attempt');
+
+    await openWithProfile(androidChrome, 'Android');
+    await evaluate(send, `(() => {
+      const event = new Event('beforeinstallprompt', { cancelable: true });
+      event.prompt = async () => {};
+      event.userChoice = Promise.resolve({ outcome: 'accepted' });
+      window.dispatchEvent(event);
+      return true;
+    })()`);
+    let shown = false;
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      shown = await evaluate(send, `Boolean(document.querySelector('[data-install-guidance]'))`);
+      if (shown) break;
+      await delay(25);
+    }
+    await evaluate(send, `window.dispatchEvent(new Event('appinstalled')); true`);
+    let hiddenAfterInstall = false;
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+      hiddenAfterInstall = !(await evaluate(send, `Boolean(document.querySelector('[data-install-guidance]'))`));
+      if (hiddenAfterInstall) break;
+      await delay(25);
+    }
+    const reinstalledPrompt = { shown, hiddenAfterInstall };
+    assert.deepEqual(reinstalledPrompt, { shown: true, hiddenAfterInstall: true },
+      'the appinstalled event also clears a pending Android guide');
+
+    const standalone = await send('Page.addScriptToEvaluateOnNewDocument', {
+      source: "Object.defineProperty(navigator, 'standalone', { configurable: true, value: true });"
+    });
+    standaloneScriptId = standalone.identifier;
+    await openWithProfile(iosSafari, 'iPhone');
+    assert.equal(await evaluate(send, `Boolean(document.querySelector('[data-install-guidance]'))`), false,
+      'installed iOS standalone mode never shows install instructions');
+
+    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: standaloneScriptId });
+    standaloneScriptId = null;
+    const displayModeScript = await send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        const nativeMatchMedia = window.matchMedia.bind(window);
+        window.matchMedia = (query) => query === '(display-mode: standalone)'
+          ? {
+              media: query,
+              matches: true,
+              onchange: null,
+              addEventListener() {},
+              removeEventListener() {},
+              addListener() {},
+              removeListener() {},
+              dispatchEvent() { return true; }
+            }
+          : nativeMatchMedia(query);
+      })();`
+    });
+    standaloneScriptId = displayModeScript.identifier;
+    await openWithProfile(androidChrome, 'Android');
+    const displayMode = await evaluate(send, `(() => {
+      const event = new Event('beforeinstallprompt', { cancelable: true });
+      event.prompt = async () => {};
+      event.userChoice = Promise.resolve({ outcome: 'accepted' });
+      window.dispatchEvent(event);
+      return new Promise((resolve) => requestAnimationFrame(() => resolve({
+        standalone: matchMedia('(display-mode: standalone)').matches,
+        navigatorStandalone: navigator.standalone === true,
+        visible: Boolean(document.querySelector('[data-install-guidance]'))
+      })));
+    })()`);
+    assert.deepEqual(displayMode, { standalone: true, navigatorStandalone: false, visible: false },
+      'display-mode standalone also hides the install guide without the iOS navigator flag');
+    await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: standaloneScriptId });
+    standaloneScriptId = null;
+  } catch (error) {
+    primaryError = error;
+  } finally {
+    if (standaloneScriptId && socket?.readyState === WebSocket.OPEN) {
+      try { await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: standaloneScriptId }); } catch {}
+    }
+    await runTestTeardown([
+      () => socket?.close(),
+      () => stopBrowser(browser),
+      () => vite.close(),
+      () => rm(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    ], primaryError);
+  }
+});

@@ -235,3 +235,38 @@ This later checkpoint supersedes earlier local-check-pending entries below; it d
 - [x] Serialized `npm test`: **321/321 passed, zero skipped** (194.3 seconds).
 - [x] `npm run verify:build` passed the canonical Svelte entry, five application assets, Pages base `/Business-and-Finance-Club/`, and no-backend artifact checks; `git diff --check` was clean.
 - [ ] Because this evidence entry changes the tree, rerun all three checks on the exact final tree before pushing; the exact-final result will be reported in the task handoff.
+
+
+## Task 27 PWA install-guidance QA (2026-12-04; local browser evidence)
+
+- [x] Focused regression `node --test --test-concurrency=1 --test-name-pattern='PWA install guidance' tests/mobile-savings-geometry.test.mjs`: **1/1 passed, zero skipped**. Covers iOS Safari steps, Android's event-gated prompt, prompt action, dismissal/focus return, `appinstalled`, and standalone-mode hiding.
+- [x] Rendered simulated iOS Safari and Android Chrome profiles at a 390×844 phone viewport. Each document measured 390px wide and the guidance card 366px wide; no horizontal overflow was measured. Screenshots: `/workspace/pwa-install-ios.png` and `/workspace/pwa-install-android.png`. These are local browser emulations, not physical-device checks.
+- [x] The one-time Impeccable detector on `src/components/InstallGuidance.svelte`, `src/AuthenticatedApp.svelte`, and `src/styles/accessibility.css` returned `[]` (run once; not repeated).
+- [ ] Not performed: physical iOS/Android devices, actual screen-reader/assistive-technology passes, other browser engines, or live-Pages DOM interaction. No claim of complete safe-area, dynamic theme-color, or native-feel coverage is made; see the PWA gap audit in `PROJECT_AUDIT.md`.
+- Final exact-tree full-suite/build/diff and independent-review results are included in the Task 27 completion handoff.
+
+
+### Task 27 verification update (2026-12-04; before documentation/review closeout)
+
+- [x] Focused hydrated Chromium command `node --test --test-concurrency=1 --test-name-pattern='PWA install guidance' tests/mobile-savings-geometry.test.mjs`: **1/1 passed, zero skipped**.
+- [x] Serialized `npm test`: **322/322 passed, zero skipped** (194.98 seconds).
+- [x] `npm run verify:build` passed: canonical Svelte entry, five application assets, Pages base `/Business-and-Finance-Club/`, and no-backend artifact checks. `git diff --check` was clean on the implementation tree before this evidence-only documentation update.
+- [ ] Fresh independent read-only review and post-documentation final check set remain pending; normal push and push-triggered Pages result also remain pending. No manual workflow action has been taken.
+- [ ] Physical iOS/Android, actual screen-reader/assistive-technology, other-engine, and live-Pages DOM checks remain unverified.
+
+
+### Task 27 independent review disposition (2026-12-04)
+
+- [x] Fresh read-only review of the full working-tree diff: no Critical or Important findings.
+- [ ] Deferred Minor: other Chromium platforms may emit `beforeinstallprompt`; the component uses an internal `android` mode label. The visible instructions are generic and the requested scope/test profile is Android/Chrome, so this is non-blocking. Desktop eligibility/UX was not tested and remains a future coverage item.
+- [ ] Exact post-review verification, normal push, and any resulting Pages workflow status remain pending. No manual workflow action was taken.
+
+
+### Task 27 final post-review verification (2026-12-04)
+
+- [x] Focused hydrated Chromium PWA regression: **1/1 passed, zero skipped**.
+- [x] Serialized `npm test`: **322/322 passed, zero skipped** (196.34 seconds).
+- [x] `npm run verify:build`: canonical Svelte entry, five application assets, GitHub Pages base `/Business-and-Finance-Club/`, and no-backend artifact checks passed.
+- [x] `git diff --check` was clean after the independent review disposition. No source code changed after review.
+- [ ] Deferred Minor: desktop Chromium install eligibility/UX was not tested; see the review disposition above.
+- [ ] Physical iOS/Android, actual screen-reader/assistive-technology, other-engine, and live-Pages DOM checks remain unverified. The Pages workflow result is not known until the normal push-triggered run is available; no workflow was manually dispatched, cancelled, or retried.

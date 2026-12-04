@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import AppFooter from './components/AppFooter.svelte';
   import ConnectivityBanner from './components/ConnectivityBanner.svelte';
+  import InstallGuidance from './components/InstallGuidance.svelte';
   import MobileBottomNavigation from './components/MobileBottomNavigation.svelte';
   import SideNavigation from './components/SideNavigation.svelte';
   import TopBar from './components/TopBar.svelte';
@@ -79,6 +80,7 @@
   <TopBar />
   <main class="wrap">
     <ConnectivityBanner />
+    <InstallGuidance />
     <div class="status-box demo-banner" role="note">
       <strong>Local learning simulation · browser only.</strong> Fictional profiles, balances, prices, and activity stay in this browser. Club roster entries also stay in this browser; the roster starts blank and is separate from simulation data. Data is not shared or synced. Browser storage is not secure account storage. Do not enter personal or financial information.
     </div>
@@ -89,7 +91,7 @@
       </div>
     {/if}
     <p class="small demo-storage-status" id="demo-storage-status" role="status" aria-live="polite" hidden></p>
-    <section id="portal-view" aria-label="MH Orbs student and club tools">
+    <section id="portal-view" aria-label="MH Orbs student and club tools" tabindex="-1">
       <SideNavigation />
       <button class="nav-backdrop" id="nav-backdrop" type="button" aria-label="Close navigation" aria-hidden="true" tabindex="-1" hidden></button>
       <MobileBottomNavigation />

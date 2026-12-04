@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MH Orbs install startup regression</title>
+</head>
+<body>
+  <div id="install-guidance-target"></div>
+  <script type="module">
+    import { mount } from 'svelte';
+    import InstallGuidance from '/src/components/InstallGuidance.svelte';
+
+    window.__mhStartupPromptCalls = 0;
+    const event = new Event('beforeinstallprompt', { cancelable: true });
+    event.prompt = async () => { window.__mhStartupPromptCalls += 1; };
+    event.userChoice = Promise.resolve({ outcome: 'accepted' });
+    const guidePresentBeforeMount = Boolean(document.querySelector('[data-install-guidance]'));
+    window.dispatchEvent(event);
+    window.__mhStartupEvent = {
+      prevented: event.defaultPrevented,
+      guidePresentBeforeMount
+    };
+
+    mount(InstallGuidance, { target: document.getElementById('install-guidance-target') });
+  </script>
+</body>
+</html>

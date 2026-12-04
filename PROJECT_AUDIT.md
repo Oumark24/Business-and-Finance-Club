@@ -217,3 +217,28 @@ The focused command `node --test --test-concurrency=1 --test-name-pattern='guide
 
 
 **Latest full local check set before the status-heading updates (2026-12-04 01:25):** Serialized `npm test` passed **321/321, zero skipped** (190.2 seconds); `npm run verify:build` validated the canonical Svelte entry, five application assets, Pages base `/Business-and-Finance-Club/`, and no-backend artifact checks; `git diff --check` was clean. The following status edits require one more exact-tree check set before push; its result is in the task handoff. The latest normal-push Actions run is still failed, so CI is not established as fixed.
+
+
+## PWA transformation prompt audit — Task 27 install guidance (2026-12-04)
+
+The highest-priority missing user-facing piece was install onboarding. `src/components/InstallGuidance.svelte` now gives iOS Safari a two-step Share → Add to Home Screen guide and captures Android's native install prompt only when the browser emits `beforeinstallprompt`. It hides in standalone/installed mode, responds to `appinstalled`, can be dismissed, and returns focus to the app region. This is an incremental improvement, not a claim that the whole native-feel checklist is complete.
+
+The foundation already present was preserved: `public/manifest.webmanifest` sets standalone display and portrait orientation, has matching base colors plus `any` and `maskable` icons; `index.html` includes the iOS capability/status-bar/title metadata and Apple touch icon; and `public/sw.js` caches the app shell with an offline navigation fallback and caches same-origin assets as they are requested. No manifest, service-worker, deployment workflow, Pages base, data store, or dependency was changed.
+
+Remaining prompt gaps and constraints were recorded rather than silently claimed complete:
+
+- `index.html` does not set `viewport-fit=cover`; the bottom safe-area token uses `env(safe-area-inset-bottom)`, but the drawer's `--safe-area-top` use falls back to `0px` and has no corresponding environment-token definition. This increment did not extend inset handling to every edge or independently verify notch/gesture-bar behavior.
+- The browser `theme-color` meta remains the static `#090d18`; it is not synchronized with Look Studio palettes. Broader overscroll, tap-target, selection, and input-zoom checks were not part of this implementation.
+- The supplied prompt recommends system fonts, but the approved product direction requires the bundled DM Sans and customizable Liquid Glass theme; DM Sans was intentionally retained.
+- The offline app-shell mechanism exists, but this work did not perform a physical-device offline test, actual assistive-technology pass, other-engine test, or live-Pages DOM check. The final full-suite/build/diff and independent-review results are in this task's completion handoff.
+
+The new hydrated Chromium regression covers iOS instructions, Android event-gated native prompt capture/action, dismissal/focus return, `appinstalled`, and both standalone signals. The existing `/Business-and-Finance-Club/` base path and GitHub Pages workflow remain untouched.
+
+
+**Task 27 verification update (2026-12-04; before documentation/review closeout):** The focused hydrated Chromium PWA regression passed 1/1 with zero skips; serialized `npm test` passed 322/322 with zero skips (194.98 seconds); `npm run verify:build` validated the canonical Svelte entry, five application assets, `/Business-and-Finance-Club/` Pages base, and no-backend artifact checks; `git diff --check` was clean before this evidence-only update. Independent review, post-documentation final checks, normal push, and any resulting workflow status remain pending. Physical-device, actual assistive-technology, other-engine, and live-Pages DOM checks remain unverified.
+
+
+**Task 27 independent review disposition (2026-12-04):** A fresh read-only review found no Critical or Important issues. One Minor suggestion is deferred: because `beforeinstallprompt` may also be emitted by desktop Chromium, the current component can show its generic browser-install card there while retaining an internal `android` mode label. The supplied prompt targets Android/Chrome, visible copy remains generic, and desktop behavior was not tested; this is non-blocking for this mobile increment and is listed for future platform coverage. No source change followed the review. Exact post-review verification and the normal-push workflow result remain pending.
+
+
+**Task 27 final post-review verification (2026-12-04):** The focused hydrated Chromium regression passed 1/1 with zero skips; the serialized full suite passed 322/322 with zero skips (196.34 seconds); `npm run verify:build` passed the canonical Svelte entry, five application assets, `/Business-and-Finance-Club/` Pages base, and no-backend artifact checks; `git diff --check` was clean after the review disposition. No source code changed after review. A Minor note about desktop Chromium install eligibility remains deferred; physical-device, actual assistive-technology, other-engine, and live-Pages DOM checks remain unverified. The next workflow result, if available, is the one triggered by a normal push; none was manually dispatched, cancelled, or retried.

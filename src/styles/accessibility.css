@@ -3,6 +3,11 @@
   outline-offset: 3px;
 }
 
+#portal-view:focus {
+  outline: 3px solid var(--color-focus-ring);
+  outline-offset: 3px;
+}
+
 :where(button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])) {
   scroll-margin-block: 88px;
 }

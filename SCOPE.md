@@ -33,7 +33,7 @@ Students may inspect their own simulation data and progress. A local admin-only 
 
 **Coordinator proposal — pending owner approval:** default the student view to personal progress only, with no peer ranking. If comparative or cohort context is later offered, make it anonymous and optional. Do not present this proposal as already approved.
 
-## Current implementation snapshot (verified against source and tests; see Task 25 evidence in `PROJECT_AUDIT.md` and `QA_CHECKLIST.md`)
+## Current implementation snapshot (verified against source and tests; see dated evidence in `PROJECT_AUDIT.md` and `QA_CHECKLIST.md`)
 
 The current app is a public, no-login Svelte 5/Vite frontend hosted on GitHub Pages. `src/AuthenticatedApp.svelte` provides the app shell, notice banner, and persistent navigation around the eight existing product pages. `src/pages/OverviewPage.svelte` hosts the optional five-stage student setup within Overview and shows the simulator when setup is skipped, completed, or not applicable. The Vite base is `/Business-and-Finance-Club/`.
 
@@ -47,6 +47,7 @@ Existing code includes:
 - A read-only pay-cut/bill-increase stress calculation and Overview controls (`src/sim/budget-stress.js`).
 - Savings goals and a contribution planner; fictional assets/trades; rent-versus-buy and mortgage/property equity; business planning with a monthly P&L; and a local wealth summary (`src/sim/savings-planner.js`, `src/sim/investing-economy.js`, `src/sim/property-economy.js`, `src/sim/small-business.js`, `src/sim/wealth-economy.js`). New business plans stay as **unlaunched drafts**: no setup or permit Orbs are charged and drafts cannot trade until the owner-approved launch-review workflow exists (Task 13, `eb9c8f5`).
 - Responsive navigation, a local alias/role roster, and a customizable Look Studio. The Admin roster explicitly says Member, Officer, and Treasurer are labels only and do not grant permissions.
+- Platform-aware PWA installation guidance (`src/components/InstallGuidance.svelte`): iOS Safari gets ordered Share → Add to Home Screen steps; Android guidance appears only after the browser offers `beforeinstallprompt`; installed/standalone mode hides the card. This does not add a native wrapper, account, backend, or cross-device data sync. The broader PWA audit and remaining checks are recorded in `PROJECT_AUDIT.md`.
 
 **Reset handling (resolved 2026-12-02/03):** The normal confirmed/cancelled reset paths were fixed in Task 1 (commit `c95c444`). Task 20 (`d061833`) added failure-injection coverage and made partial failures non-destructive: every store's real fate is attempted and reported, surviving records are never overwritten, and a refused simulation key keeps protected mode; `710474c` ends protected mode when the simulation key actually clears. Regression tests live in `tests/controller-navigation.test.mjs`.
 
