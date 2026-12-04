@@ -161,3 +161,51 @@ The first full-suite rerun after matching the planned `$bindable(false)` default
 - [x] Final `git diff --check` passed on the complete code/documentation working tree. A fresh independent read-only review of `b55e806..27bf940` found no actionable findings; the reviewer independently reran the focused `connectToPage` check (6/6, zero skipped).
 - [ ] Push-triggered GitHub Actions verification for the fix commit is pending; no workflow was edited or manually dispatched.
 - [ ] Not performed: physical-phone checks, actual assistive-technology/screen-reader passes, other browser engines, or live-Pages DOM interaction. No product UI changed in this harness-only fix.
+
+
+## Task 26 delayed-shell readiness follow-up (2026-12-04; review fixes focused green, exact final checks and push-triggered CI pending)
+
+### Latest workflow evidence
+
+- [x] Normal-push GitHub Actions [run 47266818386](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47266818386) at `338c562` failed in `Test application` with two nested onboarding assertion failures: missing `.app-shell` on Welcome and a hidden simulator after completed-profile reload. Build, artifact upload, and Pages deployment did not run. No test was skipped, and no workflow was manually dispatched, cancelled, or retried.
+
+### Local regression and verification
+
+- [x] The targeted delayed-shell regression was observed failing before the readiness-helper change because readiness returned while `.app-shell` was absent; it now waits until the shell marker is restored. Independent review later found CSS-hidden Overview/simulator and wrong-profile gaps; their regressions were observed failing before the helper was hardened to check rendered visibility, active route, exact profile ID/completion state, and blocked-storage tolerance. No production component changed.
+- [x] The reviewer’s missing-profile concern was resolved against the store contract: `loadOnboardingState()` treats an absent onboarding key as a legitimate empty first-run state. Readiness accepts no profile only for a genuinely empty store, or an unreadable store when incomplete setup is expected; populated readable state must contain the expected profile and exact completion value, and completed readiness requires readable saved data.
+- [x] New helper regressions were observed failing before implementation and pass **2/2**: empty/blocked/populated onboarding storage states and cancellation/matching-message cleanup for the paused-document waiter. The waiter resolves rather than rejects on timeout/cancel, clears its timer/listener, and `Fetch.enable` is inside the protected `try/finally`.
+- [x] Post-review focused hydrated onboarding browser parent: **15/15 pass**, including delayed-shell, wrong-profile, CSS-hidden Overview/simulator, completed-profile reload, and storage-failure cases.
+- [x] Earlier serialized `npm test` passed **314/314 with zero skips**, and the earlier build check passed, but both predate the final review-driven test-harness hardening; they are historical baseline evidence, not final-tree verification.
+- [ ] One full serialized `npm test`, `npm run verify:build`, and `git diff --check` remain pending on the exact reviewed tree.
+- [ ] A normal push and its push-triggered Actions run remain necessary before CI can be called fixed; `.github/workflows/static.yml` remains unchanged.
+- [ ] Not performed: physical-phone checks, actual screen-reader/assistive-technology passes, other browser engines, or live-Pages DOM interaction. `README.md` and `SCOPE.md` remain accurate; neither changed because the product behavior and boundaries are unchanged.
+
+
+## Second independent review follow-up (2026-12-04)
+
+- [x] The fresh read-only review found a false-negative for a valid serialized empty onboarding store and a null-dereference risk in failure diagnostics. Both findings were verified against the store/source and addressed in the test harness.
+- [x] The readiness snapshot distinguishes normalized empty, populated, malformed, and inaccessible stores; populated data missing the expected profile cannot pass, while deliberately blocked storage remains tolerated for incomplete setup. Failure diagnostics safely handle null/non-array profile state.
+- [x] New helper regressions were run before implementation and failed on the absent helpers; the combined focused run `node --test --test-concurrency=1 --test-name-pattern='guided onboarding supports profile-scoped optional setup|profile readiness requires|readiness preserves normalized|failure diagnostics tolerate' tests/mobile-savings-geometry.test.mjs` passed **18/18, zero skipped** (including the hydrated browser parent).
+- [ ] Exact-final-tree serialized `npm test`, `npm run verify:build`, and `git diff --check` are pending.
+- [ ] Normal push and its push-triggered Pages workflow are pending; do not call CI fixed until that run passes. `.github/workflows/static.yml` remains unchanged.
+- [ ] Physical-phone, actual screen-reader/assistive-technology, other-engine, and live-Pages DOM checks remain unperformed.
+- [x] A separate regression verifies that the browser's `localStorage` property is resolved inside the readiness reader's error boundary; both valid and throwing deferred providers are covered. The focused combined command was rerun and again passed **18/18, zero skipped**.
+
+
+- [x] Independent review found that the injected reload-trace script still used an unsafe inline profile `.find()`. It now embeds the same null-safe finder used by the test; the regression compiles that exact injected expression and covers null onboarding, null/non-array `profiles`, and null entries.
+- [x] Corrected final focused command `node --test --test-concurrency=1 --test-name-pattern='guided onboarding supports profile-scoped optional setup|profile readiness requires|readiness preserves normalized|failure diagnostics tolerate|reload trace profile lookup tolerates' tests/mobile-savings-geometry.test.mjs`: **19/19 pass, zero skipped**.
+- [ ] One earlier focused execution failed in the final mobile/reduced-motion nested case with `Inspected target navigated or closed`; it passed in two subsequent 19/19 focused runs, but the failing CDP command/root cause was not identified, so this has not been declared harmless. Exact-final full checks and push-triggered CI remain pending.
+
+
+## Task 26 local verification checkpoint (2026-12-04; harness worktree based on `338c562`, before this evidence entry)
+
+This later checkpoint supersedes earlier local-check-pending entries below; it does not supersede the failed Actions run or count as CI success.
+
+- [x] Serialized `npm test`: **320/320 pass, zero failed or skipped** (171.6 seconds).
+- [x] `npm run verify:build`: passed canonical Svelte entry, five application assets, Pages base `/Business-and-Finance-Club/`, and no backend connectors in the public bundle.
+- [x] `git diff --check`: clean.
+- [x] Independent reviewer follow-up of the reload-trace fix: no actionable findings; verified the injected source is exactly the null-safe helper source compiled by the regression, including null and malformed profile cases.
+- [x] The browser-test failure `Inspected target navigated or closed` occurred once in a focused run and was not reproduced in two subsequent 19/19 runs. Its specific CDP command/root cause remains unknown; it is not labeled harmless.
+- [x] No production component, build input, or workflow changed. `README.md` and `SCOPE.md` remain unchanged.
+- [ ] A new normal push-triggered Pages workflow must pass before CI can be called fixed; the latest observed run [47266818386](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47266818386) failed before build/deploy.
+- [ ] Physical-phone, actual assistive-technology/screen-reader, other-engine, and live-Pages DOM checks remain unperformed.

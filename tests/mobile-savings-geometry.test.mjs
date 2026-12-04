@@ -8,6 +8,227 @@ import test from 'node:test';
 import { createHash } from 'node:crypto';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'vite';
+import {
+  loadOnboardingState,
+  ONBOARDING_LAST_PROFILE_KEY,
+  ONBOARDING_SCHEMA_VERSION,
+  ONBOARDING_STORAGE_KEY
+} from '../src/features/onboarding/store.js';
+
+let createPausedDocumentWaiter;
+test('paused-document wait can be cancelled without leaving a listener', async () => {
+  assert.equal(typeof createPausedDocumentWaiter, 'function', 'the pause waiter exposes a cancellation-safe helper');
+  const listeners = new Set();
+  const socketLike = {
+    addEventListener(type, listener) { if (type === 'message') listeners.add(listener); },
+    removeEventListener(type, listener) { if (type === 'message') listeners.delete(listener); }
+  };
+  const cancelled = createPausedDocumentWaiter(socketLike, 10000);
+  assert.equal(listeners.size, 1, 'a pending pause wait registers one message listener');
+  cancelled.cancel();
+  assert.equal(await cancelled.promise, null, 'cancellation settles the pending wait without rejection');
+  assert.equal(listeners.size, 0, 'cancellation detaches the message listener');
+
+  const completed = createPausedDocumentWaiter(socketLike, 10000);
+  const [listener] = listeners;
+  listener({ data: JSON.stringify({ method: 'Fetch.requestPaused', params: { requestId: 'doc-1', resourceType: 'Document' } }) });
+  assert.deepEqual(await completed.promise, { requestId: 'doc-1', resourceType: 'Document' });
+  assert.equal(listeners.size, 0, 'a matching document request also detaches the message listener');
+});
+
+createPausedDocumentWaiter = (target, timeoutMs = 5000) => {
+  let resolveWait;
+  let timeout;
+  let settled = false;
+  const promise = new Promise((resolve) => { resolveWait = resolve; });
+  const cleanup = () => {
+    clearTimeout(timeout);
+    target.removeEventListener('message', onMessage);
+  };
+  const finish = (params) => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    resolveWait(params);
+  };
+  const onMessage = (event) => {
+    let message;
+    try { message = JSON.parse(String(event.data)); } catch { return; }
+    if (message.method !== 'Fetch.requestPaused' || message.params?.resourceType !== 'Document') return;
+    finish(message.params);
+  };
+  timeout = setTimeout(() => finish(null), timeoutMs);
+  target.addEventListener('message', onMessage);
+  return { promise, cancel: () => finish(null) };
+};
+
+let matchesExpectedOnboardingProfile;
+test('profile readiness requires the expected profile and completion state', () => {
+  assert.equal(typeof matchesExpectedOnboardingProfile, 'function', 'profile readiness has an explicit storage-state predicate');
+  assert.equal(matchesExpectedOnboardingProfile(null, { status: 'loaded' }, false), false,
+    'a populated store without the expected profile cannot pass');
+  assert.equal(matchesExpectedOnboardingProfile({ completed: false }, { status: 'loaded' }, false), true);
+  assert.equal(matchesExpectedOnboardingProfile({ completed: true }, { status: 'loaded' }, false), false);
+  assert.equal(matchesExpectedOnboardingProfile({ completed: true }, { status: 'loaded' }, true), true);
+  assert.equal(matchesExpectedOnboardingProfile(null, { status: 'empty' }, false), true,
+    'a normalized empty store is a valid incomplete first run');
+  assert.equal(matchesExpectedOnboardingProfile(null, { status: 'unavailable' }, false), true,
+    'blocked storage remains tolerated for incomplete setup');
+  assert.equal(matchesExpectedOnboardingProfile(null, { status: 'invalid' }, false), false,
+    'invalid readable data is not treated as an empty first run');
+  assert.equal(matchesExpectedOnboardingProfile(null, { status: 'unavailable' }, true), false,
+    'a completed-state assertion cannot pass when storage is unreadable');
+});
+
+matchesExpectedOnboardingProfile = (profile, { status } = {}, expectedCompleted) => {
+  if (status === 'empty' || status === 'unavailable') return !expectedCompleted && !profile;
+  if (status !== 'loaded' || !profile) return false;
+  return profile?.completed === expectedCompleted;
+};
+
+let readOnboardingReadinessState;
+let findDiagnosticProfile;
+let reloadTraceProfileLookupSource;
+readOnboardingReadinessState = (storageOrGetter, onboardingKey, lastProfileKey, schemaVersion) => {
+  let storage;
+  let raw;
+  try {
+    storage = typeof storageOrGetter === 'function' ? storageOrGetter() : storageOrGetter;
+    raw = storage.getItem(onboardingKey);
+  }
+  catch { return { status: 'unavailable', profiles: [] }; }
+  if (raw === null || !String(raw).trim()) return { status: 'empty', profiles: [] };
+
+  let parsed;
+  try { parsed = JSON.parse(String(raw)); }
+  catch { return { status: 'invalid', profiles: [] }; }
+  const isRecord = Boolean(parsed) && typeof parsed === 'object' && !Array.isArray(parsed);
+  if (!Array.isArray(parsed)
+    && (!isRecord || (parsed.version !== schemaVersion && parsed.schemaVersion !== schemaVersion))) {
+    return { status: 'invalid', profiles: [] };
+  }
+  try { storage.getItem(lastProfileKey); }
+  catch { return { status: 'invalid', profiles: [] }; }
+
+  const candidates = Array.isArray(parsed) ? parsed : (Array.isArray(parsed.profiles) ? parsed.profiles : []);
+  const reservedIds = new Set([
+    'test-student', 'test-admin', 'demo-student', 'demo-admin',
+    'sample-jordan', 'sample-riley', 'sample-casey'
+  ]);
+  const seenIds = new Set();
+  const profiles = [];
+  for (const candidate of candidates) {
+    if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate) || typeof candidate.alias !== 'string') continue;
+    const id = String(candidate.id ?? '').trim().slice(0, 100);
+    if (!id || !/^[a-zA-Z0-9_-]+$/.test(id) || reservedIds.has(id) || id.startsWith('sample-') || seenIds.has(id)) continue;
+    seenIds.add(id);
+    const alias = candidate.alias.trim().slice(0, 24).trim();
+    profiles.push({ id, completed: Boolean(candidate.completed && alias) });
+    if (profiles.length >= 12) break;
+  }
+  return { status: profiles.length ? 'loaded' : 'empty', profiles };
+};
+
+test('readiness preserves normalized empty, loaded, invalid, and unavailable store states', () => {
+  assert.equal(typeof readOnboardingReadinessState, 'function', 'readiness has a store-contract reader');
+  const memoryStorage = (items, blockedKeys = []) => ({
+    getItem(key) {
+      if (blockedKeys.includes(key)) throw new Error('storage blocked');
+      return items.has(key) ? items.get(key) : null;
+    }
+  });
+
+  const serializedEmpty = memoryStorage(new Map([
+    [ONBOARDING_STORAGE_KEY, JSON.stringify({ version: 1, profiles: [] })]
+  ]));
+  assert.equal(loadOnboardingState(serializedEmpty).status, 'empty');
+  const emptyState = readOnboardingReadinessState(
+    serializedEmpty, ONBOARDING_STORAGE_KEY, ONBOARDING_LAST_PROFILE_KEY, ONBOARDING_SCHEMA_VERSION
+  );
+  assert.equal(emptyState.status, 'empty', 'a valid serialized empty profile list remains a first-run state');
+  assert.deepEqual(emptyState.profiles, []);
+  assert.equal(matchesExpectedOnboardingProfile(null, emptyState, false), true);
+  const emptyStateFromStorageGetter = readOnboardingReadinessState(
+    () => serializedEmpty, ONBOARDING_STORAGE_KEY, ONBOARDING_LAST_PROFILE_KEY, ONBOARDING_SCHEMA_VERSION
+  );
+  assert.equal(emptyStateFromStorageGetter.status, 'empty', 'the deferred localStorage provider is resolved inside the reader');
+  const unavailableStateFromStorageGetter = readOnboardingReadinessState(
+    () => { throw new Error('storage property blocked'); }, ONBOARDING_STORAGE_KEY, ONBOARDING_LAST_PROFILE_KEY,
+    ONBOARDING_SCHEMA_VERSION
+  );
+  assert.equal(unavailableStateFromStorageGetter.status, 'unavailable', 'a throwing localStorage property getter is classified as unavailable');
+  assert.equal(matchesExpectedOnboardingProfile(null, unavailableStateFromStorageGetter, false), true);
+
+  const populated = memoryStorage(new Map([
+    [ONBOARDING_STORAGE_KEY, JSON.stringify({
+      version: 1,
+      profiles: [{ id: 'practice-sample-jordan', alias: 'Jordan', completed: false }]
+    })]
+  ]));
+  assert.equal(loadOnboardingState(populated).status, 'loaded');
+  const populatedState = readOnboardingReadinessState(
+    populated, ONBOARDING_STORAGE_KEY, ONBOARDING_LAST_PROFILE_KEY, ONBOARDING_SCHEMA_VERSION
+  );
+  assert.equal(populatedState.status, 'loaded');
+  assert.equal(matchesExpectedOnboardingProfile(null, populatedState, false), false,
+    'a populated store missing the expected profile cannot pass readiness');
+
+  const malformed = memoryStorage(new Map([[ONBOARDING_STORAGE_KEY, 'not JSON']]));
+  assert.equal(loadOnboardingState(malformed).status, 'invalid');
+  const invalidState = readOnboardingReadinessState(
+    malformed, ONBOARDING_STORAGE_KEY, ONBOARDING_LAST_PROFILE_KEY, ONBOARDING_SCHEMA_VERSION
+  );
+  assert.equal(invalidState.status, 'invalid');
+  assert.equal(matchesExpectedOnboardingProfile(null, invalidState, false), false,
+    'malformed readable storage is not treated as an empty first run');
+
+  const unavailable = memoryStorage(new Map(), [ONBOARDING_STORAGE_KEY]);
+  assert.equal(loadOnboardingState(unavailable).status, 'invalid', 'the store classifies a thrown key read as invalid');
+  assert.equal(loadOnboardingState({}).status, 'unavailable', 'the store reserves unavailable for a missing storage backend');
+  const unavailableState = readOnboardingReadinessState(
+    unavailable, ONBOARDING_STORAGE_KEY, ONBOARDING_LAST_PROFILE_KEY, ONBOARDING_SCHEMA_VERSION
+  );
+  assert.equal(unavailableState.status, 'unavailable');
+  assert.equal(matchesExpectedOnboardingProfile(null, unavailableState, false), true,
+    'incomplete setup remains supported when storage is deliberately blocked');
+  assert.equal(matchesExpectedOnboardingProfile(null, unavailableState, true), false);
+
+  const completedStore = memoryStorage(new Map([
+    [ONBOARDING_STORAGE_KEY, JSON.stringify({
+      version: 1,
+      profiles: [{ id: 'practice-test-student', alias: 'Maya', completed: true }]
+    })]
+  ]));
+  const completedState = readOnboardingReadinessState(
+    completedStore, ONBOARDING_STORAGE_KEY, ONBOARDING_LAST_PROFILE_KEY, ONBOARDING_SCHEMA_VERSION
+  );
+  const completedProfile = completedState.profiles.find(({ id }) => id === 'practice-test-student');
+  assert.equal(matchesExpectedOnboardingProfile(completedProfile, completedState, true), true);
+  assert.equal(matchesExpectedOnboardingProfile(completedProfile, completedState, false), false);
+});
+
+test('reload trace profile lookup tolerates null and malformed onboarding data', () => {
+  const inlineTraceLookup = new Function('onboarding', 'memberId', `return ${reloadTraceProfileLookupSource};`);
+  assert.equal(inlineTraceLookup(null, 'test-student'), null);
+  assert.equal(inlineTraceLookup({ profiles: null }, 'test-student'), null);
+  assert.equal(inlineTraceLookup({ profiles: { id: 'practice-test-student' } }, 'test-student'), null);
+  assert.equal(inlineTraceLookup({ profiles: [null] }, 'test-student'), null);
+});
+
+test('failure diagnostics tolerate null and malformed onboarding profile records', () => {
+  assert.equal(typeof findDiagnosticProfile, 'function', 'diagnostic profile lookup is defensive');
+  assert.equal(findDiagnosticProfile(null, 'test-student'), null);
+  assert.equal(findDiagnosticProfile({ profiles: null }, 'test-student'), null);
+  const expected = { id: 'practice-test-student', completed: true };
+  assert.equal(findDiagnosticProfile({ profiles: [null, expected] }, 'test-student'), expected);
+});
+
+findDiagnosticProfile = (onboarding, memberId) => {
+  if (!Array.isArray(onboarding?.profiles)) return null;
+  const expectedId = `practice-${memberId}`;
+  return onboarding.profiles.find((item) => item?.id === expectedId) ?? null;
+};
+reloadTraceProfileLookupSource = `(${findDiagnosticProfile.toString()})(onboarding, memberId)`;
 
 function findChromium() {
   const candidates = [
@@ -1163,10 +1384,76 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
     const demoKey = 'mh-orbs-local-demo-v1';
     const lookKey = 'mh-orbs-product-look-studio:v1';
     const failureFlag = '__mh_orbs_test_block_onboarding_storage';
+    const reloadTraceKey = '__mh_orbs_onboarding_reload_trace';
+    const reloadTraceArmKey = '__mh_orbs_onboarding_reload_trace_armed';
 
     await send('Page.enable');
     await send('Runtime.enable');
     await send('Network.enable');
+    const reloadTraceScript = await send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        const traceKey = ${JSON.stringify(reloadTraceKey)};
+        const armKey = ${JSON.stringify(reloadTraceArmKey)};
+        try {
+          if (sessionStorage.getItem(armKey) !== '1') return;
+          sessionStorage.removeItem(armKey);
+        } catch { return; }
+        const capture = (cause, detail = null) => {
+          let demo = null;
+          let onboarding = null;
+          try { demo = JSON.parse(localStorage.getItem('mh-orbs-local-demo-v1') || 'null'); } catch {}
+          try { onboarding = JSON.parse(localStorage.getItem('mh-orbs-onboarding-profiles:v1') || '{}'); } catch {}
+          const memberId = demo?.active_member_id ?? null;
+          const profile = ${reloadTraceProfileLookupSource};
+          const simulator = document.querySelector('#overview-simulator');
+          const overview = document.querySelector('#overview-page');
+          let rows = [];
+          try { rows = JSON.parse(sessionStorage.getItem(traceKey) || '[]'); } catch {}
+          rows.push({
+            cause, detail, at: Math.round(performance.now()), readyState: document.readyState,
+            url: location.href, shell: Boolean(document.querySelector('.app-shell')),
+            overviewPresent: Boolean(overview), overviewHidden: overview?.hidden ?? null,
+            currentMember: document.querySelector('#demo-persona-select')?.value ?? null,
+            demoMemberId: memberId,
+            profileId: document.querySelector('#profile-id')?.textContent?.trim() ?? null,
+            profileCompleted: profile?.completed ?? null,
+            stage: overview?.querySelector('[data-onboarding-step]')?.getAttribute('data-onboarding-step') ?? null,
+            editPresent: Boolean(document.querySelector('#onboarding-status-card #onboarding-edit')),
+            simulatorHidden: simulator?.hidden ?? null,
+            simulatorDisplay: simulator ? getComputedStyle(simulator).display : null,
+            serviceWorkerController: navigator.serviceWorker?.controller?.scriptURL ?? null
+          });
+          sessionStorage.setItem(traceKey, JSON.stringify(rows.slice(-40)));
+        };
+        const observer = new MutationObserver((records) => {
+          const shellOrOverviewChanged = records.some(({ target, addedNodes, removedNodes, attributeName }) => {
+            const nodes = [target, ...addedNodes, ...removedNodes]
+              .filter((node) => node?.nodeType === Node.ELEMENT_NODE);
+            return nodes.some((node) => node.matches('.app-shell, #overview-page, #overview-simulator')
+              || node.querySelector('.app-shell, #overview-page, #overview-simulator'))
+              || (attributeName === 'hidden' && target?.closest?.('#overview-page'));
+          });
+          if (shellOrOverviewChanged) capture('mutation');
+        });
+        const observe = () => {
+          if (document.documentElement) observer.observe(document.documentElement, {
+            subtree: true, childList: true, attributes: true, attributeFilter: ['hidden']
+          });
+          capture('dom-ready');
+        };
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', observe, { once: true });
+        else observe();
+        window.addEventListener('mh-orbs:member-changed', (event) => capture('member-change', event.detail?.memberId));
+        window.addEventListener('mh-orbs:page-change', (event) => capture('page-change', event.detail?.page));
+        window.addEventListener('mh-orbs:sw-controller-changed', () => capture('sw-controller-change'));
+        window.addEventListener('error', (event) => capture('window-error', {
+          message: event.message, filename: event.filename, line: event.lineno, column: event.colno
+        }), true);
+        window.addEventListener('unhandledrejection', (event) => capture('unhandled-rejection',
+          String(event.reason?.stack ?? event.reason)), true);
+        for (const offset of [10, 50, 100, 250, 500, 1000]) setTimeout(() => capture('t+' + offset + 'ms'), offset);
+      })();`
+    });
     await send('Emulation.setDeviceMetricsOverride', {
       width: 390,
       height: 844,
@@ -1253,9 +1540,89 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
       const element = document.querySelector(${JSON.stringify(selector)});
       return Boolean(element && !element.hidden && getComputedStyle(element).display !== 'none');
     })()`);
-    const waitForOverviewReady = async (expectedSelector = '[data-onboarding-step="welcome"]', expectedSimulatorVisible = false) => waitForValue(
-      `(() => { const page = document.querySelector('#overview-page'); const select = document.querySelector('#demo-persona-select'); const status = document.querySelector('#portal-status'); const expected = page?.querySelector(${JSON.stringify(expectedSelector)}); const simulator = document.querySelector('#overview-simulator'); const isVisible = (element) => Boolean(element && !element.hidden && getComputedStyle(element).display !== 'none'); return Boolean(page && select?.options.length >= 5 && document.querySelector('#profile-id') && status?.textContent.includes('LOCAL LEARNING SIMULATION') && isVisible(expected) && simulator && isVisible(simulator) === ${JSON.stringify(expectedSimulatorVisible)}); })()`,
-      `the actual Overview route, local profile controller, visible expected state ${expectedSelector}, and simulator visibility ${expectedSimulatorVisible} should hydrate`
+    const armReloadTrace = async () => evaluate(send, `(() => {
+      sessionStorage.setItem(${JSON.stringify(reloadTraceArmKey)}, '1');
+      sessionStorage.setItem(${JSON.stringify(reloadTraceKey)}, '[]');
+      return true;
+    })()`);
+    const readReloadTrace = async () => evaluate(send,
+      `JSON.parse(sessionStorage.getItem(${JSON.stringify(reloadTraceKey)}) || '[]')`);
+    const readOverviewState = async () => evaluate(send, `(() => {
+      let demo = null;
+      let onboarding = null;
+      try { demo = JSON.parse(localStorage.getItem(${JSON.stringify(demoKey)}) || 'null'); } catch {}
+      try { onboarding = JSON.parse(localStorage.getItem(${JSON.stringify(onboardingKey)}) || '{}'); } catch {}
+      const memberId = demo?.active_member_id ?? null;
+      const profile = (${findDiagnosticProfile.toString()})(onboarding, memberId);
+      const simulator = document.querySelector('#overview-simulator');
+      const overview = document.querySelector('#overview-page');
+      return {
+        url: location.href, readyState: document.readyState,
+        shell: Boolean(document.querySelector('.app-shell')),
+        overviewPresent: Boolean(overview), overviewHidden: overview?.hidden ?? null,
+        currentMember: document.querySelector('#demo-persona-select')?.value ?? null,
+        demoMemberId: memberId, profileId: document.querySelector('#profile-id')?.textContent?.trim() ?? null,
+        profileCompleted: profile?.completed ?? null,
+        stage: overview?.querySelector('[data-onboarding-step]')?.getAttribute('data-onboarding-step') ?? null,
+        editPresent: Boolean(document.querySelector('#onboarding-status-card #onboarding-edit')),
+        simulatorHidden: simulator?.hidden ?? null,
+        simulatorDisplay: simulator ? getComputedStyle(simulator).display : null,
+        serviceWorkerController: navigator.serviceWorker?.controller?.scriptURL ?? null
+      };
+    })()`);
+    const waitForOverviewReady = async (
+      expectedSelector = '[data-onboarding-step="welcome"]',
+      expectedSimulatorVisible = false,
+      expectedMemberId = 'test-student',
+      expectedProfileCompleted = false
+    ) => waitForValue(
+      `(() => {
+        const shell = document.querySelector('.app-shell');
+        const page = document.querySelector('#overview-page');
+        const route = new URL(location.href).searchParams.get('page');
+        const select = document.querySelector('#demo-persona-select');
+        const status = document.querySelector('#portal-status');
+        const profileMarker = document.querySelector('#profile-id');
+        let demo = {};
+        try { demo = JSON.parse(localStorage.getItem(${JSON.stringify(demoKey)}) || '{}'); } catch {}
+        const setupState = (${readOnboardingReadinessState.toString()})(
+          () => localStorage,
+          ${JSON.stringify(onboardingKey)},
+          ${JSON.stringify(onboardingLastKey)},
+          ${JSON.stringify(ONBOARDING_SCHEMA_VERSION)}
+        );
+        const profile = setupState.profiles.find((item) => item.id === 'practice-' + ${JSON.stringify(expectedMemberId)});
+        const profileStateMatches = (${matchesExpectedOnboardingProfile.toString()})(
+          profile,
+          setupState,
+          ${JSON.stringify(expectedProfileCompleted)}
+        );
+        const expected = page?.querySelector(${JSON.stringify(expectedSelector)});
+        const simulator = document.querySelector('#overview-simulator');
+        const isVisible = (element) => {
+          if (!element || element.hidden) return false;
+          const style = getComputedStyle(element);
+          const rect = element.getBoundingClientRect();
+          return style.display !== 'none'
+            && style.visibility !== 'hidden'
+            && style.visibility !== 'collapse'
+            && rect.width > 0 && rect.height > 0;
+        };
+        return Boolean(
+          shell && isVisible(shell)
+          && route === 'overview'
+          && page && page.dataset.portalPage === 'overview' && isVisible(page)
+          && select?.options.length >= 5
+          && select.value === ${JSON.stringify(expectedMemberId)}
+          && demo.active_member_id === ${JSON.stringify(expectedMemberId)}
+          && profileMarker?.textContent.trim() === ${JSON.stringify(expectedMemberId)}
+          && profileStateMatches
+          && status?.textContent.includes('LOCAL LEARNING SIMULATION')
+          && isVisible(expected)
+          && simulator && isVisible(simulator) === ${JSON.stringify(expectedSimulatorVisible)}
+        );
+      })()`,
+      `the visible app shell, active Overview route, profile ${expectedMemberId} (completed: ${expectedProfileCompleted}), expected state ${expectedSelector}, and simulator visibility ${expectedSimulatorVisible} should hydrate`
     );
     const resetOnboarding = async () => {
       await evaluate(send, `(() => {
@@ -1269,6 +1636,7 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
         }
         return true;
       })()`);
+      await armReloadTrace();
       await send('Page.reload', { ignoreCache: true });
       await waitForOverviewReady('[data-onboarding-step="welcome"]');
     };
@@ -1322,6 +1690,143 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
 
     await waitForOverviewReady('[data-onboarding-step="welcome"]');
 
+    await t.test('Overview readiness waits for the delayed app shell', async () => {
+      await resetOnboarding();
+      await evaluate(send, `(() => {
+        const shell = document.querySelector('.app-shell');
+        if (!shell) throw new Error('The test needs the mounted shell before delaying it');
+        shell.dataset.testDelayedShellMount = '1';
+        shell.classList.remove('app-shell');
+        return true;
+      })()`);
+
+      let readiness;
+      let returnedBeforeShellMount;
+      try {
+        readiness = waitForOverviewReady('[data-onboarding-step="welcome"]').then(() => true, () => false);
+        returnedBeforeShellMount = await Promise.race([
+          readiness,
+          delay(100).then(() => false)
+        ]);
+        assert.equal(returnedBeforeShellMount, false,
+          'readiness must not return while the app shell has not mounted');
+      } finally {
+        await evaluate(send, `(() => {
+          const shell = document.querySelector('[data-test-delayed-shell-mount]');
+          if (!shell) return false;
+          shell.classList.add('app-shell');
+          delete shell.dataset.testDelayedShellMount;
+          return true;
+        })()`);
+      }
+      assert.equal(await readiness, true, 'readiness completes after the app shell mounts');
+    });
+
+    await t.test('Overview readiness waits for the expected visible profile state', async () => {
+      await resetOnboarding();
+      const originalProfileState = await evaluate(send, `(() => {
+        const select = document.querySelector('#demo-persona-select');
+        const profile = document.querySelector('#profile-id');
+        const serializedDemo = localStorage.getItem(${JSON.stringify(demoKey)});
+        const demo = JSON.parse(serializedDemo || 'null');
+        if (!select || !profile || !demo) throw new Error('The test needs an active local profile');
+        const previous = { serializedDemo, selectedMember: select.value, profileId: profile.textContent };
+        demo.active_member_id = 'sample-jordan';
+        localStorage.setItem(${JSON.stringify(demoKey)}, JSON.stringify(demo));
+        select.value = 'sample-jordan';
+        profile.textContent = 'sample-jordan';
+        return previous;
+      })()`);
+      let mismatchedProfileReadiness;
+      let readyBeforeExpectedProfile;
+      try {
+        mismatchedProfileReadiness = waitForOverviewReady(
+          '[data-onboarding-step="welcome"]', false, 'test-student'
+        ).then(() => true, () => false);
+        readyBeforeExpectedProfile = await Promise.race([
+          mismatchedProfileReadiness,
+          delay(100).then(() => false)
+        ]);
+      } finally {
+        await evaluate(send, `(() => {
+          localStorage.setItem(${JSON.stringify(demoKey)}, ${JSON.stringify(originalProfileState.serializedDemo)});
+          document.querySelector('#demo-persona-select').value = ${JSON.stringify(originalProfileState.selectedMember)};
+          document.querySelector('#profile-id').textContent = ${JSON.stringify(originalProfileState.profileId)};
+          return true;
+        })()`);
+      }
+      assert.equal(await mismatchedProfileReadiness, true, 'readiness resumes after the expected profile is restored');
+
+      const hiddenOverviewStyleId = '__mh_orbs_test_hide_overview';
+      await evaluate(send, `(() => {
+        const style = document.createElement('style');
+        style.id = ${JSON.stringify(hiddenOverviewStyleId)};
+        style.textContent = '#overview-page { display: none !important; }';
+        document.head.append(style);
+        return true;
+      })()`);
+      let hiddenOverviewReadiness;
+      let readyBeforeOverviewVisible;
+      try {
+        hiddenOverviewReadiness = waitForOverviewReady(
+          '[data-onboarding-step="welcome"]', false, 'test-student'
+        ).then(() => true, () => false);
+        readyBeforeOverviewVisible = await Promise.race([
+          hiddenOverviewReadiness,
+          delay(100).then(() => false)
+        ]);
+      } finally {
+        await evaluate(send, `document.getElementById(${JSON.stringify(hiddenOverviewStyleId)})?.remove(); true`);
+      }
+      assert.equal(await hiddenOverviewReadiness, true, 'readiness resumes after Overview becomes visible');
+      assert.deepEqual(
+        [readyBeforeExpectedProfile, readyBeforeOverviewVisible],
+        [false, false],
+        'readiness must reject a different active profile and an Overview hidden by CSS'
+      );
+    });
+
+    await t.test('reload readiness does not accept the previous document', async () => {
+      const previousTimeOrigin = await evaluate(send, 'performance.timeOrigin');
+      let pausedRequest;
+      let reloadCommand;
+      let readiness;
+      let fetchEnableAttempted = false;
+      const pausedDocument = createPausedDocumentWaiter(socket);
+      try {
+        fetchEnableAttempted = true;
+        await send('Fetch.enable', {
+          patterns: [{ urlPattern: `${appUrl}*`, resourceType: 'Document', requestStage: 'Request' }]
+        });
+        reloadCommand = send('Page.reload', { ignoreCache: true });
+        await reloadCommand;
+        readiness = waitForOverviewReady('[data-onboarding-step="welcome"]').then(() => true, () => false);
+        const readyBeforeDocumentResponse = await Promise.race([
+          readiness,
+          delay(100).then(() => false)
+        ]);
+        pausedRequest = await pausedDocument.promise;
+        assert.ok(pausedRequest?.requestId, 'Chromium pauses the reloaded document request');
+        assert.equal(
+          readyBeforeDocumentResponse,
+          false,
+          'the onboarding readiness check must not accept the pre-reload page while navigation is paused'
+        );
+      } finally {
+        pausedDocument.cancel();
+        const requestToContinue = pausedRequest ?? await pausedDocument.promise;
+        if (requestToContinue?.requestId) {
+          await send('Fetch.continueRequest', { requestId: requestToContinue.requestId }).catch(() => {});
+        }
+        if (fetchEnableAttempted) await send('Fetch.disable').catch(() => {});
+        await reloadCommand?.catch(() => {});
+        await readiness;
+      }
+      await waitForOverviewReady('[data-onboarding-step="welcome"]');
+      assert.notEqual(await evaluate(send, 'performance.timeOrigin'), previousTimeOrigin,
+        'the ready state after reload must belong to a new document');
+    });
+
     await t.test('welcome stays inside Overview with privacy and shell navigation', async () => {
       await resetOnboarding();
       const snapshot = await evaluate(send, `(() => {
@@ -1335,13 +1840,19 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
           stage: document.querySelector('#overview-page [data-onboarding-step]')?.getAttribute('data-onboarding-step') ?? null,
           insideOverview: Boolean(welcome && welcome.closest('#overview-page')),
           shell: Boolean(shell),
+          url: location.href,
+          readyState: document.readyState,
+          overviewHidden: document.querySelector('#overview-page')?.hidden ?? null,
+          currentMember: document.querySelector('#demo-persona-select')?.value ?? null,
+          simulatorHidden: document.querySelector('#overview-simulator')?.hidden ?? null,
+          serviceWorkerController: navigator.serviceWorker?.controller?.scriptURL ?? null,
           topBar: Boolean(shell?.querySelector('header')),
           nav: Boolean(document.querySelector('#portal-nav') && document.querySelector('.mobile-bottom-nav')),
           privacy,
           fields
         };
       })()`);
-      assert.equal(snapshot.shell, true, 'the app shell stays mounted');
+      assert.equal(snapshot.shell, true, `the app shell stays mounted; ${JSON.stringify({ snapshot, reloadTrace: await readReloadTrace() })}`);
       assert.equal(snapshot.nav, true, 'persistent navigation remains available');
       assert.equal(snapshot.insideOverview, true, 'the Welcome stage is mounted inside Overview');
       assert.equal(snapshot.stage, 'welcome', `the student sees the Welcome stage first; got ${JSON.stringify(snapshot)}`);
@@ -1527,10 +2038,44 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
         `Boolean(document.querySelector('#overview-simulator') && !document.querySelector('#overview-simulator').hidden && getComputedStyle(document.querySelector('#overview-simulator')).display !== 'none')`,
         'Finish returns directly to the Overview simulator'
       );
+      await armReloadTrace();
       await send('Page.reload', { ignoreCache: true });
-      await waitForOverviewReady('#onboarding-status-card #onboarding-edit', true);
+      await waitForOverviewReady('#onboarding-status-card #onboarding-edit', true, 'test-student', true);
+      const hiddenSimulatorStyleId = '__mh_orbs_test_hide_simulator';
+      await evaluate(send, `(() => {
+        const style = document.createElement('style');
+        style.id = ${JSON.stringify(hiddenSimulatorStyleId)};
+        style.textContent = '#overview-simulator { visibility: hidden !important; }';
+        document.head.append(style);
+        return true;
+      })()`);
+      let completedProfileReadiness;
+      let readyBeforeSimulatorVisible;
+      try {
+        completedProfileReadiness = waitForOverviewReady(
+          '#onboarding-status-card #onboarding-edit', true, 'test-student', true
+        ).then(() => true, () => false);
+        readyBeforeSimulatorVisible = await Promise.race([
+          completedProfileReadiness,
+          delay(100).then(() => false)
+        ]);
+      } finally {
+        await evaluate(send, `document.getElementById(${JSON.stringify(hiddenSimulatorStyleId)})?.remove(); true`);
+      }
+      assert.equal(await completedProfileReadiness, true,
+        'readiness resumes when the completed-profile simulator is visible');
+      assert.equal(readyBeforeSimulatorVisible, false,
+        'readiness must not return while the completed-profile simulator is CSS-hidden');
       assert.equal(await currentStage(), null, 'a completed profile does not reopen the wizard on reload');
-      assert.equal(await visible('#overview-simulator'), true);
+      const simulatorVisibleAfterReload = await visible('#overview-simulator');
+      const completionReloadTrace = await readReloadTrace();
+      if (process.env.MH_ORBS_TRACE_ONBOARDING === '1') {
+        console.error(`MH_ORBS_COMPLETION_RELOAD_TRACE ${JSON.stringify(completionReloadTrace)}`);
+      }
+      const simulatorFailureDetails = simulatorVisibleAfterReload
+        ? 'the completed profile keeps the Overview simulator visible'
+        : `the completed profile keeps the Overview simulator visible; ${JSON.stringify({ state: await readOverviewState(), reloadTrace: completionReloadTrace })}`;
+      assert.equal(simulatorVisibleAfterReload, true, simulatorFailureDetails);
       assert.equal(await visible('#onboarding-edit'), true, 'Edit setup stays available on the Overview');
       await click('#onboarding-edit');
       await waitForStage('personalization');
@@ -1668,7 +2213,7 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
         return true;
       })()`);
       await send('Page.reload', { ignoreCache: true });
-      await waitForOverviewReady('#onboarding-status-card #onboarding-edit', true);
+      await waitForOverviewReady('#onboarding-status-card #onboarding-edit', true, 'test-student', true);
       assert.equal(await currentStage(), null, 'completed setup stays on the dashboard until Edit setup is selected');
       await click('#onboarding-edit');
       await waitForStage('personalization');
