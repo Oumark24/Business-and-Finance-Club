@@ -227,11 +227,19 @@ export function loadOnboardingState(storage) {
 export function saveOnboardingState(value, storage) {
   const state = normalizeOnboardingState(value);
   const backend = resolveStorage(storage);
-  if (!backend || typeof backend.setItem !== 'function') return { ok: false, state, error: 'storage-unavailable' };
+  if (!backend || typeof backend.setItem !== 'function' || typeof backend.getItem !== 'function') {
+    return { ok: false, state, error: 'storage-unavailable' };
+  }
   try {
     backend.setItem(ONBOARDING_STORAGE_KEY, JSON.stringify({ version: ONBOARDING_SCHEMA_VERSION, profiles: state.profiles }));
     if (state.lastProfileId) backend.setItem(ONBOARDING_LAST_PROFILE_KEY, state.lastProfileId);
     else if (typeof backend.removeItem === 'function') backend.removeItem(ONBOARDING_LAST_PROFILE_KEY);
+    const confirmed = loadOnboardingState(backend);
+    const profilesMatch = JSON.stringify(confirmed.state.profiles) === JSON.stringify(state.profiles);
+    const expectedStatus = state.profiles.length ? 'loaded' : 'empty';
+    if (confirmed.status !== expectedStatus || !profilesMatch) {
+      return { ok: false, state, error: 'storage-unconfirmed' };
+    }
     return { ok: true, state };
   } catch {
     return { ok: false, state, error: 'storage-unavailable' };

@@ -1501,8 +1501,10 @@ test('guided onboarding enforces profile-scoped required setup', { timeout: 1800
           return getItem.call(this, key);
         };
         Storage.prototype.setItem = function (key, value) {
-          if (this === window.localStorage && blocked.has(String(key)) && window.sessionStorage.getItem(flag) === '1') {
-            throw new DOMException('Onboarding storage is blocked for this test.', 'SecurityError');
+          if (this === window.localStorage && blocked.has(String(key))) {
+            const mode = window.sessionStorage.getItem(flag);
+            if (mode === '1') throw new DOMException('Onboarding storage is blocked for this test.', 'SecurityError');
+            if (mode === 'noop') return;
           }
           return setItem.call(this, key, value);
         };
@@ -2290,6 +2292,47 @@ test('guided onboarding enforces profile-scoped required setup', { timeout: 1800
       assert.deepEqual(blockedAfterFailure, {
         page: 'overview', urlPage: 'overview', stage: 'review', dialogOpen: true, simulatorVisible: false
       }, 'an unsaved setup remains locked even after a route request');
+    });
+
+    await t.test('silentNoOpOnboardingWritesNeverShowCompletionOrUnlockRoutes', async () => {
+      await resetOnboarding();
+      await assertWelcome();
+      await evaluate(send, `sessionStorage.setItem(${JSON.stringify(failureFlag)}, 'noop'); true`);
+      await reloadAndWaitForOverview('[data-onboarding-step="welcome"]');
+      await assertWelcome();
+      await moveToStage('personalization');
+      await fill('#onboarding-alias', 'No-op draft');
+      await click('#onboarding-continue');
+      await waitForStage('goals');
+      await click('#onboarding-continue');
+      await waitForStage('preferences');
+      await click('#onboarding-continue');
+      await waitForStage('review');
+      await click('#onboarding-finish');
+      await delay(80);
+
+      const failedFinish = await evaluate(send, `({
+        stage: document.querySelector('#overview-page [data-onboarding-step]')?.getAttribute('data-onboarding-step') ?? null,
+        saveState: document.querySelector('[data-onboarding-save-state]')?.getAttribute('data-onboarding-save-state') ?? null,
+        message: document.querySelector('.onboarding-message')?.textContent ?? '',
+        dialogOpen: document.querySelector('#onboarding-dialog')?.open ?? false
+      })`);
+      assert.notEqual(failedFinish.stage, 'complete', 'a silent no-op write never displays the completion stage');
+      assert.equal(failedFinish.saveState, 'unsaved', 'the profile stays marked as unconfirmed');
+      assert.match(failedFinish.message, /could not be confirmed as saved/i);
+      assert.equal(failedFinish.dialogOpen, true, 'the onboarding modal remains open');
+
+      await click('#mobile-bottom-nav [data-portal-target="savings"]');
+      const blockedAfterNoOp = await evaluate(send, `({
+        page: document.documentElement.dataset.currentPage,
+        urlPage: new URL(location.href).searchParams.get('page'),
+        stage: document.querySelector('#overview-page [data-onboarding-step]')?.getAttribute('data-onboarding-step') ?? null,
+        dialogOpen: document.querySelector('#onboarding-dialog')?.open ?? false,
+        simulatorVisible: Boolean(document.querySelector('#overview-simulator') && !document.querySelector('#overview-simulator').hidden)
+      })`);
+      assert.deepEqual(blockedAfterNoOp, {
+        page: 'overview', urlPage: 'overview', stage: 'review', dialogOpen: true, simulatorVisible: false
+      }, 'a silent no-op write cannot unlock a non-Overview route');
     });
 
     await t.test('profileSwitchKeepsVolatileDraftUnderOriginalProfile', async () => {

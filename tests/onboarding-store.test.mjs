@@ -128,6 +128,15 @@ test('unavailable browser storage returns an explicit non-persistence result', (
   assert.deepEqual(loaded.state, { profiles: [], lastProfileId: null });
 });
 
+test('a silent no-op write is not reported as persisted', () => {
+  const storage = { getItem() { return null; }, setItem() {} };
+  const saved = saveOnboardingState({ profiles: [completeProfile()], lastProfileId: 'practice-one' }, storage);
+
+  assert.equal(saved.ok, false);
+  assert.equal(saved.error, 'storage-unconfirmed');
+  assert.equal(loadOnboardingState(storage).status, 'empty');
+});
+
 test('a profile without a nickname cannot be marked complete', () => {
   assert.equal(createPracticeProfile({ id: 'practice-empty', completed: true }).completed, false);
 });
