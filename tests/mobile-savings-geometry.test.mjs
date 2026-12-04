@@ -854,6 +854,83 @@ async function evaluate(send, expression) {
   return response.result.value;
 }
 
+const NAVIGATION_RACE_MESSAGES = [
+  'Inspected target navigated or closed',
+  'Execution context was destroyed',
+  'Cannot find context with specified id'
+];
+
+function isNavigationRaceError(error) {
+  const message = String(error?.message ?? '');
+  return NAVIGATION_RACE_MESSAGES.some((expected) => message.includes(expected));
+}
+
+// Readiness polls deliberately run while Chrome replaces a document after reload.
+// A Runtime.evaluate issued across that boundary is rejected even though the next
+// document is still loading normally, so retry only that navigation race inside
+// the caller's existing attempt budget. Product/runtime failures still throw.
+async function pollUntil(send, expression, description, predicate = Boolean, {
+  attempts = 160,
+  intervalMs = 50
+} = {}) {
+  let value;
+  let navigationError = null;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      value = await evaluate(send, expression);
+      navigationError = null;
+    } catch (error) {
+      if (!isNavigationRaceError(error)) throw error;
+      navigationError = error;
+      if (attempt + 1 < attempts) await delay(intervalMs);
+      continue;
+    }
+    if (predicate(value)) return value;
+    if (attempt + 1 < attempts) await delay(intervalMs);
+  }
+  if (navigationError) {
+    throw new Error(`${description}; the document did not settle after navigation: ${navigationError.message}`);
+  }
+  assert.fail(`${description}; last value was ${JSON.stringify(value)}`);
+}
+
+test('readiness polling retries across a document navigation race', async () => {
+  let calls = 0;
+  const send = async () => {
+    calls += 1;
+    if (calls === 1) throw new Error('Inspected target navigated or closed');
+    return { result: { value: calls < 3 ? 'loading' : 'ready' } };
+  };
+  assert.equal(
+    await pollUntil(send, 'ignored', 'the new document should hydrate', (value) => value === 'ready',
+      { attempts: 5, intervalMs: 0 }),
+    'ready'
+  );
+  assert.equal(calls, 3, 'the previous document rejection is retried instead of failing the test');
+});
+
+test('readiness polling preserves real evaluation failures', async () => {
+  const send = async () => {
+    throw new Error('ReferenceError: brokenProductState is not defined');
+  };
+  await assert.rejects(
+    () => pollUntil(send, 'ignored', 'the new document should hydrate', Boolean,
+      { attempts: 2, intervalMs: 0 }),
+    /brokenProductState/
+  );
+});
+
+test('readiness polling reports a document that never settles', async () => {
+  const send = async () => {
+    throw new Error('Execution context was destroyed');
+  };
+  await assert.rejects(
+    () => pollUntil(send, 'ignored', 'the new document should hydrate', Boolean,
+      { attempts: 3, intervalMs: 0 }),
+    /did not settle after navigation/
+  );
+});
+
 async function revealOverviewSimulator(send) {
   for (let attempt = 0; attempt < 120; attempt += 1) {
     const state = await evaluate(send, `(() => {
@@ -1518,15 +1595,8 @@ test('guided onboarding enforces profile-scoped required setup', { timeout: 1800
     });
     await send('Page.navigate', { url: appUrl });
 
-    const waitForValue = async (expression, description, predicate = Boolean) => {
-      let value;
-      for (let attempt = 0; attempt < 160; attempt += 1) {
-        value = await evaluate(send, expression);
-        if (predicate(value)) return value;
-        await delay(50);
-      }
-      assert.fail(`${description}; last value was ${JSON.stringify(value)}`);
-    };
+    const waitForValue = (expression, description, predicate = Boolean) =>
+      pollUntil(send, expression, description, predicate);
     const waitForStage = async (expected) => waitForValue(
       `document.querySelector('#overview-page [data-onboarding-step]')?.getAttribute('data-onboarding-step') ?? null`,
       `the guided setup should reach ${expected}`,
