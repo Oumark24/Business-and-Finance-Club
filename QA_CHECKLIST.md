@@ -316,4 +316,12 @@ This later checkpoint supersedes earlier local-check-pending entries below; it d
 - [x] Verified: local hydrated headless Chromium/CDP behavior and controller-level route/storage boundaries.
 - [ ] Not verified: physical iOS/Android devices, native safe-area inset values, real Safari/Android Chrome, or real assistive-technology/screen-reader behavior. Injected Chromium profiles are not native-device evidence.
 - [x] Independent whole-change review completed; its Important finding was fixed in `58c3983`. A historical test-name wording Minor is deferred.
-- [ ] Normal push and the naturally triggered Pages result remain pending Task 3. The preceding Task 28 run [47350811436](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47350811436) failed for an undetermined reason and was not retried, cancelled, or manually dispatched; it is not evidence for Task 29.
+- [x] Pre-push note (historical): before Task 29's push, the normal push and Pages result were pending. The preceding Task 28 run [47350811436](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47350811436) was read-only observed as failed (cause undetermined); it was not retried, cancelled, or manually dispatched and is not evidence for Task 29. The Task 29 result is recorded below.
+
+
+### Task 29 post-push Pages workflow result (2026-12-04)
+
+- [x] The authorized normal, non-force push advanced `main` from `7d37c1c` to `6154daa`. The naturally triggered [Pages workflow run 47372611308](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47372611308) for commit `6154daa` completed with **failure**: the `build` job failed and `deploy` was skipped.
+- [x] GitHub Actions reported **334 passed, 2 failed, 0 skipped of 336**. One nested hydrated-browser subtest, `guidedSetupFitsMobileAndHonorsReducedMotion`, failed with `Inspected target navigated or closed` at `tests/mobile-savings-geometry.test.mjs:569`; its parent `guided onboarding enforces profile-scoped required setup` was also marked failed. The two reported failures are the child and its parent.
+- [ ] The browser-target closure's root cause remains undetermined. The local post-fix suite (336/336) and `npm run verify:build` had passed; this Actions run is not green and does not verify deployment. No source fix or workflow retry was made. Run `47350811436` was not retried, cancelled, or manually dispatched.
+- [ ] Physical iOS/Android, native inset behavior, real assistive technology, other browser engines, and live-Pages DOM interaction remain unverified.
