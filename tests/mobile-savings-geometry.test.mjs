@@ -312,11 +312,31 @@ async function connectToPage(browserEndpoint, timeoutMs = 5000) {
   }
   assert.ok(pageTarget?.webSocketDebuggerUrl, `Chromium opened a page target within ${timeoutMs}ms`);
 
+  const socketOpenTimeoutMessage = `Chromium DevTools WebSocket did not open within ${timeoutMs}ms readiness deadline`;
+  if (Date.now() >= deadline) throw new Error(socketOpenTimeoutMessage);
   const socket = new WebSocket(pageTarget.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    socket.addEventListener('open', resolve, { once: true });
-    socket.addEventListener('error', reject, { once: true });
-  });
+  let socketOpenTimeout;
+  let onSocketOpen;
+  let onSocketError;
+  try {
+    await new Promise((resolve, reject) => {
+      onSocketOpen = resolve;
+      onSocketError = reject;
+      socket.addEventListener('open', onSocketOpen, { once: true });
+      socket.addEventListener('error', onSocketError, { once: true });
+      socketOpenTimeout = setTimeout(
+        () => reject(new Error(socketOpenTimeoutMessage)),
+        Math.max(0, deadline - Date.now())
+      );
+    });
+  } catch (error) {
+    socket.close();
+    throw error;
+  } finally {
+    clearTimeout(socketOpenTimeout);
+    if (onSocketOpen) socket.removeEventListener('open', onSocketOpen);
+    if (onSocketError) socket.removeEventListener('error', onSocketError);
+  }
 
   let nextId = 0;
   const pending = new Map();
@@ -494,6 +514,48 @@ test('connectToPage aborts a target-list request that exceeds its readiness dead
     assert.equal(result.status, 'rejected', 'a stalled target-list request is bounded by the readiness deadline');
     assert.equal(result.error.name, 'TimeoutError');
   } finally {
+    server.closeAllConnections();
+    if (attempt) await attempt;
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+test('connectToPage bounds the DevTools WebSocket handshake by the readiness deadline', { timeout: 4000 }, async () => {
+  let port;
+  let upgradeSeen = false;
+  let stalledSocket;
+  const server = createHttpServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify([{
+      type: 'page',
+      webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/page/stalled-handshake`
+    }]));
+  });
+  server.on('upgrade', (_request, socket) => {
+    upgradeSeen = true;
+    stalledSocket = socket;
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  port = server.address().port;
+  let attempt;
+
+  try {
+    attempt = connectToPage(`ws://127.0.0.1:${port}/devtools/browser/stalled-handshake`, 250).then(
+      () => ({ status: 'connected' }),
+      (error) => ({ status: 'rejected', error })
+    );
+    const result = await Promise.race([
+      attempt,
+      delay(1000).then(() => ({ status: 'pending' }))
+    ]);
+    assert.equal(upgradeSeen, true, 'connectToPage reached the listed page target');
+    assert.equal(result.status, 'rejected', 'a stalled WebSocket handshake is bounded by the readiness deadline');
+    assert.match(result.error.message, /readiness deadline/i);
+  } finally {
+    stalledSocket?.destroy();
     server.closeAllConnections();
     if (attempt) await attempt;
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
@@ -1132,9 +1194,9 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
       const element = document.querySelector(${JSON.stringify(selector)});
       return Boolean(element && !element.hidden && getComputedStyle(element).display !== 'none');
     })()`);
-    const waitForOverviewReady = async (expectedSelector = '[data-onboarding-step="welcome"]') => waitForValue(
-      `(() => { const page = document.querySelector('#overview-page'); const select = document.querySelector('#demo-persona-select'); const status = document.querySelector('#portal-status'); return Boolean(page && select?.options.length >= 5 && document.querySelector('#profile-id') && status?.textContent.includes('LOCAL LEARNING SIMULATION') && page.querySelector(${JSON.stringify(expectedSelector)})); })()`,
-      `the actual Overview route, local profile controller, and expected state ${expectedSelector} should hydrate`
+    const waitForOverviewReady = async (expectedSelector = '[data-onboarding-step="welcome"]', expectedSimulatorVisible = false) => waitForValue(
+      `(() => { const page = document.querySelector('#overview-page'); const select = document.querySelector('#demo-persona-select'); const status = document.querySelector('#portal-status'); const expected = page?.querySelector(${JSON.stringify(expectedSelector)}); const simulator = document.querySelector('#overview-simulator'); const isVisible = (element) => Boolean(element && !element.hidden && getComputedStyle(element).display !== 'none'); return Boolean(page && select?.options.length >= 5 && document.querySelector('#profile-id') && status?.textContent.includes('LOCAL LEARNING SIMULATION') && isVisible(expected) && simulator && isVisible(simulator) === ${JSON.stringify(expectedSimulatorVisible)}); })()`,
+      `the actual Overview route, local profile controller, visible expected state ${expectedSelector}, and simulator visibility ${expectedSimulatorVisible} should hydrate`
     );
     const resetOnboarding = async () => {
       await evaluate(send, `(() => {
@@ -1407,7 +1469,7 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
         'Finish returns directly to the Overview simulator'
       );
       await send('Page.reload', { ignoreCache: true });
-      await waitForOverviewReady('#onboarding-status-card #onboarding-edit');
+      await waitForOverviewReady('#onboarding-status-card #onboarding-edit', true);
       assert.equal(await currentStage(), null, 'a completed profile does not reopen the wizard on reload');
       assert.equal(await visible('#overview-simulator'), true);
       assert.equal(await visible('#onboarding-edit'), true, 'Edit setup stays available on the Overview');
@@ -1547,7 +1609,7 @@ test('guided onboarding supports profile-scoped optional setup', { timeout: 1800
         return true;
       })()`);
       await send('Page.reload', { ignoreCache: true });
-      await waitForOverviewReady('#onboarding-status-card #onboarding-edit');
+      await waitForOverviewReady('#onboarding-status-card #onboarding-edit', true);
       assert.equal(await currentStage(), null, 'completed setup stays on the dashboard until Edit setup is selected');
       await click('#onboarding-edit');
       await waitForStage('personalization');
