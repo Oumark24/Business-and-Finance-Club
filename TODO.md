@@ -452,3 +452,21 @@ These tasks were added after reviewing the actual code on `main` at `ae1a4a2a88c
 **Likely files:** `package.json`, `scripts/copy-preview.mjs`, `icons.svg`, `THIRD_PARTY_NOTICES.md`, and the specific tests/runtime files a verified cleanup touches.
 
 **Prompt:** Implement TODO Task 24 only after the behavior queue is complete. Inspect references and consumers before removing any alleged dead file/symbol/style. Treat each candidate independently; retain code with a deliberate future role or third-party notice. No broad cleanup, refactor, hosting change, or backend.
+
+### Task 25 — Guided, resumable student setup (**IN PROGRESS 2026-12-03**)
+
+**Goal:** Replace the current one-screen profile form with an optional five-stage setup inside Overview, preserving browser-local profiles and returning users directly to the simulator.
+
+**Acceptance criteria:**
+- Show Welcome, Personalization, Goals and interests, Preferences, Review, and a transient completion state; persisted progress remains within the existing five-step schema.
+- Provide Back/Continue, visible semantic progress, inline nickname validation, focus management, optional Skip, best-effort save/resume, and a direct return to Overview.
+- Keep shell and persistent navigation usable. Completed setup opens directly to Overview and offers Edit setup; switching profiles never mixes drafts and Admin never receives the student wizard.
+- Preserve the exact three approved goals, existing choice limits, NYC neighborhood interests (not addresses), career lenses without salary promises, local-only privacy boundary, and Look Studio mapping.
+- Show storage failures honestly without blocking navigation or claiming completion; keep failed drafts only in memory for the current session and under the canonical profile ID.
+- Add smooth, purposeful stage-entry transitions using the existing motion tokens and only opacity/transform; ensure reduced-motion settings remove movement and keep keyboard focus/completion immediate.
+- Verify keyboard/focus and accessibility semantics, responsive bounds, profile switch/reset behavior, exact goal labels, and GitHub Pages base-path compatibility.
+- Update README, SCOPE, PROJECT_AUDIT, QA_CHECKLIST, and this TODO entry with current evidence; preserve historical audit/QA records and make no backend or dependency changes.
+
+**Likely files:** `src/components/OnboardingWelcome.svelte`, `src/pages/OverviewPage.svelte`, `src/AuthenticatedApp.svelte`, `tests/mobile-savings-geometry.test.mjs`, `README.md`, `SCOPE.md`, `PROJECT_AUDIT.md`, `QA_CHECKLIST.md`.
+
+**Prompt:** Implement Task 25 only from `docs/superpowers/specs/2026-12-03-guided-onboarding-design.md` and `docs/superpowers/plans/2026-12-03-guided-onboarding.md`. Add hydrated Chromium regression coverage and observe the intended RED before any production UI edit. Keep the existing browser-local schema and product boundaries. Run the Impeccable manual detector exactly once after UI edits. Update docs with evidence, run the focused browser test, `npm test`, `npm run verify:build`, and `git diff --check`; complete an independent read-only review; commit verified work directly on the user-authorized `main` and push normally to `origin/main`.
