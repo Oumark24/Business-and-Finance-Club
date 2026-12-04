@@ -302,8 +302,18 @@ This later checkpoint supersedes earlier local-check-pending entries below; it d
 - [x] Serialized `npm test`: **334/334 passed, 0 failed, 0 skipped**. Node reported `duration_ms 197323.492255` (197.323 seconds); Bash wall time was 197.551 seconds.
 - [x] `npm run verify:build`: passed; validated the canonical Svelte entry, five application assets, GitHub Pages base `/Business-and-Finance-Club/`, and no-backend artifact checks.
 
+### Post-review persistence verification (commit `58c3983`; 2026-12-04)
+
+- [x] TDD regression: the store-level silent no-op write test failed before the fix (`ok: true` instead of `false`); the hydrated browser test also showed a false `complete` stage before the fix. Both passed after the store began verifying the persisted normalized profile list.
+- [x] `node --test tests/onboarding-store.test.mjs`: **15/15 passed**.
+- [x] Hydrated onboarding parent test: **17/17 passed**, including `silentNoOpOnboardingWritesNeverShowCompletionOrUnlockRoutes`; the no-op case remains visibly unsaved, keeps the modal open at Review, and clamps a Savings request to Overview.
+- [x] Post-fix serialized `npm test`: **336/336 passed, 0 failed, 0 skipped**. Node reported `duration_ms 230466.809358` (230.467 seconds); Bash wall time was 231 seconds.
+- [x] Post-fix `npm run verify:build`: passed; the artifact checker validated the canonical Svelte entry, five application assets, Pages base `/Business-and-Finance-Club/`, and no-backend bundle.
+- [x] The single Impeccable detector run returned `[]`. Independent review found no Critical issues; its one Important persistence issue was fixed and covered by the regressions above. One historical test-name wording Minor is deferred.
+
 ### Coverage limits and delivery status
 
 - [x] Verified: local hydrated headless Chromium/CDP behavior and controller-level route/storage boundaries.
 - [ ] Not verified: physical iOS/Android devices, native safe-area inset values, real Safari/Android Chrome, or real assistive-technology/screen-reader behavior. Injected Chromium profiles are not native-device evidence.
-- [ ] Independent whole-change review, normal push, and the push-triggered Pages result are pending Task 3. The preceding Task 28 run [47350811436](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47350811436) failed for an undetermined reason and was not retried, cancelled, or manually dispatched; it is not evidence for Task 29.
+- [x] Independent whole-change review completed; its Important finding was fixed in `58c3983`. A historical test-name wording Minor is deferred.
+- [ ] Normal push and the naturally triggered Pages result remain pending Task 3. The preceding Task 28 run [47350811436](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47350811436) failed for an undetermined reason and was not retried, cancelled, or manually dispatched; it is not evidence for Task 29.
