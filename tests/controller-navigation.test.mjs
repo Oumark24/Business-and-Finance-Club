@@ -2357,38 +2357,20 @@ test('personal progress stays per profile and admin class insights aggregate wit
   assert.equal(networkCalls, 0);
 });
 
-test('onboarding setup renders with goal, neighborhood, career, and appearance controls and no identity fields', async () => {
+test('onboarding welcome starts inside Overview with browser-only copy and no private fields', async () => {
   await reloadAppWithCurrentStorage();
-  const form = browserWindow.document.querySelector('.onboarding-welcome .onboarding-form');
-  assert.ok(form, 'the onboarding setup form renders for students');
+  const welcome = browserWindow.document.querySelector('#overview-page [data-onboarding-step="welcome"]');
+  const form = welcome?.matches('.onboarding-form') ? welcome : welcome?.querySelector('.onboarding-form');
+  assert.ok(welcome, 'the initial Welcome stage renders inside Overview');
+  assert.ok(form, 'the guided setup content is present in its Welcome stage');
   assert.ok(browserWindow.document.getElementById('reset-demo-button'), 'a visible reset control stays reachable');
 
-  const alias = browserWindow.document.getElementById('onboarding-alias');
-  assert.ok([null, 'text'].includes(alias.getAttribute('type')), 'the nickname field is a plain text input');
-  assert.equal(alias.getAttribute('maxlength'), '24');
-  assert.equal(alias.getAttribute('autocomplete'), 'off');
-  assert.match(browserWindow.document.querySelector('.onboarding-welcome').textContent, /first name or nickname only/i);
+  assert.match(welcome.textContent, /first name or nickname only/i);
+  assert.match(welcome.textContent, /NYC interests/i);
   assert.match(form.textContent, /Saved in this browser only; nothing is shared or synced\./);
-
-  const legends = [...form.querySelectorAll('fieldset legend')].map((legend) => legend.textContent);
-  assert.ok(legends.some((text) => /Club goals/.test(text)), 'the approved finance goals are grouped under a legend');
-  assert.ok(legends.some((text) => /Learning interests/.test(text)),
-    'broader learning interests are grouped separately from the approved goals');
-  assert.ok(legends.some((text) => /boroughs of interest/i.test(text)), 'borough choices are grouped under a legend');
-  const goalsFieldset = [...form.querySelectorAll('fieldset')].find((fieldset) => /Club goals/.test(fieldset.querySelector('legend')?.textContent ?? ''));
-  assert.match(goalsFieldset?.textContent ?? '', /monthly cash flow positive after the scenario/, 'the cash-flow goal keeps its exact meaning');
-  assert.match(goalsFieldset?.textContent ?? '', /reserve equal to one month of those bills/, 'the reserve goal keeps its exact meaning');
-  assert.match(goalsFieldset?.textContent ?? '', /income-drop\/cost-increase stress test/, 'the stress-test goal keeps its exact meaning');
-  assert.ok(legends.some((text) => /Career/.test(text)), 'career choices are grouped under a legend');
-  assert.ok(legends.some((text) => /Appearance/.test(text)), 'appearance choices are grouped under a legend');
-  assert.match(browserWindow.document.querySelector('.onboarding-welcome').textContent, /NYC interests/, 'neighborhood interests are described in the intro');
-  for (const fieldset of form.querySelectorAll('fieldset')) {
-    assert.ok(fieldset.querySelector('input'), 'every choice fieldset contains keyboard-focusable inputs');
-  }
-
-  const inputTypes = [...form.querySelectorAll('input')].map((input) => input.getAttribute('type') ?? 'text');
-  assert.ok(inputTypes.every((type) => ['text', 'checkbox', 'radio'].includes(type)), 'onboarding collects no identity or address fields');
-  assert.doesNotMatch(form.textContent, /legal name|last name|date of birth|home address|social security/i);
-  assert.ok(browserWindow.document.getElementById('onboarding-save-progress'), 'an explicit save-progress control is offered before completion');
+  assert.ok(form.querySelector('#onboarding-skip'), 'students can skip setup from the first stage');
+  const fields = [...form.querySelectorAll('input, select, textarea')];
+  assert.ok(fields.every((field) => ['text', 'checkbox', 'radio'].includes(field.type)), 'onboarding exposes no identity or address controls');
+  assert.doesNotMatch(welcome.textContent, /legal name|last name|date of birth|home address|social security|account number/i);
   assert.equal(networkCalls, 0);
 });

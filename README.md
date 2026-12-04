@@ -15,6 +15,12 @@ Fictional profiles, balances, prices, and activity belong to the learning simula
 
 The reset confirmation matches the tested behavior: **Reset simulation data** clears both the simulation store and the separate roster key, with cancel keeping both stores. Failure-injection coverage is in place (`tests/controller-navigation.test.mjs`): if browser storage refuses removals, the reset reports exactly what was cleared and what was refused, never overwrites surviving records, and keeps protected mode until the simulation key actually clears.
 
+## Optional student setup
+
+Student practice profiles can use a five-stage setup inside Overview: Welcome, Personalization, Goals and interests, Preferences, and Review. **Skip for now** is available throughout; saved progress is tied to the active fictional profile in this browser, completed profiles open directly to Overview, and their saved setup can be edited later. Admin profiles do not receive the student wizard.
+
+Setup asks for a nickname or pseudonym and optional learning choices, NYC borough/neighborhood interests, career lenses, and appearance preferences. It does not ask for legal identity, contact details, an exact address, or personal financial details. If browser storage rejects a save, the interface marks the draft as unsaved and keeps it only for the current session; do not assume it will survive a reload. Browser data is not secure or synced across devices.
+
 ## Run locally
 
 Requirements: Node.js 22.12+ (or 24+) and npm.

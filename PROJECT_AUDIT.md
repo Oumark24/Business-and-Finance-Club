@@ -128,3 +128,24 @@ The current simulation controller (`app.js`) writes its primary state directly t
 - Task 9 decisions: `BLOCKERS.md`.
 - Exact current-main CI run: [46999688315](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/46999688315).
 - Most relevant code/tests: `app.js`; `src/components/OnboardingWelcome.svelte`; `src/features/onboarding/store.js`; `src/features/look-studio/`; `src/sim/learning-goals.js`; `src/sim/life-events.js`; `src/sim/marketplace.js`; `src/sim/banking.js`; `src/sim/progress-insights.js`; `tests/controller-navigation.test.mjs`; `tests/marketplace.test.mjs`; `tests/nav-gestures.test.mjs`; `tests/progress-insights.test.mjs`.
+
+
+## Task 25 — Guided student setup (2026-12-03)
+
+The Overview now hosts an optional five-stage student setup (Welcome, Personalization, Goals and interests, Preferences, and Review) with transient completion. It preserves the schema-v1 onboarding store and canonical profile IDs; progress and volatile failed-write drafts remain profile-isolated. Students can skip at every stage, Admin bypasses the student flow, and the Overview simulator is hidden only while setup is active. Existing exact goal text, choice limits, NYC-interest framing, salary-neutral career lenses, and Look Studio mapping remain in use. No backend, identity data, external service, or dependency was added.
+
+**Verified in the local working tree:**
+- `node --test --test-name-pattern='guided onboarding' tests/mobile-savings-geometry.test.mjs`: 12/12 including the parent and all 11 named hydrated Chromium subtests.
+- `node --test tests/controller-navigation.test.mjs`: 63/63.
+- `node --test --test-name-pattern='budget-stress jump|mobile scenario save' tests/mobile-savings-geometry.test.mjs`: 2/2. These existing Overview geometry regressions now explicitly skip optional setup and wait for the simulator before measuring it; the original geometry assertions are unchanged. This addresses the earlier 0×0 hidden-control measurements without relaxing layout criteria.
+- `npm test`: 309/309.
+- `npm run verify:build`: passed; the artifact checker validated the canonical Svelte entry, five application assets, `/Business-and-Finance-Club/` base path, and no backend connectors in the public bundle.
+
+The browser checks use hydrated headless Chromium/CDP against the local dev server. They do not establish physical-phone behavior, real screen-reader compatibility, other browser engines, or live Pages interaction; those checks were not performed here. This task does not alter the unresolved Task 9 approval policy or the frontend-only boundary.
+
+
+## Task 25 verification follow-up (2026-12-03)
+
+The full suite initially reported the nested `guidedSetupFitsMobileAndHonorsReducedMotion` failure after `OnboardingWelcome` was aligned to the approved `$bindable(false)` default. The failing `assertWelcome()` saw no stage because the browser helper accepted a visible simulator as “ready” before the component finished hydrating the active student profile. Tightening only that helper to wait for a rendered onboarding step or the post-hydration status card resolved the race; the mobile overflow, touch-target, focus, and reduced-motion assertions remain unchanged.
+
+Fresh local evidence after the helper correction: hydrated onboarding 12/12, navigation/profile/reset tests 63/63, focused mobile geometry 3/3, full `npm test` 309/309, `npm run verify:build` passed, and `git diff --check` clean. These are local dev-server/headless Chromium and automated test results, not physical-phone, real screen-reader, other-engine, or live-Pages DOM evidence. Independent review, the one-time Impeccable detector, feature/completion commits, and push remain pending.

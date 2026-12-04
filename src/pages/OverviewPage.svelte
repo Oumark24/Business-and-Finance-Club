@@ -1,8 +1,9 @@
 <script>
-  import { onMount, tick } from 'svelte';
-  import { BUDGET_STRESS_POLICY_NOTE, simulateMonthlyBudgetStress } from '../sim/budget-stress.js';
-  import { buildScenarioReflectionPrompt, getStudentOpportunity, loadStudentScenarioProgress, resolveStudentTwist, saveStudentScenarioProgress, SHARED_SCENARIO, SHARED_SCENARIOS } from '../sim/shared-scenarios.js';
-  import { getSavedScenarioIds } from '../sim/scenario-progress-summary.js';
+import { onMount, tick } from 'svelte';
+import { BUDGET_STRESS_POLICY_NOTE, simulateMonthlyBudgetStress } from '../sim/budget-stress.js';
+import { buildScenarioReflectionPrompt, getStudentOpportunity, loadStudentScenarioProgress, resolveStudentTwist, saveStudentScenarioProgress, SHARED_SCENARIO, SHARED_SCENARIOS } from '../sim/shared-scenarios.js';
+import { getSavedScenarioIds } from '../sim/scenario-progress-summary.js';
+import OnboardingWelcome from '../components/OnboardingWelcome.svelte';
 
   /* Collapse long Overview sections on load; shortcut links expand their target first. */
   onMount(() => {
@@ -52,7 +53,8 @@
     };
   });
 
-  let currentBudget = null;
+let onboardingActive = true;
+let currentBudget = null;
   let activeScenarioStudentId = '';
   let activeScenarioId = SHARED_SCENARIO.id;
   let scenarioProgress = null;
@@ -284,9 +286,11 @@
 </script>
 
 <section class="portal-page" id="overview-page" data-portal-page="overview" aria-label="Overview">
+  <OnboardingWelcome bind:active={onboardingActive} />
+  <div id="overview-simulator" class="overview-simulator" hidden={onboardingActive}>
   <div class="dashboard-head">
     <div>
-      <h1>Welcome, <span id="member-name">Student</span></h1>
+      <h1 tabindex="-1">Welcome, <span id="member-name">Student</span></h1>
       <p class="dashboard-context"><strong id="club-label">Business &amp; Finance Club · learning simulation</strong><span class="dashboard-context-separator" aria-hidden="true">·</span><span id="portal-summary">Fictional data for this browser only.</span></p>
     </div>
     <span class="pill" id="role-pill">Member · local</span>
@@ -764,6 +768,7 @@
       <button class="btn btn-primary full" type="submit" id="life-event-submit">Resolve event</button>
       <div class="form-message" id="life-event-message" role="status" aria-live="polite"></div>
     </form>
+  </div>
   </div>
 </section>
 

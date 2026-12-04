@@ -466,6 +466,16 @@ async function evaluate(send, expression) {
   return response.result.value;
 }
 
+async function revealOverviewSimulator(send) {
+  await evaluate(send, `document.querySelector('#onboarding-skip')?.click(); true`);
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    const visible = await evaluate(send, `(() => { const simulator = document.querySelector('#overview-simulator'); return Boolean(simulator && !simulator.hidden && getComputedStyle(simulator).display !== 'none'); })()`);
+    if (visible) return;
+    await delay(50);
+  }
+  throw new Error('Optional onboarding did not reveal the Overview simulator for its existing geometry regression.');
+}
+
 function scrollIntoViewAndWaitExpression(selector) {
   return `(async () => {
     const target = document.querySelector(${JSON.stringify(selector)});
@@ -576,6 +586,7 @@ test('budget-stress jump keeps the monthly-bills slider clear of fixed mobile na
     })()`);
     assert.equal(readiness.cashCushionCardAttached, true, `Overview keeps its dynamic cash-cushion card after collapsing the economy section; readiness=${JSON.stringify(readiness)}`);
     assert.equal(ready, true, `Overview and its budget controls initialize at the requested mobile viewport; readiness=${JSON.stringify(readiness)}`);
+    await revealOverviewSimulator(send);
 
     let previousLayout = null;
     let stableLayoutSamples = 0;
@@ -856,6 +867,7 @@ test('mobile scenario save reveals the complete outcome above the fixed navigati
       await delay(50);
     }
     assert.equal(ready, true, 'Overview and the shared-scenario flow initialize at the requested mobile viewport');
+    await revealOverviewSimulator(send);
 
     await evaluate(send, `document.querySelector('[data-scenario-select="campus-job-study-plan"]').click()`);
     let scenarioReady = false;
@@ -923,6 +935,688 @@ test('mobile scenario save reveals the complete outcome above the fixed navigati
     assert.equal(geometry.headingFocused, true, `the saved outcome heading should receive focus; got ${JSON.stringify(geometry)}`);
     assert.ok(geometry.outcomeTop >= geometry.headerBottom + 8, `the saved outcome should clear the sticky header; got ${JSON.stringify(geometry)}`);
     assert.ok(geometry.outcomeBottom <= geometry.navTop - 8, `the complete outcome should clear the fixed mobile navigation; got ${JSON.stringify(geometry)}`);
+  } catch (error) {
+    primaryError = error;
+  } finally {
+    await runTestTeardown([
+      () => socket?.close(),
+      () => stopBrowser(browser),
+      () => vite.close(),
+      () => rm(profileDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    ], primaryError);
+  }
+});
+
+test('guided onboarding supports profile-scoped optional setup', { timeout: 180000 }, async (t) => {
+  if (process.platform === 'win32') {
+    t.skip('Chromium descendant cleanup uses POSIX process groups; this live browser regression is POSIX-only.');
+    return;
+  }
+
+  const chromiumPath = findChromium();
+  if (!chromiumPath) {
+    t.skip('Install Chromium or set CHROME_BIN to run the hydrated onboarding regression.');
+    return;
+  }
+
+  const vite = await createServer({
+    configFile: 'vite.config.js',
+    server: { host: '127.0.0.1', port: 0, strictPort: false },
+    clearScreen: false,
+    logLevel: 'silent'
+  });
+  const profileDir = await mkdtemp(join(tmpdir(), 'mh-orbs-guided-onboarding-'));
+  let browser;
+  let socket;
+  let primaryError;
+
+  try {
+    await vite.listen();
+    const { port } = vite.httpServer.address();
+    browser = spawn(chromiumPath, [
+      '--headless=new',
+      '--no-sandbox',
+      '--disable-gpu',
+      '--disable-dev-shm-usage',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--remote-debugging-port=0',
+      '--remote-debugging-address=127.0.0.1',
+      `--user-data-dir=${profileDir}`,
+      'about:blank'
+    ], { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+
+    const endpoint = await waitForDevTools(browser);
+    const page = await connectToPage(endpoint);
+    socket = page.socket;
+    const { send } = page;
+    const appUrl = `http://127.0.0.1:${port}/Business-and-Finance-Club/?page=overview`;
+    const onboardingKey = 'mh-orbs-onboarding-profiles:v1';
+    const onboardingLastKey = 'mh-orbs-onboarding-last-profile:v1';
+    const demoKey = 'mh-orbs-local-demo-v1';
+    const lookKey = 'mh-orbs-product-look-studio:v1';
+    const failureFlag = '__mh_orbs_test_block_onboarding_storage';
+
+    await send('Page.enable');
+    await send('Runtime.enable');
+    await send('Network.enable');
+    await send('Emulation.setDeviceMetricsOverride', {
+      width: 390,
+      height: 844,
+      deviceScaleFactor: 1,
+      mobile: true
+    });
+    await send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        const blocked = new Set([${JSON.stringify(onboardingKey)}, ${JSON.stringify(onboardingLastKey)}]);
+        const flag = ${JSON.stringify(failureFlag)};
+        const getItem = Storage.prototype.getItem;
+        const setItem = Storage.prototype.setItem;
+        const removeItem = Storage.prototype.removeItem;
+        Storage.prototype.getItem = function (key) {
+          if (this === window.localStorage && blocked.has(String(key)) && window.sessionStorage.getItem(flag) === '1') {
+            throw new DOMException('Onboarding storage is blocked for this test.', 'SecurityError');
+          }
+          return getItem.call(this, key);
+        };
+        Storage.prototype.setItem = function (key, value) {
+          if (this === window.localStorage && blocked.has(String(key)) && window.sessionStorage.getItem(flag) === '1') {
+            throw new DOMException('Onboarding storage is blocked for this test.', 'SecurityError');
+          }
+          return setItem.call(this, key, value);
+        };
+        Storage.prototype.removeItem = function (key) {
+          if (this === window.localStorage && blocked.has(String(key)) && window.sessionStorage.getItem(flag) === '1') {
+            throw new DOMException('Onboarding storage is blocked for this test.', 'SecurityError');
+          }
+          return removeItem.call(this, key);
+        };
+      })();`
+    });
+    await send('Page.navigate', { url: appUrl });
+
+    const waitForValue = async (expression, description, predicate = Boolean) => {
+      let value;
+      for (let attempt = 0; attempt < 160; attempt += 1) {
+        value = await evaluate(send, expression);
+        if (predicate(value)) return value;
+        await delay(50);
+      }
+      assert.fail(`${description}; last value was ${JSON.stringify(value)}`);
+    };
+    const waitForStage = async (expected) => waitForValue(
+      `document.querySelector('#overview-page [data-onboarding-step]')?.getAttribute('data-onboarding-step') ?? null`,
+      `the guided setup should reach ${expected}`,
+      (value) => value === expected
+    );
+    const currentStage = async () => evaluate(
+      send,
+      `document.querySelector('#overview-page [data-onboarding-step]')?.getAttribute('data-onboarding-step') ?? null`
+    );
+    const assertWelcome = async () => {
+      assert.equal(await currentStage(), 'welcome', 'the active student starts at the Welcome stage inside Overview');
+    };
+    const click = async (selector) => {
+      await evaluate(send, `(() => {
+        const element = document.querySelector(${JSON.stringify(selector)});
+        if (!element) throw new Error('Missing expected onboarding control: ' + ${JSON.stringify(selector)});
+        element.click();
+        return true;
+      })()`);
+      await delay(40);
+    };
+    const fill = async (selector, value) => {
+      await evaluate(send, `(() => {
+        const element = document.querySelector(${JSON.stringify(selector)});
+        if (!element) throw new Error('Missing expected onboarding field: ' + ${JSON.stringify(selector)});
+        element.focus();
+        element.value = ${JSON.stringify(value)};
+        element.dispatchEvent(new Event('input', { bubbles: true }));
+        element.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      })()`);
+      await delay(50);
+    };
+    const readProfile = async (memberId = 'test-student') => evaluate(send, `(() => {
+      const state = JSON.parse(localStorage.getItem(${JSON.stringify(onboardingKey)}) || '{}');
+      const wanted = ${JSON.stringify(`practice-${memberId}`)};
+      return state.profiles?.find((profile) => profile.id === wanted) ?? null;
+    })()`);
+    const visible = async (selector) => evaluate(send, `(() => {
+      const element = document.querySelector(${JSON.stringify(selector)});
+      return Boolean(element && !element.hidden && getComputedStyle(element).display !== 'none');
+    })()`);
+    const waitForOverviewReady = async () => waitForValue(
+      `(() => { const page = document.querySelector('#overview-page'); const select = document.querySelector('#demo-persona-select'); const status = document.querySelector('#portal-status'); return Boolean(page && select?.options.length >= 5 && document.querySelector('#profile-id') && status?.textContent.includes('LOCAL LEARNING SIMULATION') && (page.querySelector('[data-onboarding-step]') || document.querySelector('#onboarding-status-card'))); })()`,
+      'the actual Overview route, student onboarding state, and local profile controller should hydrate'
+    );
+    const resetOnboarding = async () => {
+      await evaluate(send, `(() => {
+        window.sessionStorage.removeItem(${JSON.stringify(failureFlag)});
+        window.localStorage.removeItem(${JSON.stringify(onboardingKey)});
+        window.localStorage.removeItem(${JSON.stringify(onboardingLastKey)});
+        const demo = JSON.parse(window.localStorage.getItem(${JSON.stringify(demoKey)}) || 'null');
+        if (demo && Array.isArray(demo.members) && demo.members.some((member) => member.id === 'test-student')) {
+          demo.active_member_id = 'test-student';
+          window.localStorage.setItem(${JSON.stringify(demoKey)}, JSON.stringify(demo));
+        }
+        return true;
+      })()`);
+      await send('Page.reload', { ignoreCache: true });
+      await waitForOverviewReady();
+    };
+    const setActiveMember = async (memberId) => {
+      await evaluate(send, `(() => {
+        const select = document.querySelector('#demo-persona-select');
+        if (!select || ![...select.options].some((option) => option.value === ${JSON.stringify(memberId)})) {
+          throw new Error('The local profile switcher is missing ' + ${JSON.stringify(memberId)});
+        }
+        select.value = ${JSON.stringify(memberId)};
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      })()`);
+      await waitForValue(
+        `JSON.parse(localStorage.getItem(${JSON.stringify(demoKey)}) || '{}').active_member_id ?? null`,
+        `the local profile switch should select ${memberId}`,
+        (value) => value === memberId
+      );
+      await delay(80);
+    };
+    const moveToStage = async (expected) => {
+      const order = ['welcome', 'personalization', 'goals', 'preferences', 'review'];
+      for (let attempt = 0; attempt < 6; attempt += 1) {
+        const stage = await currentStage();
+        if (stage === expected) return;
+        const index = order.indexOf(stage);
+        assert.ok(index >= 0 && index < order.indexOf(expected), `cannot advance from ${stage} to ${expected}`);
+        if (stage === 'personalization') {
+          const alias = await evaluate(send, `document.querySelector('#onboarding-alias')?.value ?? ''`);
+          if (!alias.trim()) await fill('#onboarding-alias', 'Practice student');
+        }
+        await click('#onboarding-continue');
+        await waitForStage(order[index + 1]);
+      }
+      assert.equal(await currentStage(), expected, `the setup should reach ${expected}`);
+    };
+    const installLookMotion = async (motion) => {
+      const preferences = {
+        schemaVersion: 1,
+        global: {
+          style: 'liquid-glass', mode: 'dark', lighting: 'night',
+          colors: { primary: '#e8c477', secondary: '#8bb4cf', accent: '#8ed0cb' },
+          typography: 'dm-sans', icons: { size: 18, strokeWidth: 1.8 }, radius: 16,
+          border: 'subtle', shadow: 'soft', density: 'comfortable', art: 'aurora', motion
+        },
+        pageOverrides: {},
+        presets: []
+      };
+      await evaluate(send, `localStorage.setItem(${JSON.stringify(lookKey)}, ${JSON.stringify(JSON.stringify(preferences))}); true`);
+    };
+
+    await waitForOverviewReady();
+
+    await t.test('welcome stays inside Overview with privacy and shell navigation', async () => {
+      await resetOnboarding();
+      const snapshot = await evaluate(send, `(() => {
+        const welcome = document.querySelector('#overview-page [data-onboarding-step="welcome"]');
+        const shell = document.querySelector('.app-shell');
+        const privacy = document.querySelector('.demo-banner')?.textContent ?? '';
+        const fields = welcome ? [...welcome.querySelectorAll('label, input, select, textarea')]
+          .map((element) => [element.textContent, element.name, element.placeholder, element.getAttribute('autocomplete')].join(' '))
+          .join(' ') : '';
+        return {
+          stage: document.querySelector('#overview-page [data-onboarding-step]')?.getAttribute('data-onboarding-step') ?? null,
+          insideOverview: Boolean(welcome && welcome.closest('#overview-page')),
+          shell: Boolean(shell),
+          topBar: Boolean(shell?.querySelector('header')),
+          nav: Boolean(document.querySelector('#portal-nav') && document.querySelector('.mobile-bottom-nav')),
+          privacy,
+          fields
+        };
+      })()`);
+      assert.equal(snapshot.shell, true, 'the app shell stays mounted');
+      assert.equal(snapshot.nav, true, 'persistent navigation remains available');
+      assert.equal(snapshot.insideOverview, true, 'the Welcome stage is mounted inside Overview');
+      assert.equal(snapshot.stage, 'welcome', `the student sees the Welcome stage first; got ${JSON.stringify(snapshot)}`);
+      assert.match(snapshot.privacy, /browser only/i);
+      assert.match(snapshot.privacy, /not secure/i);
+      assert.match(snapshot.privacy, /not shared or synced/i);
+      assert.doesNotMatch(snapshot.fields, /legal name|last name|date of birth|e-?mail|phone|street address|home address|postal code|social security|account number|income amount|real balance/i);
+      await evaluate(send, `(() => { window.__onboardingNavEvent = { captured: false, bubbled: false }; const root = document.querySelector('#portal-view'); root?.addEventListener('click', (event) => { if (event.target?.closest?.('[data-portal-target="savings"]')) window.__onboardingNavEvent.captured = true; }, { capture: true, once: true }); root?.addEventListener('click', (event) => { if (event.target?.closest?.('[data-portal-target="savings"]')) window.__onboardingNavEvent.bubbled = true; }, { once: true }); return Boolean(root?.contains(document.querySelector('#mobile-bottom-nav [data-portal-target="savings"]'))); })()`);
+      await click('#mobile-bottom-nav [data-portal-target="savings"]');
+      const navResult = await evaluate(send, `(() => { const page = document.querySelector('[data-portal-page="savings"]'); const button = document.querySelector('#mobile-bottom-nav [data-portal-target="savings"]'); return { ...window.__onboardingNavEvent, visible: Boolean(page && !page.hidden), href: location.href, pageHidden: page?.hidden ?? null, buttonHidden: button?.hidden ?? null, buttonDisabled: button?.disabled ?? null, buttonDisplay: button ? getComputedStyle(button).display : null, buttonAriaCurrent: button?.getAttribute('aria-current') ?? null, portalView: document.querySelector('#portal-view')?.hidden ?? null }; })()`);
+      assert.equal(navResult.visible, true, `the student can reach another page while setup is active: ${JSON.stringify(navResult)}`);
+      await click('#mobile-bottom-nav [data-portal-target="overview"]');
+      await waitForStage('welcome');
+    });
+
+    await t.test('five stages validate, focus, and retain exact goals', async () => {
+      await resetOnboarding();
+      await assertWelcome();
+      const initialProgress = await evaluate(send, `(() => {
+        const bar = document.querySelector('#overview-page [role="progressbar"]');
+        return { label: bar?.getAttribute('aria-label'), min: bar?.getAttribute('aria-valuemin'), max: bar?.getAttribute('aria-valuemax'), now: bar?.getAttribute('aria-valuenow'), copy: document.querySelector('#overview-page [data-onboarding-step="welcome"]')?.textContent ?? '' };
+      })()`);
+      assert.equal(initialProgress.label, 'Setup progress');
+      assert.equal(initialProgress.min, '1');
+      assert.equal(initialProgress.max, '5', 'the persisted setup has five steps only');
+      assert.match(initialProgress.copy, /Step 1 of 5/);
+
+      await click('#onboarding-continue');
+      await waitForStage('personalization');
+      assert.equal(await evaluate(send, `document.activeElement === document.querySelector('[data-onboarding-heading]')`), true,
+        'the next stage heading receives focus after Continue');
+      await fill('#onboarding-alias', '   ');
+      await click('#onboarding-continue');
+      const validation = await evaluate(send, `(() => {
+        const input = document.querySelector('#onboarding-alias');
+        const describedBy = input?.getAttribute('aria-describedby')?.split(/\\s+/) ?? [];
+        const error = describedBy.map((id) => document.getElementById(id)).find(Boolean);
+        return { focused: document.activeElement === input, invalid: input?.getAttribute('aria-invalid'), described: Boolean(error), message: error?.textContent ?? '' };
+      })()`);
+      assert.equal(validation.focused, true, 'invalid nickname returns focus to the labelled input');
+      assert.equal(validation.invalid, 'true');
+      assert.equal(validation.described, true, 'the inline error is connected with aria-describedby');
+      assert.match(validation.message, /nickname/i);
+      assert.equal(await currentStage(), 'personalization', 'the invalid nickname does not advance the flow');
+
+      await fill('#onboarding-alias', 'Riley');
+      await waitForValue(
+        `(() => { const p = JSON.parse(localStorage.getItem(${JSON.stringify(onboardingKey)}) || '{}').profiles?.find((item) => item.id === 'practice-test-student'); return p?.alias === 'Riley' && p.step === 2 ? p : null; })()`,
+        'a changed personalization draft is autosaved under the canonical student profile'
+      );
+      await click('#onboarding-continue');
+      await waitForStage('goals');
+      assert.equal(await evaluate(send, `document.activeElement === document.querySelector('[data-onboarding-heading]')`), true,
+        'the Goals heading receives focus after Continue');
+      const labels = await evaluate(send, `(() => {
+        const fieldset = [...document.querySelectorAll('[data-onboarding-step="goals"] fieldset')]
+          .find((item) => /club goals/i.test(item.querySelector('legend')?.textContent ?? ''));
+        return [...(fieldset?.querySelectorAll('label') ?? [])].map((label) => label.textContent.replace(/\\s+/g, ' ').trim());
+      })()`);
+      assert.deepEqual(labels, [
+        'Keep monthly cash flow positive after the scenario’s bills',
+        'Build a reserve equal to one month of those bills',
+        'Run the income-drop/cost-increase stress test to see how the shortfall changes'
+      ]);
+      const saved = await readProfile();
+      assert.equal(saved.step, 3, 'only steps 1 through 5 are persisted');
+      assert.equal(saved.completed, false);
+    });
+
+    await t.test('choice limits and copy stay within the approved profile options', async () => {
+      await resetOnboarding();
+      await assertWelcome();
+      await moveToStage('personalization');
+      const choiceCounts = await evaluate(send, `(async () => {
+        const root = document.querySelector('[data-onboarding-step="personalization"]');
+        const findSet = (pattern) => [...root.querySelectorAll('fieldset')]
+          .find((item) => pattern.test(item.querySelector('legend')?.textContent ?? ''));
+        const clickFirst = async (fieldset, count) => {
+          for (const label of [...(fieldset?.querySelectorAll('label') ?? [])].slice(0, count)) {
+            label.click();
+            await new Promise((resolve) => setTimeout(resolve, 25));
+          }
+          return [...(fieldset?.querySelectorAll('input[type="checkbox"]') ?? [])].filter((input) => input.checked).length;
+        };
+        const careers = await clickFirst(findSet(/career/i), 3);
+        const boroughs = findSet(/borough/i);
+        for (const label of [...(boroughs?.querySelectorAll('label') ?? [])]
+          .filter((item) => /Manhattan|Brooklyn/.test(item.textContent)).slice(0, 2)) {
+          label.click();
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        const neighborhoodsSet = findSet(/neighborhood/i);
+        const neighborhoods = await clickFirst(neighborhoodsSet, 5);
+        return {
+          careers,
+          neighborhoods,
+          neighborhoodLegend: neighborhoodsSet?.querySelector('legend')?.textContent ?? '',
+          copy: root?.textContent ?? ''
+        };
+      })()`);
+      assert.equal(choiceCounts.careers, 2, 'no more than two career lenses can be selected');
+      assert.equal(choiceCounts.neighborhoods, 4, 'no more than four neighborhoods can be selected');
+      assert.match(choiceCounts.neighborhoodLegend, /NYC|interest/i, 'neighborhoods are described as NYC interests, not addresses');
+      assert.doesNotMatch(choiceCounts.copy, /guaranteed salary|you will earn|salary of \\$|income will be/i,
+        'career lenses do not promise a salary or outcome');
+
+      await moveToStage('goals');
+      const learningInterests = await evaluate(send, `(async () => {
+        const root = document.querySelector('[data-onboarding-step="goals"]');
+        const fieldset = [...(root?.querySelectorAll('fieldset') ?? [])]
+          .find((item) => /learning interests/i.test(item.querySelector('legend')?.textContent ?? ''));
+        for (const label of [...(fieldset?.querySelectorAll('label') ?? [])].slice(0, 4)) {
+          label.click();
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        return [...(fieldset?.querySelectorAll('input[type="checkbox"]') ?? [])].filter((input) => input.checked).length;
+      })()`);
+      assert.equal(learningInterests, 3, 'no more than three optional learning interests can be selected');
+      await moveToStage('preferences');
+      await click('input[name="onboarding-accent"][value="blue"]');
+      await click('input[name="onboarding-mode"][value="light"]');
+      const preview = await evaluate(send, `(() => {
+        const element = document.querySelector('#onboarding-look-preview');
+        return { text: element?.textContent ?? '', style: element ? getComputedStyle(element).backgroundColor : '' };
+      })()`);
+      assert.ok(preview.text, 'the Preferences stage previews the selected Look Studio appearance');
+      await click('#onboarding-continue');
+      await waitForStage('review');
+      const appearance = await evaluate(send, `(() => {
+        const profileState = JSON.parse(localStorage.getItem(${JSON.stringify(onboardingKey)}) || '{}');
+        const profile = profileState.profiles?.find((item) => item.id === 'practice-test-student');
+        const look = JSON.parse(localStorage.getItem(${JSON.stringify(lookKey)}) || 'null');
+        return { accent: profile?.accent, mode: profile?.mode, primary: look?.global?.colors?.primary, lookMode: look?.global?.mode };
+      })()`);
+      assert.equal(appearance.accent, 'blue');
+      assert.equal(appearance.mode, 'light');
+      assert.equal(appearance.primary, '#8bb4cf', 'the selected accent maps to the existing Look Studio primary color');
+      assert.equal(appearance.lookMode, 'light', 'the selected mode uses the existing Look Studio mode');
+    });
+
+    await t.test('Skip returns to Overview without completing on every stage', async () => {
+      for (const target of ['welcome', 'personalization', 'goals', 'preferences', 'review']) {
+        await resetOnboarding();
+        await assertWelcome();
+        await moveToStage(target);
+        await click('#onboarding-skip');
+        await waitForValue(
+          `Boolean(document.querySelector('#overview-simulator') && !document.querySelector('#overview-simulator').hidden && getComputedStyle(document.querySelector('#overview-simulator')).display !== 'none')`,
+          `Skip from ${target} should return to the Overview simulator`
+        );
+        assert.equal(await currentStage(), null, `Skip from ${target} closes the guided setup`);
+        const profile = await readProfile();
+        assert.notEqual(profile?.completed, true, `Skip from ${target} never marks the profile complete`);
+      }
+    });
+
+    await t.test('completion returns directly to Overview and edits resume', async () => {
+      await resetOnboarding();
+      await assertWelcome();
+      await moveToStage('personalization');
+      await fill('#onboarding-alias', 'Maya');
+      await click('#onboarding-continue');
+      await waitForStage('goals');
+      await click('#onboarding-continue');
+      await waitForStage('preferences');
+      await click('#onboarding-continue');
+      await waitForStage('review');
+      await evaluate(send, `document.querySelector('#onboarding-finish')?.focus(); true`);
+      await evaluate(send, `(() => { window.__onboardingFinishKeyboard = { clicks: 0, keydowns: 0 }; const button = document.querySelector('#onboarding-finish'); button?.addEventListener('click', () => { window.__onboardingFinishKeyboard.clicks += 1; }, { once: true }); button?.addEventListener('keydown', (event) => { if (event.key === 'Enter') window.__onboardingFinishKeyboard.keydowns += 1; }); return true; })()`);
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      await send('Input.dispatchKeyEvent', { type: 'char', key: 'Enter', code: 'Enter', text: '\r', unmodifiedText: '\r', windowsVirtualKeyCode: 13 });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+      const finishActivation = await evaluate(send, `(() => ({ ...window.__onboardingFinishKeyboard, activeElement: document.activeElement?.id ?? null, stage: document.querySelector('#overview-page [data-onboarding-step]')?.getAttribute('data-onboarding-step') ?? null }))()`);
+      assert.ok(finishActivation.clicks > 0, `Enter activates the focused Finish button: ${JSON.stringify(finishActivation)}`);
+      await waitForStage('complete');
+      assert.equal(await evaluate(send, `document.activeElement === document.querySelector('[data-onboarding-heading]')`), true,
+        'keyboard-initiated Finish shows immediate completion and moves focus without waiting for motion');
+      let saved = await readProfile();
+      assert.equal(saved.completed, true);
+      assert.equal(saved.step, 5, 'completion is transient and never persists as step 6');
+      await click('#onboarding-go-to-overview');
+      await waitForValue(
+        `Boolean(document.querySelector('#overview-simulator') && !document.querySelector('#overview-simulator').hidden && getComputedStyle(document.querySelector('#overview-simulator')).display !== 'none')`,
+        'Finish returns directly to the Overview simulator'
+      );
+      await send('Page.reload', { ignoreCache: true });
+      await waitForOverviewReady();
+      assert.equal(await currentStage(), null, 'a completed profile does not reopen the wizard on reload');
+      assert.equal(await visible('#overview-simulator'), true);
+      assert.equal(await visible('#onboarding-edit'), true, 'Edit setup stays available on the Overview');
+      await click('#onboarding-edit');
+      await waitForStage('personalization');
+      assert.equal(await evaluate(send, `document.querySelector('#onboarding-alias')?.value ?? null`), 'Maya');
+      await fill('#onboarding-alias', 'Maya Rivera');
+      await click('#onboarding-continue');
+      await waitForStage('goals');
+      saved = await readProfile();
+      assert.equal(saved.alias, 'Maya Rivera');
+      assert.equal(saved.step, 3);
+      assert.equal(saved.completed, false, 'a confirmed edit draft is incomplete until Review is saved');
+    });
+
+    await t.test('profile changes isolate drafts and Admin skips student setup', async () => {
+      await resetOnboarding();
+      await assertWelcome();
+      await moveToStage('personalization');
+      await fill('#onboarding-alias', 'Student draft');
+      await click('#onboarding-continue');
+      await waitForStage('goals');
+      await setActiveMember('sample-jordan');
+      await waitForStage('welcome');
+      assert.equal(await evaluate(send, `document.querySelector('#onboarding-alias')?.value ?? ''`), '',
+        'the second fictional profile starts with its own empty draft');
+      await moveToStage('personalization');
+      await fill('#onboarding-alias', 'Jordan draft');
+      await click('#onboarding-continue');
+      await waitForStage('goals');
+      await setActiveMember('test-student');
+      await waitForStage('goals');
+      await click('#onboarding-back');
+      await waitForStage('personalization');
+      assert.equal(await evaluate(send, `document.querySelector('#onboarding-alias')?.value ?? null`), 'Student draft');
+      assert.equal((await readProfile('sample-jordan')).alias, 'Jordan draft');
+      await setActiveMember('test-admin');
+      await waitForValue(
+        `Boolean(document.querySelector('#overview-page') && document.querySelector('#profile-id')?.textContent.trim() === 'test-admin')`,
+        'the Admin profile becomes active'
+      );
+      assert.equal(await currentStage(), null, 'Admin does not see student setup');
+      assert.equal(await visible('#onboarding-status-card'), false, 'Admin does not see a student setup status card');
+      assert.equal(await visible('#overview-simulator'), true, 'the normal Overview remains available to Admin');
+    });
+
+    await t.test('browserStorageFailureLeavesDraftVolatileAndNeverShowsFalseSave', async () => {
+      await resetOnboarding();
+      await assertWelcome();
+      await evaluate(send, `sessionStorage.setItem(${JSON.stringify(failureFlag)}, '1'); true`);
+      await send('Page.reload', { ignoreCache: true });
+      await waitForOverviewReady();
+      await assertWelcome();
+      assert.equal(await evaluate(send, `(() => { localStorage.setItem('mh-orbs-test-unrelated-storage', 'ok'); return localStorage.getItem('mh-orbs-test-unrelated-storage'); })()`), 'ok',
+        'unrelated browser storage remains usable');
+      await moveToStage('personalization');
+      await fill('#onboarding-alias', 'Volatile draft');
+      await click('#onboarding-continue');
+      await waitForStage('goals');
+      const unsaved = await evaluate(send, `(() => {
+        const status = document.querySelector('[data-onboarding-save-state]');
+        return { state: status?.getAttribute('data-onboarding-save-state'), text: status?.textContent ?? '' };
+      })()`);
+      assert.equal(unsaved.state, 'unsaved', 'blocked reads or writes are visibly marked as not confirmed saved');
+      assert.match(unsaved.text, /not saved|unsaved|this visit/i);
+      await click('#onboarding-back');
+      await waitForStage('personalization');
+      assert.equal(await evaluate(send, `document.querySelector('#onboarding-alias')?.value ?? null`), 'Volatile draft',
+        'the in-session draft remains available after a failed write');
+      await click('#onboarding-continue');
+      await waitForStage('goals');
+      await click('#onboarding-continue');
+      await waitForStage('preferences');
+      await click('#onboarding-continue');
+      await waitForStage('review');
+      await click('#onboarding-finish');
+      await delay(80);
+      assert.notEqual(await currentStage(), 'complete', 'a failed save never claims completion');
+      await setActiveMember('sample-jordan');
+      await waitForStage('welcome');
+      await setActiveMember('test-student');
+      const afterReturningToProfile = await evaluate(send, `(() => ({
+        stage: document.querySelector('#overview-page [data-onboarding-step]')?.getAttribute('data-onboarding-step') ?? null,
+        status: document.querySelector('[data-onboarding-save-state]')?.getAttribute('data-onboarding-save-state') ?? null,
+        card: document.querySelector('#onboarding-status-card')?.textContent ?? ''
+      }))()`);
+      assert.equal(afterReturningToProfile.stage, 'review', 'the unconfirmed completed draft stays resumable at Review');
+      assert.equal(afterReturningToProfile.status, 'unsaved', 'the failed completion remains visibly unsaved');
+      assert.doesNotMatch(afterReturningToProfile.card, /setup complete/i, 'a profile switch never turns an unconfirmed write into a completion claim');
+      await click('#onboarding-skip');
+      assert.equal(await visible('#overview-simulator'), true, 'Skip remains available when storage is blocked');
+    });
+
+    await t.test('profileSwitchKeepsVolatileDraftUnderOriginalProfile', async () => {
+      await resetOnboarding();
+      await assertWelcome();
+      await evaluate(send, `sessionStorage.setItem(${JSON.stringify(failureFlag)}, '1'); true`);
+      await send('Page.reload', { ignoreCache: true });
+      await waitForOverviewReady();
+      await assertWelcome();
+      await moveToStage('personalization');
+      await fill('#onboarding-alias', 'Original only');
+      await click('#onboarding-continue');
+      await waitForStage('goals');
+      await setActiveMember('sample-jordan');
+      await waitForStage('welcome');
+      assert.equal(await evaluate(send, `document.querySelector('#onboarding-alias')?.value ?? ''`), '',
+        'the original profile draft does not leak to another profile');
+      await moveToStage('personalization');
+      await fill('#onboarding-alias', 'Jordan only');
+      await click('#onboarding-continue');
+      await waitForStage('goals');
+      await setActiveMember('test-student');
+      await waitForStage('goals');
+      await click('#onboarding-back');
+      await waitForStage('personalization');
+      assert.equal(await evaluate(send, `document.querySelector('#onboarding-alias')?.value ?? null`), 'Original only',
+        'the unsaved session draft returns only under its original canonical profile ID');
+      await setActiveMember('sample-jordan');
+      await waitForStage('goals');
+      await click('#onboarding-back');
+      await waitForStage('personalization');
+      assert.equal(await evaluate(send, `document.querySelector('#onboarding-alias')?.value ?? null`), 'Jordan only',
+        'the other profile retains its separate volatile draft');
+    });
+
+    await t.test('completedProfileEditCanResumeAfterConfirmedDraftWrite', async () => {
+      await resetOnboarding();
+      const completed = {
+        id: 'practice-test-student', alias: 'Avery', goals: ['positive-cash-flow'], interests: [],
+        boroughs: [], neighborhoods: [], careers: [], mode: 'dark', accent: 'gold',
+        step: 5, completed: true, updatedAt: new Date().toISOString()
+      };
+      await evaluate(send, `(() => {
+        localStorage.setItem(${JSON.stringify(onboardingKey)}, JSON.stringify({ version: 1, profiles: [${JSON.stringify(completed)}] }));
+        localStorage.setItem(${JSON.stringify(onboardingLastKey)}, 'practice-test-student');
+        return true;
+      })()`);
+      await send('Page.reload', { ignoreCache: true });
+      await waitForOverviewReady();
+      assert.equal(await currentStage(), null, 'completed setup stays on the dashboard until Edit setup is selected');
+      await click('#onboarding-edit');
+      await waitForStage('personalization');
+      await fill('#onboarding-alias', 'Avery revised');
+      await click('#onboarding-continue');
+      await waitForStage('goals');
+      const edit = await readProfile();
+      assert.equal(edit.alias, 'Avery revised');
+      assert.equal(edit.completed, false, 'the confirmed edit draft no longer claims completion');
+      assert.equal(edit.step, 3);
+      await send('Page.reload', { ignoreCache: true });
+      await waitForOverviewReady();
+      await waitForStage('goals');
+      const resumed = await readProfile();
+      assert.equal(resumed.alias, 'Avery revised');
+      assert.equal(resumed.completed, false, 'reload resumes the draft without a false completion claim');
+      await click('#onboarding-back');
+      await waitForStage('personalization');
+      assert.equal(await evaluate(send, `document.querySelector('#onboarding-alias')?.value ?? null`), 'Avery revised');
+    });
+
+    await t.test('nicknameValidationFocusesAliasAndPreserves24CharacterLimit', async () => {
+      await resetOnboarding();
+      await assertWelcome();
+      await moveToStage('personalization');
+      await evaluate(send, `document.querySelector('#onboarding-alias')?.focus(); true`);
+      await send('Input.insertText', { text: 'N'.repeat(25) });
+      const input = await evaluate(send, `(() => {
+        const field = document.querySelector('#onboarding-alias');
+        return { max: field?.getAttribute('maxlength'), length: field?.value.length, value: field?.value };
+      })()`);
+      assert.equal(input.max, '24');
+      assert.equal(input.length, 24, 'the browser enforces the existing 24-character nickname limit');
+      await click('#onboarding-continue');
+      await waitForStage('goals');
+      const saved = await readProfile();
+      assert.equal(saved.alias.length, 24);
+      assert.equal(saved.completed, false);
+    });
+
+    await t.test('guidedSetupFitsMobileAndHonorsReducedMotion', async () => {
+      for (const scenario of [
+        { width: 320, media: 'reduce', look: 'standard' },
+        { width: 390, media: 'no-preference', look: 'reduced' }
+      ]) {
+        await send('Emulation.setDeviceMetricsOverride', {
+          width: scenario.width,
+          height: 844,
+          deviceScaleFactor: 1,
+          mobile: true
+        });
+        await send('Emulation.setEmulatedMedia', {
+          media: 'screen',
+          features: [{ name: 'prefers-reduced-motion', value: scenario.media }]
+        });
+        await installLookMotion(scenario.look);
+        await resetOnboarding();
+        await assertWelcome();
+        const firstStage = await evaluate(send, `(() => {
+          const wizard = document.querySelector('[data-onboarding-step="welcome"]');
+          const buttons = [...(wizard?.querySelectorAll('button') ?? [])];
+          const rects = buttons.map((button) => ({
+            name: (button.getAttribute('aria-label') || button.innerText || '').trim(),
+            height: button.getBoundingClientRect().height
+          }));
+          return {
+            width: innerWidth,
+            screenWidth: screen.width,
+            visualWidth: visualViewport?.width ?? null,
+            clientWidth: document.documentElement.clientWidth,
+            scrollbarGutter: getComputedStyle(document.documentElement).scrollbarGutter,
+            documentWidth: document.documentElement.scrollWidth,
+            wizardWidth: wizard?.scrollWidth ?? null,
+            buttons: rects,
+            nav: Boolean(document.querySelector('.mobile-bottom-nav'))
+          };
+        })()`);
+        assert.equal(firstStage.width, scenario.width, `device emulation should expose the requested ${scenario.width}px viewport: ${JSON.stringify(firstStage)}`);
+        assert.ok(firstStage.documentWidth <= scenario.width, `the ${scenario.width}px setup has no horizontal page overflow: ${JSON.stringify(firstStage)}`);
+        assert.ok(firstStage.wizardWidth <= scenario.width, `the ${scenario.width}px wizard has no horizontal overflow`);
+        assert.equal(firstStage.nav, true, 'the app navigation remains mounted beside setup');
+        assert.ok(firstStage.buttons.length >= 2 && firstStage.buttons.every((item) => item.name), 'visible setup actions have accessible names');
+        assert.ok(firstStage.buttons.every((item) => item.height >= 44), `setup actions remain 44px touch targets: ${JSON.stringify(firstStage.buttons)}`);
+
+        await evaluate(send, `document.querySelector('#onboarding-continue')?.focus(); true`);
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+          await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+          const visibleFocus = await evaluate(send, `document.activeElement?.matches(':focus-visible') ?? false`);
+          if (visibleFocus) break;
+        }
+        assert.equal(await evaluate(send, `document.activeElement?.matches(':focus-visible') ?? false`), true,
+          'keyboard navigation exposes a visible focus indicator');
+        await click('#onboarding-continue');
+        await waitForStage('personalization');
+        const reduced = await evaluate(send, `(() => {
+          const stage = document.querySelector('[data-onboarding-step="personalization"]');
+          const style = getComputedStyle(stage);
+          const labels = [...(stage?.querySelectorAll('label.onboarding-option') ?? [])];
+          return {
+            headingFocused: document.activeElement === stage?.querySelector('[data-onboarding-heading]'),
+            transitionProperty: style.transitionProperty,
+            transform: style.transform,
+            optionTargets: labels.map((label) => label.getBoundingClientRect().height),
+            overflow: document.documentElement.scrollWidth <= innerWidth
+          };
+        })()`);
+        assert.equal(reduced.headingFocused, true, 'stage focus changes immediately rather than waiting for motion');
+        assert.equal(reduced.overflow, true, `the personalization stage fits at ${scenario.width}px`);
+        assert.ok(reduced.optionTargets.length > 0 && reduced.optionTargets.every((height) => height >= 44),
+          'choice labels remain reachable 44px touch targets');
+        assert.doesNotMatch(reduced.transitionProperty, /transform/i, 'reduced motion removes movement transitions');
+        assert.equal(reduced.transform, 'none', 'reduced motion has no stage movement transform');
+      }
+    });
   } catch (error) {
     primaryError = error;
   } finally {

@@ -109,3 +109,34 @@ A full parsed-page Impeccable scan of the local Admin preview previously reporte
 ## Limits
 
 The browser checks used Playwright, not a physical phone. Other browsers and device-specific safe-area behavior were not independently verified. No backend services or remote data were changed.
+
+
+## Task 25 guided onboarding QA (2026-12-03; local working tree)
+
+### Automated checks
+
+- [x] `node --test --test-name-pattern='guided onboarding' tests/mobile-savings-geometry.test.mjs`: 12/12 (parent plus 11 named hydrated Chromium subtests) covering shell/privacy, all five stages, exact goal labels, nickname validation and focus, choice limits, Skip on every stage, completion/edit/resume, profile isolation and Admin bypass, storage failures, Look Studio mapping, and 320px/390px reduced-motion behavior.
+- [x] `node --test tests/controller-navigation.test.mjs`: 63/63, including existing profile-switch/reset regressions.
+- [x] `node --test --test-name-pattern='budget-stress jump|mobile scenario save' tests/mobile-savings-geometry.test.mjs`: 2/2. Both Overview geometry tests explicitly skip optional setup and wait for the simulator before measuring the unchanged slider/outcome geometry assertions.
+- [x] `npm test`: 309/309.
+- [x] `npm run verify:build`: passed; canonical Svelte entry, five application assets, Pages base `/Business-and-Finance-Club/`, and no backend connectors in the public bundle.
+- [x] `git diff --check`: clean at the verified Task 25 tree.
+
+### What this QA did and did not verify
+
+- [x] Verified: DOM, focus, storage, profile-switch, and geometry assertions in hydrated headless Chromium/CDP using the local Vite server.
+- [ ] Not performed: physical-phone checks, actual assistive-technology/screen-reader passes, other browser engines, or live-Pages DOM interaction. Responsive and reduced-motion evidence is automated browser evidence, not a device or screen-reader certification.
+- [x] No backend, authentication, network integration, external service, real participant data, or dependency was added.
+
+
+## Task 25 verification rerun after readiness-race investigation (2026-12-03; local working tree)
+
+The first full-suite rerun after matching the planned `$bindable(false)` default exposed a flaky `guidedSetupFitsMobileAndHonorsReducedMotion` assertion. Its `waitForOverviewReady()` helper could return when the simulator was merely visible before onboarding finished hydrating. The helper now waits for an onboarding step or the post-hydration onboarding status card; no mobile layout, focus, or reduced-motion assertion was weakened.
+
+- [x] `node --test --test-name-pattern="guided onboarding supports profile-scoped optional setup" tests/mobile-savings-geometry.test.mjs`: 12/12 (parent plus all 11 named hydrated Chromium subtests).
+- [x] `node --test tests/controller-navigation.test.mjs`: 63/63.
+- [x] `node --test --test-name-pattern="budget-stress jump|mobile Savings submit|mobile scenario save" tests/mobile-savings-geometry.test.mjs`: 3/3.
+- [x] `npm test`: 309/309.
+- [x] `npm run verify:build`: passed; canonical Svelte entry, five application assets, GitHub Pages base path, and no backend connectors in the public bundle.
+- [x] `git diff --check`: clean at the time of this verification.
+- [ ] Not performed: physical-phone checks, actual assistive-technology/screen-reader passes, other browser engines, or live-Pages DOM interaction.
