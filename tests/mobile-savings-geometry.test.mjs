@@ -293,19 +293,19 @@ async function connectToPage(browserEndpoint, timeoutMs = 5000) {
   while (Date.now() < deadline) {
     const remainingMs = Math.max(1, deadline - Date.now());
     const requestTimeoutMs = Math.min(remainingMs, DEVTOOLS_TARGET_REQUEST_TIMEOUT_MS);
-    let targetsResponse;
+    let targets;
     try {
-      targetsResponse = await fetch(`http://127.0.0.1:${port}/json/list`, {
+      const targetsResponse = await fetch(`http://127.0.0.1:${port}/json/list`, {
         signal: AbortSignal.timeout(requestTimeoutMs)
       });
+      assert.equal(targetsResponse.ok, true, 'Chromium DevTools target list is available');
+      targets = await targetsResponse.json();
     } catch (error) {
       const retryable = error.name === 'TimeoutError' || isTransientDevToolsNetworkError(error);
       if (!retryable || Date.now() >= deadline) throw error;
       await delay(Math.min(50, deadline - Date.now()));
       continue;
     }
-    assert.equal(targetsResponse.ok, true, 'Chromium DevTools target list is available');
-    const targets = await targetsResponse.json();
     pageTarget = targets.find((target) => target.type === 'page');
     if (pageTarget?.webSocketDebuggerUrl) break;
     if (Date.now() < deadline) await delay(50);
@@ -447,6 +447,57 @@ test('connectToPage retries a transient target-list network failure', { timeout:
   }
 });
 
+test('connectToPage retries a stalled target-list response body within its readiness deadline', { timeout: 5000 }, async () => {
+  let targetRequests = 0;
+  let port;
+  let delayedBody;
+  const server = createHttpServer((_request, response) => {
+    targetRequests += 1;
+    if (targetRequests === 1) {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.flushHeaders();
+      delayedBody = setTimeout(() => response.end('[]'), 1300);
+      return;
+    }
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(JSON.stringify([{
+      type: 'page',
+      webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/page/after-body-timeout`
+    }]));
+  });
+  server.on('upgrade', (request, socket) => {
+    const key = request.headers['sec-websocket-key'];
+    const accept = createHash('sha1')
+      .update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`)
+      .digest('base64');
+    socket.write([
+      'HTTP/1.1 101 Switching Protocols',
+      'Upgrade: websocket',
+      'Connection: Upgrade',
+      `Sec-WebSocket-Accept: ${accept}`,
+      '',
+      ''
+    ].join('\r\n'));
+    socket.on('data', () => socket.end(Buffer.from([0x88, 0x00])));
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  port = server.address().port;
+  let socket;
+
+  try {
+    ({ socket } = await connectToPage(`ws://127.0.0.1:${port}/devtools/browser/stalled-body-then-ready`, 2500));
+    assert.equal(targetRequests, 2, 'connectToPage should retry after a target-list response body times out');
+  } finally {
+    clearTimeout(delayedBody);
+    socket?.close();
+    server.closeAllConnections();
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
 test('connectToPage retries a stalled target-list request while readiness time remains', { timeout: 4000 }, async () => {
   let targetRequests = 0;
   let port;
@@ -554,6 +605,14 @@ test('connectToPage bounds the DevTools WebSocket handshake by the readiness dea
     assert.equal(upgradeSeen, true, 'connectToPage reached the listed page target');
     assert.equal(result.status, 'rejected', 'a stalled WebSocket handshake is bounded by the readiness deadline');
     assert.match(result.error.message, /readiness deadline/i);
+    const clientShutdownObserved = await Promise.race([
+      new Promise((resolve) => {
+        if (stalledSocket?.readableEnded) resolve(true);
+        else stalledSocket?.once('end', () => resolve(true));
+      }),
+      delay(250).then(() => false)
+    ]);
+    assert.equal(clientShutdownObserved, true, 'the server observes the client closing its stalled handshake before forced test cleanup');
   } finally {
     stalledSocket?.destroy();
     server.closeAllConnections();

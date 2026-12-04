@@ -142,7 +142,7 @@ The first full-suite rerun after matching the planned `$bindable(false)` default
 - [ ] Not performed: physical-phone checks, actual assistive-technology/screen-reader passes, other browser engines, or live-Pages DOM interaction.
 
 
-## CI failure diagnosis and browser-test reliability fix (2026-12-03; push verification pending)
+## CI failure diagnosis and browser-test reliability fix (2026-12-03; updated local verification, pre-push)
 
 ### Pre-fix workflow evidence
 
@@ -153,10 +153,10 @@ The first full-suite rerun after matching the planned `$bindable(false)` default
 
 ### Post-fix local verification (working tree based on `b55e806`)
 
-- [x] The stalled target-list and stalled WebSocket-handshake regressions both failed before their respective fixes and passed afterward; the existing target-list overall-deadline regression also passes. The WebSocket timeout closes the socket and removes listeners.
+- [x] The stalled target-list, delayed-response-body, and stalled WebSocket-handshake regressions failed before their respective fixes and passed afterward; the existing target-list overall-deadline regression also passes. The delayed-body case flushes HTTP 200 headers before delaying the body, confirming `response.json()` is inside the retry handler. The WebSocket test observes peer EOF through the server-side `end` event before forced cleanup.
 - [x] The first independent review's deadline gap and stale TODO concurrency sentence were addressed. A subsequent full-suite run reproduced a completed-profile hydration race: the visible Edit card could precede the parent state that unhides the simulator. Readiness now requires the expected visible element and expected simulator visibility.
-- [x] Focused post-fix checks: `connectToPage` 5/5 and hydrated onboarding 12/12 pass.
-- [x] Fresh full `npm test`: **311/311 pass**, serialized with `--test-concurrency=1` (182.5 seconds; no skips).
+- [x] Focused post-fix checks: `connectToPage` 6/6 and hydrated onboarding 12/12 pass.
+- [x] Fresh full `npm test`: **312/312 pass**, serialized with `--test-concurrency=1` (181.3 seconds; no skips).
 - [x] `npm run verify:build`: passed; canonical Svelte entry, five application assets, `/Business-and-Finance-Club/` base path, and no backend connectors in `dist/`.
 - [x] Final `git diff --check` passed on the complete code/documentation working tree; final independent read-only re-review remains pending.
 - [ ] Push-triggered GitHub Actions verification for the fix commit is pending; no workflow was edited or manually dispatched.
