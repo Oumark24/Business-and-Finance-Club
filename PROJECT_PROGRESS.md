@@ -146,8 +146,9 @@ in `QA_CHECKLIST.md` ("UI cohesion and mobile-first polish delivery", 2026-12-05
   (`/tmp/mh-qa-results.json`, `/tmp/mh-qa2-out.log` in the working session); the agent
   cannot visually inspect PNGs. Human visual review is still recommended.
 - No physical Android/iOS device was tested.
-- No push/deployment was performed as part of this session; CI/Pages verification for
-  the pushed commit remains an owner-side step.
+- Deployment verified: commit `144e37b` was pushed to `main`, its naturally triggered
+  Pages workflow [47512685177](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47512685177)
+  succeeded, and the live site serves the matching new bundle (2026-12-05).
 
 ## Decisions needing owner approval
 

@@ -36,14 +36,16 @@ Layout, contrast, target-size, and overflow checks are performed through headles
 Chromium DOM/computed-style measurement. The agent cannot view image content, so
 human visual review of the screenshots is still recommended before release.
 
-## 4. No physical device or deployment verification
+## 4. No physical device verification (deployment is verified)
 
-**Status:** Not performed / not claimed.
+**Status:** Deployment verified; physical devices remain untested.
 
 Android/mobile behavior is evaluated with Chromium device emulation at 390×844 and
-related breakpoints. No physical Android/iOS device was available, and nothing was
-pushed or deployed in this session; GitHub Pages verification for the pushed commit
-remains an owner-side step after the commit is pushed.
+related breakpoints. No physical Android/iOS device was available, so on-device
+behavior (notch/gesture-bar safe areas, real touch latency) remains unverified.
+Deployment itself is verified: commit `144e37b` pushed to `main`, Pages workflow
+[47512685177](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47512685177)
+succeeded, and the live site serves the matching new bundle (2026-12-05).
 
 ## 5. Privacy banner is now a collapsed disclosure (owner confirmation requested)
 

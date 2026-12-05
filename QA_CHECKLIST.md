@@ -448,3 +448,9 @@ Scope: page-heading system on all eight pages, shared empty-state component (12 
 ### Boundary
 
 - [ ] Not verified: physical Android/iOS devices, real assistive technology, other browser engines, and live-Pages DOM interaction. No push was made in this session, so CI/Pages status for the eventual commit is pending the owner's push.
+
+### Push, CI, and live-Pages evidence (added 2026-12-05 after push)
+
+- [x] Delivered as commit `144e37b`, pushed normally to `main`; the naturally triggered Pages workflow [47512685177](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47512685177) completed with **success** (build + full test suite + deploy). No workflow was edited, retried, cancelled, or manually dispatched.
+- [x] Live Pages entry fetched 2026-12-05: <https://oumark24.github.io/Business-and-Finance-Club/> serves `assets/index-CymCaude.js` + `assets/index-ByIUrEHt.css`, matching the local `dist` build of `144e37b` exactly.
+- [x] This evidence paragraph is a docs-only diff (no product file changed vs `144e37b`); its push will trigger a fresh CI run on identical product code.
