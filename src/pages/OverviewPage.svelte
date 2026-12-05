@@ -288,8 +288,9 @@ let currentBudget = null;
 <section class="portal-page" id="overview-page" data-portal-page="overview" aria-label="Overview">
   <OnboardingWelcome bind:active={onboardingActive} />
   <div id="overview-simulator" class="overview-simulator" hidden={onboardingActive}>
-  <div class="dashboard-head">
-    <div>
+  <div class="dashboard-head page-heading">
+    <div class="page-heading-copy">
+      <p class="page-kicker">Home · local learning simulation</p>
       <h1 tabindex="-1">Welcome, <span id="member-name">Student</span></h1>
       <p class="dashboard-context"><strong id="club-label">Business &amp; Finance Club · learning simulation</strong><span class="dashboard-context-separator" aria-hidden="true">·</span><span id="portal-summary">Fictional data for this browser only.</span></p>
     </div>
@@ -347,6 +348,16 @@ let currentBudget = null;
       {/if}
     </div>
 
+    <details class="tool-disclosure shared-scenario-disclosure" open={Boolean(scenarioProgress)}>
+      <summary>
+        <span class="tool-disclosure-mark" aria-hidden="true">1</span>
+        <span class="tool-disclosure-copy">
+          <strong>Plan your response</strong>
+          <small>Choose a first step and whether to use this profile’s opportunity.</small>
+        </span>
+        <span class="tool-disclosure-meta">Saved locally</span>
+        <span class="tool-disclosure-chevron" aria-hidden="true"></span>
+      </summary>
     <form class="shared-scenario-form" id="shared-scenario-form" onsubmit={saveScenario}>
       <div class="shared-scenario-form-grid">
         <fieldset class="shared-scenario-fieldset">
@@ -422,6 +433,7 @@ let currentBudget = null;
       </div>
       <p class="form-message shared-scenario-message" id="shared-scenario-message" class:error={scenarioMessageIsError} class:success={!!scenarioMessage && !scenarioMessageIsError} role="status" aria-live="polite" aria-atomic="true">{scenarioMessage}</p>
     </form>
+    </details>
 
     {#if scenarioProgress && savedScenarioChoice && scenarioOpportunity && scenarioTwist}
       <section class="shared-scenario-outcome" id="shared-scenario-outcome" aria-labelledby="shared-scenario-outcome-title">
@@ -956,6 +968,15 @@ let currentBudget = null;
     background: var(--color-surface-raised);
   }
 
+  .shared-scenario-disclosure {
+    margin-bottom: 0;
+    background: var(--color-surface-quiet);
+  }
+
+  .shared-scenario-disclosure > .shared-scenario-form {
+    padding: 16px;
+  }
+
   .shared-scenario-form {
     display: grid;
     gap: 14px;
@@ -1117,6 +1138,10 @@ let currentBudget = null;
   @media (max-width: 560px) {
     .budget-stress-controls {
       grid-template-columns: minmax(0, 1fr);
+    }
+
+    .shared-scenario-disclosure > .shared-scenario-form {
+      padding: 14px;
     }
 
     .shared-scenario-heading {

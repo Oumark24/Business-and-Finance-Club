@@ -1,4 +1,12 @@
 <section class="portal-page" id="business-page" data-portal-page="business" hidden aria-label="Business simulation and local ideas">
+  <div class="page-heading">
+    <div class="page-heading-copy">
+      <p class="page-kicker">Business · fictional practice</p>
+      <h1>Business</h1>
+      <p class="page-subtitle">Plan one local business and read its practice profit-and-loss statement. Supporting marketplace and idea tools stay tucked away until you need them.</p>
+    </div>
+    <span class="pill">Browser-local</span>
+  </div>
   <section class="panel business-simulator" id="business-simulator" aria-labelledby="business-simulator-title">
     <div class="business-simulator-heading">
       <div>
@@ -104,8 +112,17 @@
     </section>
   </section>
 
+  <details class="tool-disclosure">
+    <summary>
+      <span class="tool-disclosure-mark" aria-hidden="true">M</span>
+      <span class="tool-disclosure-copy">
+        <strong id="marketplace-title">Local student marketplace</strong>
+        <small>Buy fictional listings with this profile’s practice Orbs.</small>
+      </span>
+      <span class="tool-disclosure-meta">Browser-local</span>
+      <span class="tool-disclosure-chevron" aria-hidden="true"></span>
+    </summary>
   <section class="panel business-simulator" id="marketplace-section" aria-labelledby="marketplace-title">
-    <div class="section-title"><h2 id="marketplace-title">Local student marketplace</h2><span class="muted small">Fictional · browser-local</span></div>
     <p class="card-intro" id="marketplace-intro">Buy from clearly fictional local classmate profiles using this profile’s fictional wallet. Ordinary purchases need no approval. Buyers and sellers exist only in this browser.</p>
     <form id="marketplace-buy-form" class="business-setup-form">
       <div class="field">
@@ -124,9 +141,19 @@
     <h3 class="economy-policy-label" id="marketplace-ledger-title">Practice market ledger (this browser)</h3>
     <div class="business-history-list" id="marketplace-ledger"><div class="empty">No practice-market sales in this browser yet.</div></div>
   </section>
+  </details>
 
+  <details class="tool-disclosure">
+    <summary>
+      <span class="tool-disclosure-mark" aria-hidden="true">D</span>
+      <span class="tool-disclosure-copy">
+        <strong id="marketplace-drafts-title">My draft listings</strong>
+        <small>Plan a fictional listing without making it tradable.</small>
+      </span>
+      <span class="tool-disclosure-meta">Drafts only</span>
+      <span class="tool-disclosure-chevron" aria-hidden="true"></span>
+    </summary>
   <section class="panel business-simulator" id="marketplace-drafts-section" aria-labelledby="marketplace-drafts-title">
-    <div class="section-title"><h2 id="marketplace-drafts-title">My draft listings</h2><span class="muted small">Drafts only · not tradable yet</span></div>
     <p class="card-intro" id="marketplace-drafts-intro">Draft a fictional product or service for the future market. Drafts stay private to this browser and cannot become tradable listings until the owner-decided launch-review workflow exists.</p>
     <form id="marketplace-draft-form" class="business-setup-form">
       <div class="field">
@@ -153,9 +180,19 @@
     </form>
     <div class="business-history-list" id="marketplace-draft-list"><div class="empty">No draft listings yet.</div></div>
   </section>
+  </details>
 
-  <section id="proposals-view" aria-labelledby="proposals-title">
-    <div class="section-title"><h2 id="proposals-title">Business ideas</h2><span class="muted small">Local only · no review workflow</span></div>
+  <details class="tool-disclosure">
+    <summary>
+      <span class="tool-disclosure-mark" aria-hidden="true">I</span>
+      <span class="tool-disclosure-copy">
+        <strong id="proposals-title">Business ideas</strong>
+        <small>Try the local idea form; nothing is submitted for review.</small>
+      </span>
+      <span class="tool-disclosure-meta">Local only</span>
+      <span class="tool-disclosure-chevron" aria-hidden="true"></span>
+    </summary>
+  <section id="proposals-view" aria-labelledby="proposals-title" class="proposals-body">
     <div class="grid cards-two">
       <form class="panel form-card" id="proposal-form">
         <h3>Try a student-run business idea</h3>
@@ -197,4 +234,5 @@
     </div>
     <div class="status-box market-disclaimer" id="proposal-disclaimer">Local idea entry: ideas are saved in this browser and are not sent for review, approval, funding, or launch.</div>
   </section>
+  </details>
 </section>

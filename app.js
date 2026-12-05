@@ -404,6 +404,22 @@ function formatSignedPercentBps(value) {
   return `${sign}${Math.floor(absolute / 100)}.${String(absolute % 100).padStart(2, '0')}%`;
 }
 
+function createEmptyState(title, copy) {
+  const wrap = document.createElement('div');
+  wrap.className = 'empty';
+  const heading = document.createElement('p');
+  heading.className = 'empty-title';
+  heading.textContent = title;
+  wrap.append(heading);
+  if (copy) {
+    const description = document.createElement('p');
+    description.className = 'empty-copy';
+    description.textContent = copy;
+    wrap.append(description);
+  }
+  return wrap;
+}
+
 function parseCents(value) {
   const text = String(value ?? '').trim();
   if (!/^\d+(?:\.\d{1,2})?$/.test(text)) throw new Error('Enter a positive amount with no more than two decimal places.');
@@ -763,7 +779,10 @@ function renderBusinessHistory(business) {
   const list = $('business-history-list');
   const entries = business?.settlements || [];
   if (!entries.length) {
-    list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No month settled yet.' }));
+    list.replaceChildren(createEmptyState(
+      'No month settled yet',
+      'Advance the game clock after a business is launched to post its first monthly result.'
+    ));
     return;
   }
   const fragment = document.createDocumentFragment();
@@ -930,10 +949,10 @@ function renderPublicRoster() {
   }
 
   if (!state.publicRoster.entries.length) {
-    list.replaceChildren(Object.assign(document.createElement('div'), {
-      className: 'empty',
-      textContent: 'No members yet. Add a public alias to start the club roster.'
-    }));
+    list.replaceChildren(createEmptyState(
+      'No members yet',
+      'The roster starts empty until shared club storage is connected. Add a public alias and role to begin.'
+    ));
     return;
   }
 
@@ -1036,7 +1055,10 @@ function renderActivity() {
   const list = $('activity-list');
   const entries = [...state.member.activity].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 12);
   if (!entries.length) {
-    list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No local activity yet.' }));
+    list.replaceChildren(createEmptyState(
+      'No local activity yet',
+      'Advance a game month, move practice Orbs, or place a fictional trade to start this log. Entries stay in this browser.'
+    ));
     return;
   }
   const icons = {
@@ -1118,7 +1140,10 @@ function renderPositions() {
     summary.textContent = 'Portfolio totals are outside the supported local sample range.';
   }
   if (!state.positions.length) {
-    list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No sample classroom shares are recorded yet.' }));
+    list.replaceChildren(createEmptyState(
+      'No practice shares yet',
+      'Buy an invented company from the classroom market to open a browser-local position.'
+    ));
     return;
   }
   const fragment = document.createDocumentFragment();
@@ -1148,7 +1173,10 @@ function renderPositions() {
 function renderTrades() {
   const list = $('trade-history');
   if (!state.recentTrades.length) {
-    list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No local trades are recorded yet.' }));
+    list.replaceChildren(createEmptyState(
+      'No practice trades yet',
+      'Fictional trades appear here after you place one. Whole shares only; nothing leaves this browser.'
+    ));
     return;
   }
   const fragment = document.createDocumentFragment();
@@ -1212,7 +1240,10 @@ function goalContributionMessage(goalId, message, kind = '') {
 function renderSavingsGoals() {
   const list = $('savings-goal-list');
   if (!state.savingsGoals.length) {
-    list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No savings targets yet. Add one to get started.' }));
+    list.replaceChildren(createEmptyState(
+      'No savings targets yet',
+      'Create a practice goal above, then fund it from your local wallet. Contributions move fictional Orbs only.'
+    ));
     return;
   }
   const fragment = document.createDocumentFragment();
@@ -1274,7 +1305,10 @@ function renderSavingsGoals() {
 function renderProposals() {
   const list = $('proposal-list');
   if (!state.proposals.length) {
-    list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No practice ideas yet. Add one to try the simulation form.' }));
+    list.replaceChildren(createEmptyState(
+      'No local ideas yet',
+      'Save an idea above to practise the form. Ideas stay in this browser and are not sent for review.'
+    ));
     return;
   }
   const fragment = document.createDocumentFragment();
@@ -1433,10 +1467,10 @@ function renderAdminInsights() {
   }
   if (insights.empty) {
     if (copyButton) copyButton.hidden = true;
-    metrics.replaceChildren(Object.assign(document.createElement('div'), {
-      className: 'empty',
-      textContent: 'No local simulation profiles yet, so there is nothing to aggregate.'
-    }));
+    metrics.replaceChildren(createEmptyState(
+      'No local profiles to summarise',
+      'Add or reset a local simulation profile to see whole-cohort practice figures.'
+    ));
     return;
   }
   if (copyButton) copyButton.hidden = false;
@@ -2461,7 +2495,10 @@ function renderMarketplacePurchases() {
   if (!list) return;
   const purchases = state.member.marketplace.purchases;
   if (!purchases.length) {
-    list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No purchases yet. Everything stays in this browser.' }));
+    list.replaceChildren(createEmptyState(
+      'No purchases yet',
+      'Buy a fictional listing above to practise spending from this profile’s local wallet.'
+    ));
     return;
   }
   const fragment = document.createDocumentFragment();
@@ -2485,7 +2522,10 @@ function renderMarketplaceDrafts() {
   if (!list) return;
   const drafts = state.member.marketplace.listings;
   if (!drafts.length) {
-    list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No draft listings yet. Drafts stay in this browser and cannot trade yet.' }));
+    list.replaceChildren(createEmptyState(
+      'No draft listings yet',
+      'Save a draft above to plan a listing. Drafts stay private to this browser and cannot trade yet.'
+    ));
     return;
   }
   const fragment = document.createDocumentFragment();
@@ -2522,7 +2562,10 @@ function renderMarketplaceLedger() {
     rows.push(row);
   }
   if (!rows.length) {
-    list.replaceChildren(Object.assign(document.createElement('div'), { className: 'empty', textContent: 'No practice-market sales in this browser yet.' }));
+    list.replaceChildren(createEmptyState(
+      'No practice sales yet',
+      'Sales of practice-market listings appear here. Nothing is shared or sent anywhere.'
+    ));
     return;
   }
   list.replaceChildren(...rows);

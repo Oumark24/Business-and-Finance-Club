@@ -18,9 +18,9 @@
 @keyframes rise {
   from { opacity: 0; transform: translateY(14px); }
 }
-.portal-page:not([hidden]) :is(.dashboard-head, .section-title, .panel, .status-box, .admin-tabs, .admin-metric) {
-  animation: rise calc(var(--look-motion-duration, 180ms) * 2.5) var(--ease-out) backwards;
-  animation-delay: calc((var(--b, 0) + var(--i, 0)) * 55ms);
+.portal-page:not([hidden]) :is(.dashboard-head, .section-title, .panel, .status-box, .admin-tabs, .admin-metric, .tool-disclosure) {
+  animation: rise calc(var(--look-motion-duration, 180ms) * 2) var(--ease-out) backwards;
+  animation-delay: calc((var(--b, 0) + var(--i, 0)) * 35ms);
 }
 .portal-page .grid { --b: 1; }
 .portal-page .section-title ~ .grid { --b: 3; }
@@ -75,7 +75,7 @@
 
 /* ---- Mobile layout ---- */
 @media (max-width: 760px) {
-  .section-title { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .section-title:not(.page-heading) { flex-direction: column; align-items: flex-start; gap: 2px; }
   .dashboard-head { flex-wrap: wrap; }
   #signout-button { white-space: nowrap; min-height: 44px; }
 }

@@ -1,0 +1,154 @@
+# MH Orbs improvement progress
+
+Last updated: 2026-12-05 (resumed from the 2026-12-04 OpenCode session handoff)
+
+## Assignment
+
+Improve MH Orbs so it feels like a cohesive, professionally designed, mobile-first
+application while preserving its features, simulation rules, onboarding, Look Studio,
+and existing routes. Work is delivered in the existing Svelte/Vite application.
+
+## Approved design direction
+
+No signed-off visual-direction artifact was present in the repository or in the session
+history. The implementation therefore follows a **refined evolution of the established
+dark navy + brass Liquid Glass identity** rather than a new visual direction:
+
+- keep the existing token names, semantic colors, and look-studio overrides;
+- strengthen hierarchy, spacing rhythm, surface consistency, and mobile ergonomics;
+- keep motion restrained and respect reduced-motion/transparency settings.
+
+Owner confirmation of this assumption is tracked in `blocker.md` (item 1).
+
+## Baseline (before changes, measured 2026-12-04)
+
+- No horizontal overflow at 390×844 or 1440×960 on any route.
+- Overview mobile document height: **5,529px**; shared-scenario card alone ~1,901px.
+- Business mobile document height: **5,041px**.
+- Activity mobile page height: **286px** with a generic one-line empty state.
+- Page titles used inconsistent sizes: 20px (Savings/Investing/Activity/Profile),
+  24px (Business), 26.4px (Look Studio), 29.6px mobile / 36px desktop (Overview).
+- Panel padding varied between 0, 16, 18, 20, and 22px; several panels nested panels.
+- Overview had five H2-level feature areas plus a duplicated quick-link row.
+- The local-simulation privacy banner occupied a large block above every page on mobile.
+
+## Delivered changes (working tree on top of `7cfbad4`)
+
+### Phase 1 — Foundation
+
+- [x] Add a consistent page-header system (`.page-heading`, `.page-kicker`,
+      `.page-heading-copy`, `.page-subtitle`) and apply it to all eight pages
+      (Overview, Savings, Investing, Business, Activity, Profile, Admin, Look Studio).
+      One title size per page (`--font-size-page-title`, `clamp(1.7rem, 3.4vw, 2.15rem)`),
+      uppercase kicker eyebrow, muted supporting line, bottom rule.
+- [x] Normalize card padding with a fluid `clamp(18px, 2.2vw, 22px)` on card surfaces;
+      flatten nested panel chrome inside disclosures (border/radius/shadow removed so
+      the disclosure is the surface).
+- [x] Add the readable page-title type-scale token; section-level headings keep the
+      existing scale.
+- [x] Rebuild the empty-state component: dashed surface, orb mark, bold title line and
+      a one-sentence "what to do next" copy line, shared by static markup and a new
+      `createEmptyState()` helper in `app.js` (12 dynamic render sites updated).
+- [x] Tighten entry motion: rise duration multiplier 2.5→2.0, per-element delay
+      55→35ms, disclosures included; reduced-motion behavior untouched and retested.
+
+### Phase 2 — Page hierarchy
+
+- [x] Overview: keep shared scenarios first (tested contract), collapse the scenario
+      response form into a labelled disclosure (`open` when a saved plan exists),
+      cutting its always-on mobile height; page heading unified with the system.
+- [x] Savings: unified page heading, structured goal-list empty state.
+- [x] Investing: unified page heading, structured positions/trades empty states.
+- [x] Business: business simulator stays the hero; marketplace, draft listings, and
+      idea form each move behind labelled disclosures (mount order and all tested IDs
+      unchanged); page heading with a "Browser-local" status pill.
+- [x] Activity: purposeful empty state that names the three local actions that fill
+      the log; page heading keeps the Refresh action beside the copy.
+- [x] Profile: unified page heading (identity/progress/wealth blocks kept as-is).
+- [x] Admin: header joined to the page system; roster-local-only warning box kept.
+- [x] Look Studio: header joined to the page system without touching the 14 styles,
+      appearance controls, four tabs, or saved looks (look-studio.test.mjs passes).
+
+### Phase 3 — Mobile shell and interaction
+
+- [x] Turn the tall privacy banner into a compact `<details>` notice: the summary line
+      ("Local learning simulation · browser only. Privacy and data limits") stays
+      visible on every page; one tap reveals the full required safety copy. All
+      tested copy phrases remain in the DOM (controller-navigation checks pass).
+      **Owner confirmation requested — see `blocker.md` item 5.**
+- [x] Add an active-tab indicator to the mobile bottom navigation (accent bar above
+      the current tab) reinforcing `aria-current="page"`.
+- [x] Keep drawer, scrim, and swipe-gesture behavior unchanged (nav-gestures and
+      portal-shell suites pass); mobile section nav on Overview scrolls edge-to-edge
+      with hidden scrollbars.
+- [x] Improve empty states on mobile so each explains the next local action (above).
+
+### Phase 4 — QA evidence
+
+- [x] Visual/CDP audit of the built `dist` at 390×844 and 1440×960: **no horizontal
+      overflow on any of the eight routes** at either viewport.
+- [x] Disclosure stress checks: opening the privacy banner, the Overview scenario
+      disclosure, and all three Business disclosures introduces no overflow; the
+      scenario form is visible and interactive when its disclosure is open.
+- [x] Page-heading contract verified per route (scoped selectors): one `h1` per page,
+      kicker present, `display: flex` + `space-between`, action controls right-aligned
+      on desktop and stacked on mobile.
+- [x] Mobile document heights after the work (390×844, saved-scenario state closed):
+      Overview 5,207px (was 5,529), Business 3,344px (was 5,041), Activity 1,138px
+      (was 286; the empty state now carries real guidance), plus unchanged overflow
+      guarantees.
+- [x] `npm test` and `npm run verify:build` rerun after the last source edit (results
+      in the test log below).
+
+## Changed files
+
+| File | Change |
+| --- | --- |
+| `src/styles/tokens.css` | Added `--font-size-page-title` |
+| `src/styles/components.css` | Page-heading system, demo-banner disclosure styles, first-run-hint layout, card padding clamp, rebuilt empty states |
+| `src/styles/pages.css` | Tool-disclosure component used by Overview and Business |
+| `src/styles/responsive.css` | Mobile heading stack, active-tab indicator, edge-to-edge overview section nav, disclosure mobile spacing |
+| `src/styles/look-studio.css` | Look Studio header joined to the page system |
+| `src/styles/motion.css` | Retimed entry motion; mobile heading exception for page headings |
+| `src/AuthenticatedApp.svelte` | Privacy banner → compact disclosure (all required copy preserved) |
+| `src/pages/OverviewPage.svelte` | Page heading + scenario-response disclosure (+ scoped styles) |
+| `src/pages/SavingsPage.svelte` | Page heading + structured empty state |
+| `src/pages/InvestingPage.svelte` | Page heading + structured empty states |
+| `src/pages/BusinessPage.svelte` | Page heading + three tool disclosures |
+| `src/pages/ActivityPage.svelte` | Page heading + purposeful empty state |
+| `src/pages/ProfilePage.svelte` | Page heading |
+| `src/pages/AdminPage.svelte` | Page heading |
+| `src/pages/LookStudioPage.svelte` | Page heading |
+| `app.js` | `createEmptyState()` helper; 12 empty-state render sites rewritten with title + next-action copy |
+| `PROJECT_PROGRESS.md` | This document |
+| `blocker.md` | Owner decisions and limits |
+
+## Test log
+
+| When | Command | Result |
+| --- | --- | --- |
+| 2026-12-04 (OpenCode baseline, pre-edit) | `npm test` | Started; session ended before completion |
+| 2026-12-05, tree as handed over | `npm test` (serialized) | **355/355 passed, 0 failed, 0 skipped** (308.7s) |
+| 2026-12-05, tree as handed over | `npm run verify:build` | Passed (canonical Svelte entry, 5 assets, Pages base, no backend connectors) |
+| 2026-12-05, after final copy/CSS fixes | `npm test` (serialized) | **355/355 passed, 0 failed, 0 skipped** (299.4s), exit 0 |
+| 2026-12-05, after final copy/CSS fixes | `npm run verify:build` | Passed (canonical Svelte entry, 5 assets, Pages base, no backend connectors) |
+
+Interim note: the first post-fix rerun caught one banner-copy regression (a tested
+`/not shared or synced/i` phrase had been dropped from the rewritten sentence); the
+copy was corrected to "Information is not shared or synced with any other device or
+service." and the exact-final checks above were rerun clean. Evidence is also recorded
+in `QA_CHECKLIST.md` ("UI cohesion and mobile-first polish delivery", 2026-12-05).
+
+## Known issues / limits
+
+- Layout, contrast, target-size, and overflow checks are performed with headless
+  Chromium DOM/computed-style measurement plus screenshots for human review
+  (`/tmp/mh-qa-results.json`, `/tmp/mh-qa2-out.log` in the working session); the agent
+  cannot visually inspect PNGs. Human visual review is still recommended.
+- No physical Android/iOS device was tested.
+- No push/deployment was performed as part of this session; CI/Pages verification for
+  the pushed commit remains an owner-side step.
+
+## Decisions needing owner approval
+
+See `blocker.md`.

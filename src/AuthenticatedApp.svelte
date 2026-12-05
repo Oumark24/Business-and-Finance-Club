@@ -81,9 +81,10 @@
   <main class="wrap">
     <ConnectivityBanner />
     <InstallGuidance />
-    <div class="status-box demo-banner" role="note">
-      <strong>Local learning simulation · browser only.</strong> Fictional profiles, balances, prices, and activity stay in this browser. Club roster entries also stay in this browser; the roster starts blank and is separate from simulation data. Data is not shared or synced. Browser storage is not secure account storage. Do not enter personal or financial information.
-    </div>
+    <details class="status-box demo-banner">
+      <summary><strong>Local learning simulation · browser only.</strong> Privacy and data limits</summary>
+      <p>Fictional profiles, balances, prices, and activity stay in this browser. Club roster entries also stay in this browser; the roster starts blank and is separate from simulation data. Information is not shared or synced with any other device or service. Browser storage is not secure account storage, so do not enter personal or financial information.</p>
+    </details>
     {#if showFirstRunHint}
       <div class="status-box first-run-hint" id="first-run-hint">
         <strong>New here?</strong> Switch pages with the four tabs in the bottom bar. On phones you can also open the full menu (it lists every page) with the menu button in the header or a swipe from the left screen edge, then swipe left, tap outside it, or press Escape to close. On wider screens the same menu is a side panel. Every control works with a keyboard or screen reader. Open Look Studio to make MH Orbs yours. This tip shows only once.

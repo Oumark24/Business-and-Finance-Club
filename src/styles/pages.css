@@ -1146,6 +1146,118 @@
   }
 }
 
+/* Secondary tools stay mounted but collapse into a tidy, labelled disclosure. */
+.tool-disclosure {
+  margin: 0 0 14px;
+  overflow: clip;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-quiet);
+}
+
+.tool-disclosure > summary {
+  display: flex;
+  min-height: 64px;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.tool-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tool-disclosure > summary:hover {
+  background: color-mix(in srgb, var(--color-surface-raised) 70%, transparent);
+}
+
+.tool-disclosure[open] > summary {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.tool-disclosure-mark {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  place-items: center;
+  border: 1px solid var(--color-accent-line);
+  border-radius: 10px;
+  color: var(--color-text-accent);
+  background: var(--color-accent-soft);
+  font-size: var(--font-size-sm);
+  font-weight: 760;
+}
+
+.tool-disclosure-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.tool-disclosure-copy strong {
+  color: var(--color-text);
+  font-size: var(--font-size-base);
+  font-weight: 740;
+  line-height: 1.3;
+}
+
+.tool-disclosure-copy small {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  line-height: 1.45;
+}
+
+.tool-disclosure-meta {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.tool-disclosure-chevron {
+  display: inline-grid;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  place-items: center;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 50%;
+  color: var(--color-text-accent);
+  font-size: 15px;
+  line-height: 1;
+}
+
+.tool-disclosure-chevron::before {
+  content: "+";
+}
+
+.tool-disclosure[open] .tool-disclosure-chevron::before {
+  content: "\2212";
+}
+
+.tool-disclosure > .panel {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.tool-disclosure > .panel.business-simulator {
+  padding: 18px 16px 16px;
+}
+
+.tool-disclosure > .proposals-body {
+  padding: 18px 16px 16px;
+}
+
 /* Collapsible Overview sections; summary headings stay anchor targets. */
 .overview-collapse {
   margin-block: 16px;

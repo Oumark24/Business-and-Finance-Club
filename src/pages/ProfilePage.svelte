@@ -1,5 +1,11 @@
 <section class="portal-page" id="profile-page" data-portal-page="profile" hidden aria-labelledby="membership-title">
-  <div class="section-title"><h2 id="membership-title">Profile</h2></div>
+  <div class="section-title page-heading">
+    <div class="page-heading-copy">
+      <p class="page-kicker">Profile · local learning record</p>
+      <h1 id="membership-title">Profile</h1>
+      <p class="page-subtitle">Review this fictional profile, its learning progress, and a read-only summary of locally tracked wealth.</p>
+    </div>
+  </div>
   <section class="panel member-card">
     <h3>Learning profile</h3>
     <div class="card-intro" id="member-profile-intro">This fictional profile belongs to the local learning simulation, not a club account.</div>

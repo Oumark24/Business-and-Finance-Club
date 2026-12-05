@@ -186,9 +186,12 @@
 </script>
 
 <section class="portal-page look-studio-page" data-portal-page="look-studio" hidden={hidden} aria-labelledby="look-studio-title">
-  <header class="look-studio-head">
-    <h1 id="look-studio-title" tabindex="-1">Look Studio</h1>
-    <p>Pick a look. Changes apply instantly and stay on this device.</p>
+  <header class="look-studio-head page-heading">
+    <div class="page-heading-copy">
+      <p class="page-kicker">Appearance · saved on this device</p>
+      <h1 id="look-studio-title" tabindex="-1">Look Studio</h1>
+      <p>Pick a look. Changes apply instantly and stay on this device.</p>
+    </div>
   </header>
 
   <div class="look-studio-grid">

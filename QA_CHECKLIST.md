@@ -425,3 +425,26 @@ This later checkpoint supersedes earlier local-check-pending entries below; it d
 - [x] Task 32 committed and pushed normally as `a51c858`; its naturally triggered Pages workflow [47430074536](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47430074536) (run 249) completed with **success**.
 - [x] Live Pages entry fetched 2026-12-04: serves `assets/index-BpLMcr7b.js` + `assets/index-BkLXic-u.css`; the live JS is byte-identical to the local `dist` build of `a51c858` and contains the light theme-color value `#f8fafd` and the `(prefers-color-scheme: dark)` watcher.
 - [x] Task 32 is verified live.
+
+## UI cohesion and mobile-first polish delivery (2026-12-05; local verification)
+
+Scope: page-heading system on all eight pages, shared empty-state component (12 render sites), compact privacy-banner disclosure, Overview/Business tool disclosures, mobile bottom-nav active indicator, retimed entry motion, page-title type-scale token. Working tree on top of `7cfbad4`; no feature, route, simulation, onboarding, Look Studio, or workflow change.
+
+### Automated checks (final tree)
+
+- [x] `npm test` (serialized): **355/355 passed, 0 failed, 0 skipped** (299.4 seconds), exit 0.
+- [x] `npm run verify:build`: passed (canonical Svelte entry, five application assets, Pages base `/Business-and-Finance-Club/`, no backend connectors).
+- [x] Pre-final run at handover tree: 355/355 (308.7s); one banner-copy regression found and fixed ("Information is not shared or synced…" restored the tested `/not shared or synced/i` phrase), then the exact-final rerun above.
+
+### Browser layout audit (headless Chromium CDP against `dist` via `vite preview`)
+
+- [x] No horizontal overflow at 390×844 (mobile emulation) on all eight routes: Overview, Savings, Investing, Business, Activity, Profile, Admin, Look Studio (`docScrollWidth === innerWidth`).
+- [x] No horizontal overflow at 1440×960 on all eight routes.
+- [x] Disclosure stress: opening the privacy banner, the Overview scenario-response disclosure, and all three Business disclosures introduces no overflow; the scenario form renders visible and interactive when its disclosure opens.
+- [x] Page-heading contract per route (scoped selectors): exactly one `h1`, kicker present, `display: flex` + `justify-content: space-between`, action controls right-aligned on desktop and stacked on mobile.
+- [x] Mobile document heights (390×844): Overview 5,207px (baseline 5,529px), Business 3,344px (baseline 5,041px), Activity 1,138px (baseline 286px with a one-line empty state).
+- [x] Test interactions re-proven in-suite after the changes: mobile scenario save outcome reveal above fixed navigation, mobile Savings submit clearance, budget-stress slider clearance (all in `tests/mobile-savings-geometry.test.mjs`).
+
+### Boundary
+
+- [ ] Not verified: physical Android/iOS devices, real assistive technology, other browser engines, and live-Pages DOM interaction. No push was made in this session, so CI/Pages status for the eventual commit is pending the owner's push.

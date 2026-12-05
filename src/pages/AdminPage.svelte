@@ -1,9 +1,10 @@
 <section class="portal-page" id="admin-page" data-portal-page="admin" hidden aria-labelledby="admin-tools-title">
   <section id="admin-tools-view" hidden aria-labelledby="admin-tools-title">
-    <div class="admin-header">
-      <div>
+    <div class="admin-header page-heading">
+      <div class="page-heading-copy">
+        <p class="page-kicker">Admin · local workspace</p>
         <h1 id="admin-tools-title">Club administration</h1>
-        <p>Manage a privacy-preserving roster using public aliases and club roles. This browser-only version does not sync updates with the club.</p>
+        <p class="page-subtitle">Manage a privacy-preserving roster using public aliases and club roles. This browser-only version does not sync updates with the club.</p>
       </div>
     </div>
     <div class="status-box demo-admin-warning" id="public-roster-local-only-notice" role="note"><strong>Local workspace only.</strong> The roster starts empty. Add a public alias and club role only; do not enter legal names, emails, phone numbers, student IDs, account details, financial balances, or other private information. Changes saved here are not shared with the club; no shared database or server authorization is connected yet.</div>

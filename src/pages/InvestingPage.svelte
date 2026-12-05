@@ -1,6 +1,13 @@
 <section class="portal-page" id="investing-page" data-portal-page="investing" hidden aria-label="Local investing practice">
   <section id="investing-view" aria-labelledby="investing-title">
-    <div class="section-title"><h2 id="investing-title">Classroom investing</h2><span class="muted small">Invented companies · browser-local prices</span></div>
+    <div class="section-title page-heading">
+      <div class="page-heading-copy">
+        <p class="page-kicker">Investing · classroom practice</p>
+        <h1 id="investing-title">Investing</h1>
+        <p class="page-subtitle">Buy and sell invented companies at browser-local prices. Every quote, fee, and position is a fictional learning model.</p>
+      </div>
+      <span class="muted small">Invented companies · browser-local prices</span>
+    </div>
     <p class="card-intro" id="market-month">Fictional market month: November 2026. Prices move only when a game month successfully posts.</p>
     <div class="grid cards-two">
       <article class="panel market-card" aria-labelledby="market-title">
@@ -46,12 +53,22 @@
         <h3 id="positions-title">Local positions</h3>
         <div class="card-intro" id="positions-intro">Current values use the latest fictional quote. Cost basis includes practice buy fees; realized gain/loss includes practice sell fees.</div>
         <div class="status-box portfolio-summary" id="portfolio-summary" aria-label="Fictional portfolio totals">Portfolio totals will update from this browser’s local positions.</div>
-        <div id="positions-list" class="activity-list"><div class="empty">No sample classroom shares are recorded yet.</div></div>
+        <div id="positions-list" class="activity-list">
+          <div class="empty">
+            <p class="empty-title">No practice shares yet</p>
+            <p class="empty-copy">Buy an invented company from the classroom market to open a browser-local position.</p>
+          </div>
+        </div>
       </section>
       <section class="panel portfolio-card" aria-labelledby="trades-title">
         <h3 id="trades-title">Recent local trades</h3>
         <div class="card-intro" id="trades-intro">Local trade records show fictional prices, practice fees, and realized gain/loss when shares are sold.</div>
-        <div id="trade-history" class="activity-list"><div class="empty">No local trades are recorded yet.</div></div>
+        <div id="trade-history" class="activity-list">
+          <div class="empty">
+            <p class="empty-title">No practice trades yet</p>
+            <p class="empty-copy">Fictional trades appear here after you place one. Whole shares only; nothing leaves this browser.</p>
+          </div>
+        </div>
       </section>
     </div>
     <div class="status-box market-disclaimer" id="market-disclaimer">This finance-learning simulation uses fictional assets and prices. Trades update only this browser’s simulation data; there is no live market, brokerage, bank connection, cash, or real-money transaction.</div>

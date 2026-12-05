@@ -7,7 +7,14 @@
 
 <section class="portal-page" id="savings-page" data-portal-page="savings" hidden aria-label="Savings">
   <section id="savings-goals-view" aria-labelledby="savings-goals-title">
-    <div class="section-title"><h2 id="savings-goals-title">Savings goals</h2><span class="muted small" id="goal-section-note">Practice targets · browser only</span></div>
+    <div class="section-title page-heading">
+      <div class="page-heading-copy">
+        <p class="page-kicker">Savings · practice targets</p>
+        <h1 id="savings-goals-title">Savings</h1>
+        <p class="page-subtitle">Set fictional targets, move practice Orbs from your local wallet, and preview how monthly contributions change the timeline.</p>
+      </div>
+      <span class="muted small" id="goal-section-note">Practice targets · browser only</span>
+    </div>
     <div class="section-title savings-form-toggle"><button class="btn btn-secondary" type="button" onclick={() => (goalFormOpen = !goalFormOpen)}>{goalFormOpen ? 'Hide form' : '+ New goal'}</button></div>
     <div class="grid cards-two">
       <form class="panel form-card" id="savings-goal-form" hidden={!goalFormOpen}>
@@ -30,7 +37,12 @@
       <section class="panel portfolio-card" aria-labelledby="savings-goal-list-title">
         <h3 id="savings-goal-list-title">Your savings goals</h3>
         <div class="card-intro" id="goal-list-intro">Goal balances are earmarks within your local savings, capped at each target and protected from savings-to-wallet withdrawals. A fictional 2% APR applies to total savings; interest is credited to general savings, not individual goals. Older targets keep their shared-savings display until first funded.</div>
-        <div id="savings-goal-list" class="activity-list"><div class="empty">No savings targets yet. Add one to get started.</div></div>
+        <div id="savings-goal-list" class="activity-list">
+          <div class="empty">
+            <p class="empty-title">No savings targets yet</p>
+            <p class="empty-copy">Create a practice goal above, then fund it from your local wallet. Contributions move fictional Orbs only.</p>
+          </div>
+        </div>
       </section>
     </div>
     <section class="panel savings-planner" aria-labelledby="savings-planner-title">
