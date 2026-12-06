@@ -480,3 +480,13 @@ test('toasts mirror action feedback at the top center without covering navigatio
   assert.match(css, /\.toast--error[^}]*--color-negative/, 'error toasts use the specified red');
   assert.match(css, /@media \(prefers-reduced-transparency: reduce\)\s*\{[\s\S]*?\.toast\s*\{[\s\S]*?background:\s*var\(--color-surface-solid\)/, 'reduced transparency gets solid toast surfaces');
 });
+
+test('onboarding choices and sidebar navigation expose full interactive states', () => {
+  const css = ['src/styles/shell.css'].map(readProjectFile).join('\n');
+  const onboarding = readProjectFile('src/components/OnboardingWelcome.svelte');
+
+  assert.match(onboarding, /\.onboarding-option:hover\s*\{/, 'onboarding choices need a hover treatment');
+  assert.match(onboarding, /\.onboarding-option:has\(input:checked\)\s*\{[^}]*--color-accent/, 'selected choices highlight with the accent');
+  assert.match(onboarding, /\.onboarding-option:has\(input:focus-visible\)\s*\{[^}]*--color-focus-ring/, 'keyboard focus on choices is visible');
+  assert.match(css, /\.nav-tab\[aria-current="page"\]::before\s*\{[^}]*background:\s*var\(--color-accent\)/, 'the sidebar active tab keeps a copper indicator');
+});

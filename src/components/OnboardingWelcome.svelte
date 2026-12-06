@@ -1020,6 +1020,7 @@
     overflow: hidden;
     border-radius: var(--radius-pill, 999px);
     background: var(--color-surface-muted);
+    box-shadow: inset 0 0 0 1px var(--color-border);
   }
 
   .onboarding-progress-track span {
@@ -1130,6 +1131,22 @@
     line-height: 1.4;
     overflow-wrap: anywhere;
     cursor: pointer;
+    transition: border-color var(--duration-quick, 120ms) var(--ease-standard), background-color var(--duration-quick, 120ms) var(--ease-standard);
+  }
+
+  .onboarding-option:hover {
+    border-color: var(--color-border-strong);
+    background: var(--color-surface-raised);
+  }
+
+  .onboarding-option:has(input:checked) {
+    border-color: var(--color-accent-line);
+    background: var(--color-accent-soft);
+  }
+
+  .onboarding-option:has(input:focus-visible) {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 2px;
   }
 
   .onboarding-option input {

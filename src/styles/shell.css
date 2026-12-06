@@ -213,6 +213,7 @@ main.wrap {
 }
 
 .nav-tab {
+  position: relative;
   display: flex;
   width: 100%;
   min-height: 44px;
@@ -248,6 +249,18 @@ main.wrap {
   border-color: var(--color-accent-line);
   color: var(--color-text-accent);
   background: var(--color-accent-soft);
+}
+
+/* Sidebar mirror of the mobile active indicator: a slim copper rail. */
+.nav-tab[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  top: 9px;
+  bottom: 9px;
+  left: -1px;
+  width: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
 }
 
 .nav-tab[aria-current="page"] .nav-icon {
