@@ -635,7 +635,7 @@ let currentBudget = null;
 
     <p class="status-box economy-last-posted tnum" id="economy-last-posted">No month posted yet. Your current wallet and savings stay unchanged until you advance the game clock.</p>
     <p class="economy-policy-note">These are fictional Orbs and fixed in-app policy figures—not current NYC prices, real taxes, or financial advice. Savings interest is estimated as the current savings balance × 2% APR ÷ 12, rounded to the nearest cent (half up), and credited once when a game month advances. Advancing updates only this browser; it never sends a real payment.</p>
-    <p class="economy-policy-note">Key term: <BottomSheet term="Cash flow" definition="Cash flow is the money coming in and going out over a period. In this fictional profile, positive cash flow means modeled income is higher than modeled bills." /></p>
+    <div class="economy-policy-note">Key term: <BottomSheet term="Cash flow" definition="Cash flow is the money coming in and going out over a period. In this fictional profile, positive cash flow means modeled income is higher than modeled bills." /></div>
     <div class="form-message" id="economy-message" role="status" aria-live="polite"></div>
   </section>
 
