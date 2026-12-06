@@ -218,3 +218,21 @@ test('mobile MH Orbs home link preserves a 44px minimum touch target', () => {
   const css = readProjectFile('src/styles/responsive.css');
   assert.match(css, /\.brand\s*\{[^}]*min-height:\s*44px\s*;/s);
 });
+
+test('mobile menu button keeps a 44px minimum touch target at narrow phone widths', () => {
+  const window = new Window({ width: 390, height: 844 });
+  const css = ['src/styles/tokens.css', 'src/styles/shell.css', 'src/styles/responsive.css']
+    .map(readProjectFile).join('\n');
+  const style = window.document.createElement('style');
+  style.textContent = css;
+  window.document.head.append(style);
+
+  const button = window.document.createElement('button');
+  button.className = 'nav-toggle';
+  window.document.body.append(button);
+  const bounds = window.getComputedStyle(button);
+
+  assert.ok(Number.parseFloat(bounds.width) >= 44, `menu width should be at least 44px; got ${bounds.width}`);
+  assert.ok(Number.parseFloat(bounds.height) >= 44, `menu height should be at least 44px; got ${bounds.height}`);
+  window.happyDOM.abort();
+});
