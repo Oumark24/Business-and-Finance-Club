@@ -135,11 +135,14 @@ function updateStoredDemo(mutator) {
 }
 
 function goalContributionForm(goalName) {
-  const row = [...browserWindow.document.querySelectorAll('.goal-row')]
-    .find((item) => item.querySelector('.goal-name')?.textContent === goalName);
-  assert.ok(row, `goal ${goalName} exists`);
-  const form = row.querySelector('form[data-goal-contribution]');
-  assert.ok(form, `goal ${goalName} has a contribution form`);
+  const card = [...browserWindow.document.querySelectorAll('#savings-goal-list .mh-lesson')]
+    .find((item) => item.querySelector('.mh-lesson__title')?.textContent === goalName);
+  assert.ok(card, `goal ${goalName} exists`);
+  const trigger = card.querySelector('button[data-goal-action="contribute"]');
+  assert.ok(trigger, `goal ${goalName} has an Add money action`);
+  trigger.click();
+  const form = browserWindow.document.getElementById('goal-contribution-form');
+  assert.ok(form, `goal ${goalName} opens the shared contribution dialog`);
   return form;
 }
 
@@ -219,6 +222,8 @@ before(async () => {
 beforeEach(() => {
   browserWindow.confirm = () => true;
   browserWindow.document.getElementById('reset-demo-button').click();
+  const contributionSheet = browserWindow.document.getElementById('goal-contribution-sheet');
+  if (contributionSheet.open) contributionSheet.close();
   browserWindow.document.querySelectorAll('form').forEach((form) => form.reset());
   setOnboardingCompletion(true);
   networkCalls = 0;
@@ -1024,13 +1029,13 @@ test('goal contributions move equal wallet and savings amounts, enforce limits, 
   assert.equal(form.elements.amount.max, '25.00');
   form.elements.amount.value = '0.00';
   form.dispatchEvent(new browserWindow.Event('submit', { bubbles: true, cancelable: true }));
-  assert.match(form.querySelector('[data-goal-message]').textContent, /greater than zero/i);
+  assert.match(browserWindow.document.getElementById('goal-contribution-message').textContent, /greater than zero/i);
   assert.equal(storedDemo().members.find((member) => member.id === 'test-student').wallet_cents, 150000);
 
   form = goalContributionForm('Club trip');
   form.elements.amount.value = '25.01';
   form.dispatchEvent(new browserWindow.Event('submit', { bubbles: true, cancelable: true }));
-  assert.match(form.querySelector('[data-goal-message]').textContent, /cannot exceed the target/i);
+  assert.match(browserWindow.document.getElementById('goal-contribution-message').textContent, /cannot exceed the target/i);
 
   form = goalContributionForm('Club trip');
   form.elements.amount.value = '10.00';
@@ -1041,17 +1046,21 @@ test('goal contributions move equal wallet and savings amounts, enforce limits, 
   assert.equal(student.goals[0].saved_cents, 1000);
   assert.equal(student.wallet_cents + student.savings_cents, 150000);
   assert.ok(student.activity.some((entry) => entry.kind === 'goal-contribution' && entry.amount_cents === 1000));
-  assert.match(browserWindow.document.getElementById('savings-goal-list').textContent, /◈10\.00 of ◈25\.00 · 40%/);
+  const clubTripCard = [...browserWindow.document.querySelectorAll('#savings-goal-list .mh-lesson')]
+    .find((card) => card.querySelector('.mh-lesson__title')?.textContent === 'Club trip');
+  assert.equal(clubTripCard.querySelector('.mh-checklist__copy').textContent, 'Saved ◈10.00 of ◈25.00');
+  assert.equal(clubTripCard.querySelector('.mh-checklist__value').textContent, '40%');
+  assert.equal(clubTripCard.querySelector('.mh-progress').getAttribute('aria-valuenow'), '40');
 
   browserWindow.document.getElementById('move-direction').value = 'savings_to_wallet';
   browserWindow.document.getElementById('move-amount').value = '0.01';
   submit('move-form');
-  assert.match(browserWindow.document.getElementById('move-message').textContent, /goal contributions stay reserved/i);
+  assert.match(browserWindow.document.getElementById('move-message').textContent, /reserved for goals/i);
   student = storedDemo().members.find((member) => member.id === 'test-student');
   assert.equal(student.wallet_cents, 149000);
   assert.equal(student.savings_cents, 1000);
 
-  browserWindow.document.querySelector('.goal-row button[data-goal-action="edit"]').click();
+  browserWindow.document.querySelector('#savings-goal-list .mh-lesson button[data-goal-action="edit"]').click();
   assert.match(browserWindow.document.getElementById('savings-goal-message').textContent, /Editing this browser-local savings target only/i);
   browserWindow.document.getElementById('savings-goal-target').value = '9.00';
   submit('savings-goal-form');
@@ -1065,7 +1074,7 @@ test('goal contributions move equal wallet and savings amounts, enforce limits, 
   assert.equal(student.goals[0].saved_cents, 1000);
   assert.match(browserWindow.document.getElementById('savings-goal-list').textContent, /◈10\.00 of ◈25\.00/);
 
-  browserWindow.document.querySelector('.goal-row button[data-goal-action="delete"]').click();
+  browserWindow.document.querySelector('#savings-goal-list .mh-lesson button[data-goal-action="delete"]').click();
   assert.equal(storedDemo().members.find((member) => member.id === 'test-student').savings_cents, 1000, 'deleting a goal releases the earmark but does not delete savings');
   browserWindow.document.getElementById('move-direction').value = 'savings_to_wallet';
   browserWindow.document.getElementById('move-amount').value = '10.00';
@@ -1090,7 +1099,7 @@ test('legacy goals keep shared progress until first contribution, then carry exi
   assert.equal(student.wallet_cents, 149000);
   assert.equal(student.savings_cents, 3000);
   assert.equal(student.goals[0].saved_cents, 3000);
-  assert.match(goalContributionForm('Legacy trip').querySelector('[data-goal-message]').textContent, /Existing unassigned savings of ◈20\.00 was carried into this goal/);
+  assert.match(browserWindow.document.getElementById('goal-contribution-message').textContent, /Existing unassigned savings of ◈20\.00 was carried into this goal/);
   await reloadAppWithCurrentStorage();
   student = storedDemo().members.find((member) => member.id === 'test-student');
   assert.equal(student.goals[0].saved_cents, 3000);
@@ -1106,7 +1115,7 @@ test('goal contributions reject an insufficient wallet without partially changin
   const form = goalContributionForm('Small goal');
   form.elements.amount.value = '10.00';
   form.dispatchEvent(new browserWindow.Event('submit', { bubbles: true, cancelable: true }));
-  assert.match(form.querySelector('[data-goal-message]').textContent, /wallet does not have enough/i);
+  assert.match(browserWindow.document.getElementById('goal-contribution-message').textContent, /wallet does not have enough/i);
   const student = storedDemo().members.find((member) => member.id === 'test-student');
   assert.equal(student.wallet_cents, 500);
   assert.equal(student.savings_cents, 0);
@@ -1114,15 +1123,17 @@ test('goal contributions reject an insufficient wallet without partially changin
   assert.equal(networkCalls, 0);
 });
 
-test('negative wallet balances never render a negative Savings goal contribution limit', () => {
+test('negative wallet balances disable goal contribution actions', () => {
   browserWindow.document.getElementById('savings-goal-name').value = 'Negative wallet goal';
   browserWindow.document.getElementById('savings-goal-target').value = '100.00';
   submit('savings-goal-form');
   updateStoredDemo((demo) => { demo.members.find((member) => member.id === 'test-student').wallet_cents = -500; });
-  const form = goalContributionForm('Negative wallet goal');
-  assert.equal(form.elements.amount.max, '0.00');
-  assert.match(form.querySelector('.goal-contribution-help').textContent, /^Up to ◈0\.00\b/);
-  assert.equal(form.querySelector('button[type="submit"]').disabled, true);
+  const goalCard = [...browserWindow.document.querySelectorAll('#savings-goal-list .mh-lesson')]
+    .find((card) => card.querySelector('.mh-lesson__title')?.textContent === 'Negative wallet goal');
+  assert.ok(goalCard, 'the negative-wallet goal remains visible');
+  assert.equal(goalCard.querySelector('button[data-goal-action="contribute"]').disabled, true);
+  assert.equal(browserWindow.document.getElementById('goal-contribution-sheet').open, false);
+  assert.equal(storedDemo().members.find((member) => member.id === 'test-student').wallet_cents, -500);
   assert.equal(networkCalls, 0);
 });
 

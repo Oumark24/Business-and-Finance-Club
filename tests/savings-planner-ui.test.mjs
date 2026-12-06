@@ -69,6 +69,7 @@ test('a completed goal is reported when no monthly amount has been entered', asy
     document.querySelector('#savings-goal-name').value = 'Completed goal';
     document.querySelector('#savings-goal-target').value = '1.00';
     document.querySelector('#savings-goal-form').dispatchEvent(new integrationWindow.Event('submit', { bubbles: true, cancelable: true }));
+    document.querySelector('#savings-goal-list [data-goal-action="contribute"]').click();
     const contribution = document.querySelector('form[data-goal-contribution] input[name="amount"]');
     contribution.value = '1.00';
     contribution.closest('form').dispatchEvent(new integrationWindow.Event('submit', { bubbles: true, cancelable: true }));
