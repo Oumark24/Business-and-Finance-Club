@@ -437,7 +437,7 @@ test('primary buttons keep the specified vertical and horizontal padding', () =>
 
   assert.equal(computed.paddingTop, '12px', 'primary actions should have at least the specified 12px vertical padding');
   assert.equal(computed.paddingRight, '16px', 'primary actions should retain the specified 16px horizontal padding');
-  assert.equal(computed.borderRadius, '15px', 'primary action corners should remain within the specified 14–16px range');
+  assert.equal(computed.borderRadius, '14px', 'primary action corners should use the canonical button radius');
   window.happyDOM.abort();
 });
 
