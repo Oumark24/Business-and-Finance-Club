@@ -1,6 +1,8 @@
 # MH Orbs Sequential Build Queue
 
-> **O1: start with Task 1 and work in order.** Read `PRODUCT.md` and `SCOPE.md` first. This is a fresh, code-checked queue—not a continuation of the example list numbered 1–49 from an earlier discussion. That list was illustrative only: do not claim its items are complete, create task 50, or infer history from it.
+> **Design authority (2026-12-06):** `DESIGN.md` and `src/styles/tokens.css` now define the iOS-native visual system. They supersede every earlier Liquid Glass, Dark Editorial, per-page atmosphere, and DM Sans-default instruction in this file. Brand faces remain Manrope (display/figures) and DM Sans (UI) with the SF Pro stack as fallback. Do not resurrect glass panels, radial page washes, or page-specific color environments. Look Studio may still override `--look-*` skin values, but not layout, spacing, type metrics, or status colors.
+
+> **O1: start with Task 1 and work in order.** Tasks 1–32 are DONE; the next READY task is **Task 33**. Read `PRODUCT.md` and `SCOPE.md` first. This is a fresh, code-checked queue—not a continuation of the example list numbered 1–49 from an earlier discussion. That list was illustrative only: do not claim its items are complete, create task 50, or infer history from it.
 
 ## Operating rules for this run
 
@@ -517,7 +519,7 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 
 **Goal:** Improve mobile installation onboarding from the supplied PWA transformation prompt without rewriting the app or claiming full native equivalence.
 
-**Audit findings:** The existing static PWA already has a standalone portrait manifest, `any` and `maskable` icons, iOS metadata, an Apple touch icon, and a service worker with app-shell offline fallback. Task 27 added install guidance; Task 28 then added `viewport-fit=cover` and four edge-specific safe-area tokens/offsets. Remaining gaps are dynamic `theme-color` synchronization and broader touch/input checks; real notch/gesture-bar behavior remains unverified. Preserve bundled DM Sans and Liquid Glass styling despite the supplied prompt's system-font suggestion.
+**Audit findings:** The existing static PWA already has a standalone portrait manifest, `any` and `maskable` icons, iOS metadata, an Apple touch icon, and a service worker with app-shell offline fallback. Task 27 added install guidance; Task 28 then added `viewport-fit=cover` and four edge-specific safe-area tokens/offsets. Remaining gaps are dynamic `theme-color` synchronization and broader touch/input checks; real notch/gesture-bar behavior remains unverified. Preserve bundled DM Sans and Liquid Glass styling despite the supplied prompt's system-font suggestion. *(Historical: the font-preservation half still holds; the Liquid Glass chrome half is superseded by the 2026-12-06 design authority note and Tasks 33–36.)*
 
 **Implementation:** Added `src/components/InstallGuidance.svelte` and mounted it in `src/AuthenticatedApp.svelte`. iOS Safari receives two ordered Share → Add to Home Screen steps; Android only receives an install card after `beforeinstallprompt`; the guide hides in standalone/installed mode, responds to `appinstalled`, supports dismissal, and returns focus to the app region. Added a visible theme-aware focus ring and hydrated Chromium regression coverage. No backend, authentication, user-data collection, dependency, manifest, service-worker, Pages-base, or workflow change.
 
@@ -627,3 +629,88 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 **Boundary:** Chromium/happy-dom evidence only; physical devices, real assistive technology, other engines, and live-Pages DOM interaction remain unverified. System mode with unavailable matchMedia keeps the historical dark default.
 
 **Task 32 delivery update (2026-12-04):** Task 32 was committed normally as `a51c8589f90134a0e4bce6545c3362583a6e9dfc` and pushed to `main`. Its naturally triggered Pages workflow [47430074536](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47430074536) (run 249) completed with **success** and also supplied the follow-up evidence that the docs-only run 248 failure was intermittent: run 249 passed the same suite. The live Pages entry was fetched on 2026-12-04 and serves `assets/index-BpLMcr7b.js` + `assets/index-BkLXic-u.css`; the live JS is byte-identical to the local `dist` build of `a51c858` and contains the light theme-color value `#f8fafd` plus the `(prefers-color-scheme: dark)` watcher. Task 32 is therefore verified as served by Pages.
+
+
+### Task 33 — Adopt the iOS shell and shared primitives (**READY**)
+
+**Goal:** Replace the remaining glass/editorial chrome with the shell and primitives in `DESIGN.md` §5.1 and §1.2. Tokens are already migrated; this task changes structure and component CSS only.
+
+**Scope:**
+- Sticky header: 44px bar + safe-area top, `--color-topbar` material, `blur(20px) saturate(180%)`, `inset 0 -0.5px 0` hairline, centered 17/600 title, 44×44 icon buttons.
+- Bottom tab bar: exactly 4 destinations, `height: var(--tabbar-total)`, 24px icons, 12/500 labels, tint-only active state, no pill background.
+- Shared `.panel` → `--color-surface-solid`, `1px` `--color-border-strong`, `--radius-panel`, **no** `backdrop-filter`, **no** shadow.
+- `.btn` → `min-height: 50px`, `--radius-button` (14px), 17/600; primary uses `--color-accent` / `--color-on-accent`.
+- Inputs/selects → `min-height: 50px`, `--radius-control`, `--color-control`, focus `3px` `--color-focus-ring` at `3px` offset.
+- Remove `backdrop-filter` and `box-shadow` from every static card, row, input, and button.
+
+**Likely files:** `src/styles/shell.css`, `src/styles/components.css`, `src/styles/responsive.css`, `src/components/TopBar.svelte`, `src/components/MobileBottomNavigation.svelte`.
+
+**Acceptance:**
+- `rg -n "backdrop-filter" src/styles` returns only header, tab bar, sheet, segmented thumb (Look Studio skin selectors may retain theirs).
+- No literal `#hex`, `rgba()`, or `cubic-bezier()` outside `tokens.css`.
+- Header, tab labels, and icon buttons meet 44px targets at 320px width; no horizontal overflow.
+- Existing shell/nav/safe-area tests pass; update only assertions that encode the retired glass values.
+
+**Do not:** add a 5th tab, hide the tab bar on scroll, reintroduce `--screen-atmosphere` art, or touch simulation logic.
+
+### Task 34 — Rebuild money surfaces: Overview, Activity, Savings (**READY**)
+
+**Goal:** Apply `DESIGN.md` §5.3 and §2 to the three highest-traffic money screens.
+
+**Scope:**
+- Overview: one hero balance block (34/41 Manrope 700, tabular), one 8px budget track, no second hero number.
+- Activity: date-grouped lists (`Today`, `Yesterday`) inside `--radius-card` containers; 64px rows; 40px badge; 12px gap; amount right-aligned tabular; 0.5px separators inset 68px.
+- Savings: goal cards use the lesson/checklist geometry, `4px` progress, 50px CTA; "Add money" opens the Task 35 keypad sheet, not an inline form.
+- Empty states: one 20/600 heading, one 15/400 sentence, one secondary action.
+
+**Likely files:** `src/pages/OverviewPage.svelte`, `src/pages/ActivityPage.svelte`, `src/pages/SavingsPage.svelte`, `src/styles/pages.css`.
+
+**Acceptance:**
+- `rg -n "#[0-9a-fA-F]{3,8}|rgba?\(" src/pages src/styles/pages.css` returns zero hits.
+- Every currency/percentage node has `font-variant-numeric: tabular-nums` and the `--font-financial` family.
+- Rows are keyboard reachable; the whole row is one link/button, not nested buttons.
+- Contrast: all text pairs meet 4.5:1 in both themes (reuse the design-system contrast helper).
+- Existing savings/activity/overview tests pass.
+
+**Do not:** show more than one hero balance, use colored full-row fills, add per-page background washes, or change any simulation math.
+
+### Task 35 — Rebuild movement and Business: keypad, status, switcher, KPIs (**READY**)
+
+**Goal:** Apply `DESIGN.md` §5.4 and §5.5 to transfers, marketplace checkout, receipts, and the Business page.
+
+**Scope:**
+- Amount entry: centered 48/56 Manrope 700 tabular, `$` prefix, 3×4 keypad, 64px keys, 8px gap, `--radius-button`, pressed scale 0.97.
+- Status: one 24px pill per transaction (`Completed`, `Pending`, `Declined`) plus one plain-English reason sentence ≤90 characters. No codes.
+- Business: 44px segmented track (36px thumb) for Personal/Business; 2-column 96px KPI cards; itemized receipt rows.
+- Pending/declined states must be visually distinct without color alone (label + dot).
+
+**Likely files:** `src/pages/BusinessPage.svelte`, `src/pages/ActivityPage.svelte`, `src/pages/InvestingPage.svelte`, relevant marketplace UI in `app.js` or a focused component, `src/styles/components.css`.
+
+**Acceptance:**
+- Keypad keys and segmented items meet 44px effective touch height.
+- No `alert()`/`confirm()` for status; status is rendered inline and announced via `role="status"`.
+- Personal and Business ledgers never share a KPI card.
+- Existing business/marketplace/banking tests pass; add one test per status state.
+
+**Do not:** add confetti, sounds, countdowns, "Buy now" urgency, or green/red row fills.
+
+### Task 36 — Rebuild learning and watchlist: lessons, glossary sheet, sparklines (**READY**)
+
+**Goal:** Apply `DESIGN.md` §5.2, §5.6 and §5.7 to onboarding, learning cards, glossary terms, and Investing.
+
+**Scope:**
+- Onboarding: one concept per card, 4px segmented progress, 50px primary CTA, no streak/timer/guilt copy.
+- Glossary: dotted-underline inline trigger with a 44px hit area; opens one bottom sheet with the term as 22/700, exactly two sentences at 17/22, and one "Got it" button.
+- Bottom sheet: 36×5 grabber, 24px top radius, scrim, spring 420ms, focus trap, Escape/scrim close, focus return, body scroll lock, no stacked sheets.
+- Investing: 56px watchlist rows (ticker 15/600, name 12/400, 64×24 inline SVG sparkline, 24px neutral change pill), calm 0.5px detail gridlines, scrubbed tooltip.
+
+**Likely files:** `src/components/OnboardingWelcome.svelte`, `src/pages/InvestingPage.svelte`, `src/pages/OverviewPage.svelte` learning cards, new `src/components/BottomSheet.svelte`, `src/styles/components.css`.
+
+**Acceptance:**
+- `prefers-reduced-motion: reduce` removes sheet travel and all press scaling.
+- No image requests for charts; sparklines are inline SVG with `viewBox`.
+- Sheet focus trap/return covered by a browser test.
+- No streak, heart, timer, or celebratory animation exists in the diff.
+- Existing onboarding/investing/accessibility tests pass.
+
+**Do not:** add external chart libraries, remote icons, or a second sheet layer.
