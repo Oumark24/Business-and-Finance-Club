@@ -49,13 +49,13 @@ const DEFAULT_GLOBAL = {
   mode: 'dark',
   lighting: 'night',
   colors: {
-    primary: '#e8c477',
-    secondary: '#8bb4cf',
-    accent: '#8ed0cb'
+    primary: '#ffad72',
+    secondary: '#aeb9c9',
+    accent: '#ffd2a9'
   },
   typography: 'dm-sans',
   icons: { size: 18, strokeWidth: 1.8 },
-  radius: 16,
+  radius: 22,
   border: 'subtle',
   shadow: 'soft',
   density: 'comfortable',

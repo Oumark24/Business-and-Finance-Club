@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Window } from 'happy-dom';
 import { accessibleName, contrastRatio } from './browser/qa-checks.mjs';
+import { DEFAULT_PREFERENCES, PREFERENCES_SCHEMA_VERSION, PREFERENCES_STORAGE_KEY } from '../src/features/look-studio/store.js';
+import { applyPreferences } from '../src/features/look-studio/apply.js';
 
 function readProjectFile(relativePath) {
   try {
@@ -234,5 +236,199 @@ test('mobile menu button keeps a 44px minimum touch target at narrow phone width
 
   assert.ok(Number.parseFloat(bounds.width) >= 44, `menu width should be at least 44px; got ${bounds.width}`);
   assert.ok(Number.parseFloat(bounds.height) >= 44, `menu height should be at least 44px; got ${bounds.height}`);
+  window.happyDOM.abort();
+});
+
+test('default semantic tokens expose the exact Dark Editorial palette and glass surfaces', () => {
+  const dark = declarationsFor(readProjectFile('src/styles/tokens.css'), ':root');
+  const specified = new Map([
+    ['--color-canvas', '#10151f'],
+    ['--color-surface-raised', '#182435'],
+    ['--color-surface-solid', '#222735'],
+    ['--color-text', '#f5f4ef'],
+    ['--color-text-muted', '#aeb9c9'],
+    ['--color-accent', '#ffad72'],
+    ['--color-accent-secondary', '#e77948'],
+    ['--color-accent-strong', '#ffd2a9'],
+    ['--color-positive', '#8ed9b0'],
+    ['--color-negative', '#ff9c9c'],
+    ['--color-surface-glass', 'rgba(205,222,246,0.075)'],
+    ['--color-surface-elevated', 'rgba(255,255,255,0.105)'],
+    ['--color-surface-muted', 'rgba(255,255,255,0.035)'],
+    ['--color-surface-warm', 'rgba(255,168,111,0.105)'],
+    ['--color-border', 'rgba(232,242,255,0.19)'],
+    ['--color-border-strong', 'rgba(255,221,192,0.43)']
+  ]);
+
+  for (const [token, expected] of specified) {
+    const actual = dark.get(token)?.replace(/\s+/g, '').toLowerCase();
+    assert.equal(actual, expected, `${token} should match the supplied Dark Editorial specification`);
+  }
+});
+
+test('Look Studio defaults to refined liquid glass while retaining the v1 preference and override contract', () => {
+  const window = new Window();
+  const root = window.document.documentElement;
+  const defaults = applyPreferences(root, DEFAULT_PREFERENCES, 'overview');
+
+  assert.equal(PREFERENCES_STORAGE_KEY, 'mh-orbs-product-look-studio:v1');
+  assert.equal(PREFERENCES_SCHEMA_VERSION, 1);
+  assert.equal(DEFAULT_PREFERENCES.schemaVersion, 1);
+  assert.equal(defaults.style, 'liquid-glass');
+  assert.equal(defaults.colors.primary, '#ffad72');
+  assert.equal(defaults.colors.secondary, '#aeb9c9');
+  assert.equal(defaults.colors.accent, '#ffd2a9');
+  assert.equal(root.style.getPropertyValue('--look-glass-blur'), '3px');
+  assert.equal(root.style.getPropertyValue('--look-radius'), '22px');
+
+  const savedPreferences = {
+    ...DEFAULT_PREFERENCES,
+    global: { ...DEFAULT_PREFERENCES.global, radius: 18, colors: { ...DEFAULT_PREFERENCES.global.colors, primary: '#2255aa' } },
+    pageOverrides: { savings: { radius: 24 } }
+  };
+  applyPreferences(root, savedPreferences, 'savings');
+  assert.equal(root.style.getPropertyValue('--look-radius'), '24px', 'a saved page override should still win over the default radius');
+  assert.equal(root.style.getPropertyValue('--look-color-primary'), '#2255aa', 'custom Look Studio colors should remain effective');
+  window.happyDOM.abort();
+});
+
+test('each app page receives a distinct background atmosphere without removing the user art control', () => {
+  const window = new Window();
+  const css = ['src/styles/tokens.css', 'src/styles/base.css'].map(readProjectFile).join('\n');
+  const style = window.document.createElement('style');
+  style.textContent = css;
+  window.document.head.append(style);
+  const root = window.document.documentElement;
+  applyPreferences(root, DEFAULT_PREFERENCES, 'overview');
+  const overviewAtmosphere = window.getComputedStyle(root).getPropertyValue('--screen-atmosphere').trim();
+  const overviewBackground = window.getComputedStyle(window.document.body).backgroundImage;
+  applyPreferences(root, DEFAULT_PREFERENCES, 'savings');
+  const savingsAtmosphere = window.getComputedStyle(root).getPropertyValue('--screen-atmosphere').trim();
+  const savingsBackground = window.getComputedStyle(window.document.body).backgroundImage;
+
+  assert.ok(overviewAtmosphere, 'the page atmosphere should be declared in the shared design system');
+  assert.notEqual(overviewAtmosphere, savingsAtmosphere, 'financial pages should not all use identical color environments');
+  assert.match(overviewBackground, /radial-gradient/);
+  assert.match(overviewBackground, /linear-gradient/);
+  assert.notEqual(overviewBackground, savingsBackground, 'the browser should render a distinct background for each route');
+
+  const artlessPreferences = { ...DEFAULT_PREFERENCES, global: { ...DEFAULT_PREFERENCES.global, art: 'none' } };
+  applyPreferences(root, artlessPreferences, 'overview');
+  assert.equal(root.dataset.lookArt, 'none', 'the existing art preference must still reach the application root');
+  window.happyDOM.abort();
+});
+
+test('reduced-transparency users receive solid surfaces instead of refraction or blur', () => {
+  const css = ['src/styles/components.css', 'src/styles/accessibility.css'].map(readProjectFile).join('\n');
+
+  assert.match(css, /@media\s*\(prefers-reduced-transparency:\s*reduce\)/, 'the system should honor the reduced-transparency preference');
+  assert.match(css, /prefers-reduced-transparency:\s*reduce[\s\S]*?backdrop-filter:\s*none\s*!important/i, 'reduced transparency must remove backdrop blur');
+  assert.match(css, /prefers-reduced-transparency:\s*reduce[\s\S]*?background(?:-color)?:\s*(?:var\(--color-surface-solid\)|#222735)/i, 'reduced transparency must use a readable, nearly opaque surface');
+});
+
+test('PWA browser chrome and install surface use the Dark Editorial canvas color', () => {
+  const html = readProjectFile('index.html');
+  const manifest = JSON.parse(readProjectFile('public/manifest.webmanifest'));
+
+  assert.match(html, /<meta\s+name="theme-color"\s+content="#10151f"/i);
+  assert.equal(manifest.theme_color, '#10151f');
+  assert.equal(manifest.background_color, '#10151f');
+});
+
+test('first-run onboarding keeps essential copy on a readable low-blur surface', () => {
+  const source = readProjectFile('src/components/OnboardingWelcome.svelte');
+
+  assert.match(source, /\.onboarding-form,\s*\.onboarding-complete\s*\{[^}]*background-color:\s*var\(--color-surface-raised\);/s);
+  assert.match(source, /backdrop-filter:\s*blur\(min\(var\(--look-glass-blur,\s*var\(--glass-blur\)\),\s*4px\)\)\s+saturate\(170%\)/);
+  assert.match(source, /\.onboarding-stage-copy h2\[tabindex="-1"\]:focus,[\s\S]*?outline:\s*2px solid var\(--color-focus-ring\)/);
+  assert.match(source, /@media\s*\(min-width:\s*361px\)\s*and\s*\(max-width:\s*760px\)\s*\{[\s\S]*?\.onboarding-choice-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+});
+
+test('default app typography separates Manrope headings and financial figures from DM Sans body text', () => {
+  const window = new Window();
+  const css = [
+    'src/styles/tokens.css',
+    'src/styles/base.css',
+    'src/styles/components.css',
+    'src/styles/pages.css'
+  ].map(readProjectFile).join('\n');
+  const style = window.document.createElement('style');
+  style.textContent = css;
+  window.document.head.append(style);
+  window.document.body.innerHTML = `
+    <h1>Monthly outlook</h1>
+    <div class="balance-amount">$1,500.00</div>
+    <strong class="admin-metric-value">$12,500</strong>
+  `;
+  applyPreferences(window.document.documentElement, DEFAULT_PREFERENCES, 'overview');
+
+  const bodyFont = window.getComputedStyle(window.document.body).fontFamily;
+  const title = window.getComputedStyle(window.document.querySelector('h1'));
+  const balance = window.getComputedStyle(window.document.querySelector('.balance-amount'));
+  const metric = window.getComputedStyle(window.document.querySelector('.admin-metric-value'));
+
+  assert.match(bodyFont, /DM Sans/, 'general UI text should remain DM Sans');
+  assert.match(title.fontFamily, /Manrope/, 'page headings should use Manrope');
+  assert.match(balance.fontFamily, /Manrope/, 'balances should use Manrope');
+  assert.match(metric.fontFamily, /Manrope/, 'Admin financial values should use Manrope');
+  assert.match(balance.fontVariantNumeric, /tabular-nums/, 'balances should keep aligned financial numerals');
+  window.happyDOM.abort();
+});
+
+test('financial headline scale and standard easing match the Dark Editorial specification', () => {
+  const tokens = readProjectFile('src/styles/tokens.css');
+  const components = readProjectFile('src/styles/components.css');
+
+  assert.match(tokens, /--ease-standard:\s*cubic-bezier\(0\.22,\s*1,\s*0\.36,\s*1\)/);
+  assert.match(components, /\.balance-amount\s*\{[^}]*font-size:\s*clamp\(2\.5rem,\s*5vw,\s*3\.5rem\)/s);
+});
+
+test('Profile progress and Savings planner panels keep their content inset from the glass outline', () => {
+  const css = ['src/styles/components.css', 'src/styles/pages.css'].map(readProjectFile).join('\n');
+
+  assert.match(css, /#personal-progress-panel\s*\{[^}]*padding:\s*clamp\(18px,\s*2\.8vw,\s*24px\)/s);
+  assert.match(css, /#personal-progress-panel\s*\{[^}]*margin-top:\s*24px/s);
+  assert.match(css, /\.savings-planner\s*\{[^}]*padding:\s*clamp\(18px,\s*2\.8vw,\s*24px\)/s);
+});
+
+
+test('shared route page titles preserve the specified responsive 36–48px range', () => {
+  const tokens = declarationsFor(readProjectFile('src/styles/tokens.css'), ':root');
+  const titleScale = tokens.get('--font-size-page-title');
+
+  assert.equal(titleScale, 'clamp(2.25rem, 4vw, 3rem)', 'page titles should clamp between 36px and 48px at the 16px root size');
+});
+
+test('primary buttons keep the specified vertical and horizontal padding', () => {
+  const window = new Window();
+  const css = ['src/styles/tokens.css', 'src/styles/components.css'].map(readProjectFile).join('\n');
+  const style = window.document.createElement('style');
+  style.textContent = css;
+  window.document.head.append(style);
+
+  const button = window.document.createElement('button');
+  button.className = 'btn btn-primary';
+  button.textContent = 'Save';
+  window.document.body.append(button);
+  const computed = window.getComputedStyle(button);
+
+  assert.equal(computed.paddingTop, '12px', 'primary actions should have at least the specified 12px vertical padding');
+  assert.equal(computed.paddingRight, '16px', 'primary actions should retain the specified 16px horizontal padding');
+  assert.equal(computed.borderRadius, '15px', 'primary action corners should remain within the specified 14–16px range');
+  window.happyDOM.abort();
+});
+
+
+test('admin roster primary actions retain the shared primary-button padding', () => {
+  const window = new Window();
+  const css = ['src/styles/tokens.css', 'src/styles/components.css', 'src/styles/pages.css'].map(readProjectFile).join('\n');
+  const style = window.document.createElement('style');
+  style.textContent = css;
+  window.document.head.append(style);
+  window.document.body.innerHTML = '<div class="admin-member-controls"><button class="btn btn-primary">Add alias to roster</button></div>';
+  const button = window.getComputedStyle(window.document.querySelector('.admin-member-controls .btn-primary'));
+
+  assert.equal(button.paddingTop, '12px', 'admin roster actions should keep the specified vertical padding');
+  assert.equal(button.paddingLeft, '16px', 'admin roster actions should keep the specified horizontal padding');
   window.happyDOM.abort();
 });

@@ -20,7 +20,7 @@ const FONT_VALUES = Object.freeze({
   system: 'ui-sans-serif, system-ui, sans-serif'
 });
 const BLUR_BY_STYLE = Object.freeze({
-  'liquid-glass': '18px',
+  'liquid-glass': '3px',
   glassmorphism: '14px',
   'fluent-design': '10px',
   claymorphism: '6px'

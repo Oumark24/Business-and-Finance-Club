@@ -268,10 +268,10 @@
     gap: 4px;
     padding: 7px calc(8px + var(--safe-area-right)) calc(7px + var(--safe-area-bottom)) calc(8px + var(--safe-area-left));
     border-top: 1px solid var(--color-border-strong);
-    background: color-mix(in srgb, var(--color-topbar) 92%, transparent);
+    background: color-mix(in srgb, var(--color-surface-raised) 86%, transparent);
     box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.16);
-    backdrop-filter: blur(18px) saturate(140%);
-    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    backdrop-filter: blur(min(var(--look-glass-blur, var(--glass-blur)), 4px)) saturate(170%);
+    -webkit-backdrop-filter: blur(min(var(--look-glass-blur, var(--glass-blur)), 4px)) saturate(170%);
   }
 
   .mobile-nav-tab {

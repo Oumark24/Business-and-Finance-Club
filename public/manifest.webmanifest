@@ -7,8 +7,8 @@
   "scope": ".",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#090d18",
-  "theme_color": "#090d18",
+  "background_color": "#10151f",
+  "theme_color": "#10151f",
   "categories": [
     "education",
     "entertainment"

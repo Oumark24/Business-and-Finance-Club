@@ -1,0 +1,8 @@
+Manrope variable font (Latin and Latin-extended subsets)
+
+Source stylesheet: https://fonts.googleapis.com/css2?family=Manrope:wght@200..800&display=swap
+Latin subset: https://fonts.gstatic.com/s/manrope/v23/xn7gYHE41ni1AdIRggexSg.woff2
+Latin-extended subset: https://fonts.gstatic.com/s/manrope/v23/xn7gYHE41ni1AdIRggmxSuXd.woff2
+Google Fonts specimen: https://fonts.google.com/specimen/Manrope
+
+Both WOFF2 files expose a variable `wght` axis from 200 to 800. The project uses weights 400 through 800. Copyright 2018 The Manrope Project Authors (https://github.com/googlefonts/manrope). See MANROPE-OFL.txt for the SIL Open Font License 1.1.

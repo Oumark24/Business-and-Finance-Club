@@ -452,7 +452,7 @@ test('every delegated appearance setting persists changes and supports an indivi
     { path: 'mode', type: 'select', value: 'light' },
     { path: 'lighting', type: 'select', value: 'day' },
     { path: 'art', type: 'select', value: 'none' },
-    { path: 'radius', type: 'range', value: 22, min: 8, max: 28, step: 1, output: ' px' },
+    { path: 'radius', type: 'range', value: 24, min: 8, max: 28, step: 1, output: ' px' },
     { path: 'border', type: 'select', value: 'bold' },
     { path: 'shadow', type: 'select', value: 'lifted' },
     { path: 'icons.size', type: 'range', value: 24, min: 14, max: 28, step: 1, output: ' px' },
@@ -762,15 +762,15 @@ test('quick looks persist globally, preserve page overrides, update markers, and
   scope.value = 'global';
   scope.dispatchEvent(new window.Event('change', { bubbles: true }));
   const radius = window.document.querySelector('[data-look-setting="radius"]');
-  radius.value = '22';
+  radius.value = '24';
   radius.dispatchEvent(new window.Event('input', { bubbles: true }));
   preferences = loadPreferences(storage);
-  assert.equal(preferences.global.radius, 22);
-  assert.equal(window.document.querySelector('[data-look-output-for="radius"]').textContent, '22 px');
+  assert.equal(preferences.global.radius, 24);
+  assert.equal(window.document.querySelector('[data-look-output-for="radius"]').textContent, '24 px');
   assert.equal(window.document.querySelector('[data-look-reset-setting="radius"]').hidden, false);
   window.document.querySelector('[data-look-reset-setting="radius"]').click();
   assert.equal(loadPreferences(storage).global.radius, DEFAULT_PREFERENCES.global.radius);
-  assert.equal(window.document.querySelector('[data-look-output-for="radius"]').textContent, '16 px');
+  assert.equal(window.document.querySelector('[data-look-output-for="radius"]').textContent, `${DEFAULT_PREFERENCES.global.radius} px`);
 
   cleanup();
   window.happyDOM.abort();

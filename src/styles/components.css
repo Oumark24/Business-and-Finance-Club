@@ -1,4 +1,5 @@
 .panel {
+  position: relative;
   min-width: 0;
   border: calc(var(--look-border-width, 1px) * var(--look-style-border-scale, 1)) var(--look-style-border-style, solid) var(--look-style-border-color, var(--color-border-strong));
   border-radius: calc(var(--look-radius, var(--radius-panel)) * var(--look-style-radius-scale, 1));
@@ -6,14 +7,34 @@
   background-color: var(--look-style-panel-fill, var(--color-surface-glass));
   background-image: var(--look-style-panel-image, none);
   box-shadow: var(--look-shadow, var(--shadow-panel)), var(--look-style-extra-shadow, 0 0 0 transparent);
-  backdrop-filter: blur(min(var(--look-glass-blur, var(--glass-blur)), var(--look-style-blur-cap, 18px))) saturate(135%);
-  -webkit-backdrop-filter: blur(min(var(--look-glass-blur, var(--glass-blur)), var(--look-style-blur-cap, 18px))) saturate(135%);
+  backdrop-filter: blur(min(var(--look-glass-blur, var(--glass-blur)), var(--look-style-blur-cap, 4px))) saturate(170%);
+  -webkit-backdrop-filter: blur(min(var(--look-glass-blur, var(--glass-blur)), var(--look-style-blur-cap, 4px))) saturate(170%);
+}
+
+.panel::before {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 12%;
+  width: 46%;
+  height: 1px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.72), transparent);
+  content: "";
+  pointer-events: none;
+}
+
+.liquid-definitions {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
 }
 
 .portal-nav,
 .admin-tabs {
-  backdrop-filter: blur(min(var(--look-glass-blur, var(--glass-blur)), 14px)) saturate(130%);
-  -webkit-backdrop-filter: blur(min(var(--look-glass-blur, var(--glass-blur)), 14px)) saturate(130%);
+  backdrop-filter: blur(min(var(--look-glass-blur, var(--glass-blur)), 4px)) saturate(170%);
+  -webkit-backdrop-filter: blur(min(var(--look-glass-blur, var(--glass-blur)), 4px)) saturate(170%);
 }
 
 .muted,
@@ -127,15 +148,17 @@ input[type="color"].control {
 
 .btn-primary {
   border-color: var(--look-color-primary, var(--color-accent));
+  border-radius: 15px;
+  padding: 12px 16px;
   color: var(--look-color-on-primary, var(--color-on-accent));
-  background: var(--look-color-primary, var(--color-accent));
-  box-shadow: 0 6px 16px color-mix(in srgb, var(--look-color-primary, var(--color-accent)) 20%, transparent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--look-color-primary, var(--color-accent)) 82%, var(--color-accent-strong)) 0%, var(--look-color-primary, var(--color-accent)) 54%, color-mix(in srgb, var(--look-color-primary, var(--color-accent)) 80%, var(--color-accent-secondary)) 100%);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.48), 0 7px 18px color-mix(in srgb, var(--look-color-primary, var(--color-accent)) 22%, transparent);
 }
 
 .btn-primary:hover:not(:disabled) {
   border-color: var(--look-color-primary, var(--color-accent));
   color: var(--look-color-on-primary, var(--color-on-accent));
-  background: color-mix(in srgb, var(--look-color-primary, var(--color-accent)) 88%, var(--color-text) 12%);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--look-color-primary, var(--color-accent)) 72%, var(--color-accent-strong)) 0%, var(--look-color-primary, var(--color-accent)) 54%, color-mix(in srgb, var(--look-color-primary, var(--color-accent)) 72%, var(--color-accent-secondary)) 100%);
 }
 
 .btn-secondary,
@@ -495,7 +518,7 @@ input[type="color"].control {
 .balance-amount {
   margin-top: 9px;
   color: var(--color-text);
-  font-size: 2rem;
+  font-size: clamp(2.5rem, 5vw, 3.5rem);
   font-weight: 780;
   font-variant-numeric: tabular-nums lining-nums;
   letter-spacing: -0.025em;
@@ -611,6 +634,7 @@ input[type="color"].control {
 
 .savings-planner {
   margin-top: 18px;
+  padding: clamp(18px, 2.8vw, 24px);
 }
 
 .savings-planner-heading {
@@ -1104,9 +1128,27 @@ input[type="color"].control {
 }
 
 @supports not ((backdrop-filter: blur(1px))) {
+  .topbar,
   .panel,
   .portal-nav,
-  .admin-tabs {
+  .admin-tabs,
+  .mobile-bottom-nav,
+  .admin-metric,
+  .admin-module-card,
+  .admin-setting-card,
+  .look-preview-window {
     background-color: var(--color-surface-solid);
+    background-image: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@supports (backdrop-filter: url(#liquid-refract)) {
+  :root[data-look-style="liquid-glass"] .panel,
+  :root[data-look-style="liquid-glass"] .portal-nav,
+  :root[data-look-style="liquid-glass"] .mobile-bottom-nav,
+  :root[data-look-style="liquid-glass"] .look-preview-window {
+    backdrop-filter: url(#liquid-refract) blur(min(var(--look-glass-blur, var(--glass-blur)), 4px)) saturate(170%);
   }
 }

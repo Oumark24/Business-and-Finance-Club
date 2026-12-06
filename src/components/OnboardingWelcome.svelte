@@ -945,7 +945,8 @@
 
   .onboarding-dialog::backdrop {
     background: rgba(5, 10, 18, 0.64);
-    backdrop-filter: blur(3px);
+    backdrop-filter: blur(2px) saturate(160%);
+    -webkit-backdrop-filter: blur(2px) saturate(160%);
   }
 
   .onboarding-welcome {
@@ -970,9 +971,11 @@
     padding: clamp(18px, 3vw, 28px);
     border: var(--look-border-width, 1px) var(--look-style-border-style, solid) var(--look-style-border-color, var(--color-border-strong));
     border-radius: var(--look-radius, var(--radius-panel, 16px));
-    background-color: var(--look-style-panel-fill, var(--color-surface-glass));
-    background-image: var(--look-style-panel-image, none);
-    backdrop-filter: blur(min(var(--look-glass-blur, 18px), var(--look-style-blur-cap, 18px)));
+    background-color: var(--color-surface-raised);
+    background-image: linear-gradient(145deg, color-mix(in srgb, var(--look-color-primary, var(--color-accent)) 6%, transparent), transparent 44%), linear-gradient(180deg, rgba(255, 255, 255, 0.035), transparent 30%);
+    box-shadow: var(--look-shadow, var(--shadow-panel)), var(--look-style-extra-shadow, inset 0 1px 1px rgba(255, 255, 255, 0.7), inset 0 -1px 2px rgba(0, 0, 0, 0.22), inset 0 0 24px rgba(255, 255, 255, 0.035));
+    backdrop-filter: blur(min(var(--look-glass-blur, var(--glass-blur)), 4px)) saturate(170%);
+    -webkit-backdrop-filter: blur(min(var(--look-glass-blur, var(--glass-blur)), 4px)) saturate(170%);
     color: var(--color-text);
   }
 
@@ -1055,6 +1058,13 @@
     line-height: var(--line-height-tight, 1.18);
     letter-spacing: -0.025em;
     text-wrap: balance;
+  }
+
+  .onboarding-stage-copy h2[tabindex="-1"]:focus,
+  .onboarding-complete h2[tabindex="-1"]:focus {
+    outline: 2px solid var(--color-focus-ring);
+    outline-offset: 4px;
+    border-radius: 4px;
   }
 
   .onboarding-stage-copy p,
@@ -1309,6 +1319,12 @@
       transition: none !important;
       transform: none !important;
       opacity: 1 !important;
+    }
+  }
+
+  @media (min-width: 361px) and (max-width: 760px) {
+    .onboarding-choice-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 

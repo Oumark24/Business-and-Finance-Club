@@ -227,8 +227,8 @@
   background-color: var(--look-style-panel-fill, var(--color-surface-glass));
   background-image: var(--look-style-panel-image, none);
   box-shadow: var(--look-shadow, var(--shadow-panel));
-  backdrop-filter: blur(min(var(--look-glass-blur, var(--glass-blur)), var(--look-style-blur-cap, 18px))) saturate(145%);
-  -webkit-backdrop-filter: blur(min(var(--look-glass-blur, var(--glass-blur)), var(--look-style-blur-cap, 18px))) saturate(145%);
+  backdrop-filter: blur(min(var(--look-glass-blur, var(--glass-blur)), var(--look-style-blur-cap, 4px))) saturate(170%);
+  -webkit-backdrop-filter: blur(min(var(--look-glass-blur, var(--glass-blur)), var(--look-style-blur-cap, 4px))) saturate(170%);
 }
 
 .look-preview-window-top {
@@ -436,10 +436,11 @@
   --look-style-radius-scale: 1;
   --look-style-border-scale: 1;
   --look-style-border-color: color-mix(in srgb, var(--color-border-strong) 94%, var(--look-color-primary, var(--color-accent)) 6%);
-  --look-style-panel-fill: color-mix(in srgb, var(--color-surface-glass) 90%, transparent);
-  --look-style-panel-image: linear-gradient(145deg, color-mix(in srgb, var(--color-text) 7%, transparent), color-mix(in srgb, var(--look-color-secondary, var(--color-info)) 4%, transparent) 58%, transparent);
+  --look-style-panel-fill: var(--color-surface-glass);
+  --look-style-panel-image: radial-gradient(ellipse 90% 58% at 8% 0%, rgba(255, 255, 255, 0.055), transparent 58%), linear-gradient(145deg, rgba(255, 255, 255, 0.035), transparent 44%, rgba(255, 168, 111, 0.035));
   --look-style-choice-fill: color-mix(in srgb, var(--color-surface-glass) 90%, var(--color-surface-raised));
-  --look-style-blur-cap: 18px;
+  --look-style-extra-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.7), inset 0 -1px 2px rgba(0, 0, 0, 0.22), inset 0 0 24px rgba(255, 255, 255, 0.035);
+  --look-style-blur-cap: 4px;
 }
 
 :root[data-look-style="neumorphism"] {
@@ -532,11 +533,12 @@
   .admin-module-card,
   .admin-setting-card,
   .mobile-bottom-nav,
-  .look-preview-window {
+  .look-preview-window,
+  .public-secondary-nav {
     background-color: var(--color-surface-solid);
     background-image: none;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
 }
 

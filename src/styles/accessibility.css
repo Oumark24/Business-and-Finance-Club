@@ -22,6 +22,32 @@ html {
   scrollbar-color: var(--color-border-strong) var(--color-canvas);
 }
 
+@media (prefers-reduced-transparency: reduce) {
+  .topbar,
+  .panel,
+  .portal-nav,
+  .admin-tabs,
+  .admin-metric,
+  .admin-module-card,
+  .admin-setting-card,
+  .mobile-bottom-nav,
+  .look-preview-window,
+  .onboarding-form,
+  .onboarding-complete,
+  .public-secondary-nav {
+    background-color: var(--color-surface-solid) !important;
+    background-image: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    box-shadow: var(--look-shadow, var(--shadow-raised)) !important;
+  }
+
+  .onboarding-dialog::backdrop {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
 :root[data-look-motion="reduced"] *,
 :root[data-look-motion="reduced"] *::before,
 :root[data-look-motion="reduced"] *::after {

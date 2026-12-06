@@ -77,6 +77,21 @@
 </script>
 
 <div class="app-shell">
+  <svg class="liquid-definitions" aria-hidden="true" focusable="false">
+    <defs>
+      <radialGradient id="liquid-bevel-map" cx="50%" cy="50%" r="68%">
+        <stop offset="0" stop-color="#808080" />
+        <stop offset=".68" stop-color="#808080" />
+        <stop offset=".82" stop-color="#b8b8b8" />
+        <stop offset=".92" stop-color="#f2f2f2" />
+        <stop offset="1" stop-color="#606060" />
+      </radialGradient>
+      <filter id="liquid-refract" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
+        <feImage href="#liquid-bevel-map" x="0" y="0" width="100%" height="100%" result="displacement" />
+        <feDisplacementMap in="SourceGraphic" in2="displacement" scale="5" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
+    </defs>
+  </svg>
   <TopBar />
   <main class="wrap">
     <ConnectivityBanner />
