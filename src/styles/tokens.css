@@ -107,6 +107,7 @@
   --radius-pill: 999px;
   --shadow-panel: 0 14px 36px rgba(0, 0, 0, 0.24);
   --shadow-raised: 0 8px 22px rgba(0, 0, 0, 0.2);
+  --z-toast: 46;
   --glass-blur: 3px;
   --duration-quick: 120ms;
   --duration-standard: 180ms;

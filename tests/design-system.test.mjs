@@ -466,3 +466,17 @@ test('submit buttons expose the specified async state treatments', () => {
   assert.match(css, /\.btn-primary:hover[^{]*::before[^{]*\{[^}]*opacity:\s*1/, 'primary hover sweeps the sheen highlight');
   assert.match(css, /@media \(hover: hover\)[\s\S]*\.btn-primary::before/, 'the sheen only applies on hover-capable pointers');
 });
+
+test('toasts mirror action feedback at the top center without covering navigation', () => {
+  const css = ['src/styles/components.css', 'src/styles/tokens.css', 'src/styles/accessibility.css'].map(readProjectFile).join('\n');
+
+  assert.match(css, /\.toast-stack\s*\{[^}]*position:\s*fixed/, 'the toast stack is a fixed overlay');
+  assert.match(css, /\.toast-stack\s*\{[^}]*top:\s*calc\(80px/, 'toasts sit below the 72px top bar, clear of navigation');
+  assert.match(css, /\.toast-stack\s*\{[^}]*left:\s*50%/, 'toasts are centered');
+  assert.match(css, /\.toast-stack\s*\{[^}]*z-index:\s*var\(--z-toast\)/, 'toasts layer through a token');
+  assert.match(css, /--z-toast:\s*46/, 'the toast layer sits above page chrome and below the nav drawer');
+  assert.match(css, /\.toast\s*\{[^}]*max-width|\.toast-stack\s*\{[^}]*width:\s*min\(360px/, 'toasts keep a bounded reading width');
+  assert.match(css, /\.toast--success[^}]*--color-positive/, 'success toasts use the specified green');
+  assert.match(css, /\.toast--error[^}]*--color-negative/, 'error toasts use the specified red');
+  assert.match(css, /@media \(prefers-reduced-transparency: reduce\)\s*\{[\s\S]*?\.toast\s*\{[\s\S]*?background:\s*var\(--color-surface-solid\)/, 'reduced transparency gets solid toast surfaces');
+});
