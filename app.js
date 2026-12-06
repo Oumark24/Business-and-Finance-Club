@@ -2749,7 +2749,7 @@ function onGoalSubmit(event) {
 }
 
 function onGoalContribution(event) {
-  const form = event.target.closest('form[data-goal-contribution]');
+  const form = event.currentTarget;
   if (!form || form !== $('goal-contribution-form')) return;
   event.preventDefault();
   const goal = state.member.goals.find((item) => item.id === form.dataset.goalId);
