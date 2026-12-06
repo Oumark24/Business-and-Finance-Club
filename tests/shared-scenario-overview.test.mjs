@@ -90,15 +90,17 @@ test('shared scenarios lead the Overview content and section-jump navigation', (
   ]);
 });
 
-test('the shared learning flow appears before the balance cards without removing them', () => {
+test('the shared learning flow appears before the single balance hero containing both balances', () => {
   const sharedScenarios = renderedDocument.getElementById('shared-scenario-card');
-  const balances = renderedDocument.querySelector('.balance-grid');
+  const balance = renderedDocument.querySelector('.mh-balance');
   assert.ok(sharedScenarios, 'the shared learning flow is present');
-  assert.ok(balances, 'fictional wallet and savings balances remain available');
+  assert.ok(balance, 'fictional wallet and savings balances remain available in the hero');
+  assert.equal(renderedDocument.querySelectorAll('.mh-balance').length, 1, 'Overview keeps one hero balance');
+  assert.ok(balance.querySelector('#wallet-balance'), 'the hero includes the local wallet balance');
+  assert.ok(balance.querySelector('#savings-balance'), 'the hero includes the local savings balance');
   const following = renderedDocument.defaultView.Node.DOCUMENT_POSITION_FOLLOWING;
-  assert.ok(sharedScenarios.compareDocumentPosition(balances) & following,
-    'the learning activity should be encountered before the balance summaries');
-  assert.equal(balances.querySelectorAll('.balance-card').length, 2);
+  assert.ok(sharedScenarios.compareDocumentPosition(balance) & following,
+    'the learning activity should be encountered before the balance hero');
 });
 
 test('Admin settings explain that simulation reset preserves scenario plans and Look Studio settings', () => {
