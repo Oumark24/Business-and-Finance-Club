@@ -40,7 +40,7 @@ function windowWithScheme(dark, withThemeMeta = true) {
   if (withThemeMeta) {
     const meta = window.document.createElement('meta');
     meta.setAttribute('name', 'theme-color');
-    meta.setAttribute('content', '#090d18');
+    meta.setAttribute('content', '#000000');
     window.document.head.appendChild(meta);
   }
   return window;
@@ -62,18 +62,18 @@ test('resolveSystemMode follows the OS scheme and falls back to dark without mat
 });
 
 test('themeColorForMode maps only light and dark values', () => {
-  assert.equal(themeColorForMode('light'), '#f8fafd');
-  assert.equal(themeColorForMode('dark'), '#090d18');
-  assert.equal(themeColorForMode('system'), '#090d18', 'callers must resolve system mode first; unknown values stay dark');
+  assert.equal(themeColorForMode('light'), '#f2f2f7');
+  assert.equal(themeColorForMode('dark'), '#000000');
+  assert.equal(themeColorForMode('system'), '#000000', 'callers must resolve system mode first; unknown values stay dark');
 });
 
 test('syncThemeColor updates the meta content and tolerates a missing meta', () => {
   const window = windowWithScheme(false);
   try {
-    assert.equal(syncThemeColor(window.document, 'light'), '#f8fafd');
-    assert.equal(window.document.querySelector('meta[name="theme-color"]').getAttribute('content'), '#f8fafd');
-    assert.equal(syncThemeColor(window.document, 'dark'), '#090d18');
-    assert.equal(window.document.querySelector('meta[name="theme-color"]').getAttribute('content'), '#090d18');
+    assert.equal(syncThemeColor(window.document, 'light'), '#f2f2f7');
+    assert.equal(window.document.querySelector('meta[name="theme-color"]').getAttribute('content'), '#f2f2f7');
+    assert.equal(syncThemeColor(window.document, 'dark'), '#000000');
+    assert.equal(window.document.querySelector('meta[name="theme-color"]').getAttribute('content'), '#000000');
 
     window.document.querySelector('meta[name="theme-color"]').remove();
     assert.equal(syncThemeColor(window.document, 'light'), null);
@@ -90,12 +90,12 @@ test('applyResolvedMode sets the resolved dataset pair and the browser chrome co
     assert.equal(applyResolvedMode(root, 'light'), 'light');
     assert.equal(root.dataset.lookResolvedMode, 'light');
     assert.equal(root.dataset.lookLight, 'day');
-    assert.equal(window.document.querySelector('meta[name="theme-color"]').getAttribute('content'), '#f8fafd');
+    assert.equal(window.document.querySelector('meta[name="theme-color"]').getAttribute('content'), '#f2f2f7');
 
     assert.equal(applyResolvedMode(root, 'dark'), 'dark');
     assert.equal(root.dataset.lookResolvedMode, 'dark');
     assert.equal(root.dataset.lookLight, 'night');
-    assert.equal(window.document.querySelector('meta[name="theme-color"]').getAttribute('content'), '#090d18');
+    assert.equal(window.document.querySelector('meta[name="theme-color"]').getAttribute('content'), '#000000');
 
     assert.equal(applyResolvedMode(null, 'light'), null);
   } finally {

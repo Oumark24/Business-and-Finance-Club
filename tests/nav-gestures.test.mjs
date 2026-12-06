@@ -184,7 +184,7 @@ test('an inboard horizontal swipe opens a dimmed overlay while the app stays in 
   assert.ok(['', 'none'].includes(browserWindow.getComputedStyle(topbar).transform), 'opening does not push the top bar sideways');
   assert.ok(['', 'none'].includes(browserWindow.getComputedStyle(page).transform), 'the current page remains in place under the drawer');
   assert.ok(['', 'none'].includes(browserWindow.getComputedStyle(bottomNav).transform), 'the quick navigation remains in place under the drawer');
-  assert.equal(browserWindow.getComputedStyle(backdrop).backgroundColor, 'rgba(2, 5, 12, 0.64)', 'a scrim dims the app beneath the overlay');
+  assert.equal(browserWindow.getComputedStyle(backdrop).backgroundColor, 'rgba(0, 0, 0, 0.6)', 'a scrim dims the app beneath the overlay');
 
   const cancelledDrawerTouch = touch(4, 160, 120);
   dispatchTouch(nav, 'touchcancel', cancelledDrawerTouch, []);

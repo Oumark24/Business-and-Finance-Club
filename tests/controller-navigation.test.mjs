@@ -54,7 +54,7 @@ function appendThemeColorMeta(windowRef) {
   // Mirrors the entry HTML so appearance code can sync browser chrome.
   const meta = windowRef.document.createElement('meta');
   meta.setAttribute('name', 'theme-color');
-  meta.setAttribute('content', '#090d18');
+  meta.setAttribute('content', '#000000');
   windowRef.document.head.appendChild(meta);
   return meta;
 }
@@ -2031,7 +2031,7 @@ test('system appearance resolves through the OS scheme on load and syncs browser
   assert.equal(root.dataset.lookLight, 'day');
   assert.equal(
     browserWindow.document.querySelector('meta[name="theme-color"]')?.getAttribute('content'),
-    '#f8fafd',
+    '#f2f2f7',
     'light-mode browser chrome matches the day top bar'
   );
 
@@ -2040,7 +2040,7 @@ test('system appearance resolves through the OS scheme on load and syncs browser
   root = browserWindow.document.documentElement;
   assert.equal(root.dataset.lookResolvedMode, 'dark', 'a dark OS scheme resolves the night look on load');
   assert.equal(root.dataset.lookLight, 'night');
-  assert.equal(browserWindow.document.querySelector('meta[name="theme-color"]')?.getAttribute('content'), '#090d18');
+  assert.equal(browserWindow.document.querySelector('meta[name="theme-color"]')?.getAttribute('content'), '#000000');
 
   // Restore the shared look storage so later tests keep their fixtures.
   const restored = loadPreferences(browserWindow.localStorage);

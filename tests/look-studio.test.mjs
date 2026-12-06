@@ -611,7 +611,7 @@ test('browser theme-color follows the applied document look but never the previe
   const window = new Window();
   const themeMeta = window.document.createElement('meta');
   themeMeta.setAttribute('name', 'theme-color');
-  themeMeta.setAttribute('content', '#090d18');
+  themeMeta.setAttribute('content', '#000000');
   window.document.head.appendChild(themeMeta);
   window.document.body.innerHTML = `
     <select data-look-scope aria-label="Apply appearance to">
@@ -631,7 +631,7 @@ test('browser theme-color follows the applied document look but never the previe
   });
   const cleanup = mountLookStudio({ root, storage, matchMedia: () => mediaQuery(false) });
   try {
-    assert.equal(themeMeta.getAttribute('content'), '#090d18', 'the dark document look drives dark browser chrome');
+    assert.equal(themeMeta.getAttribute('content'), '#000000', 'the dark document look drives dark browser chrome');
 
     const scope = window.document.querySelector('[data-look-scope]');
     scope.value = 'overview';
@@ -639,11 +639,11 @@ test('browser theme-color follows the applied document look but never the previe
     assert.equal(root.dataset.lookResolvedMode, 'dark', 'the document keeps its own resolved mode');
     assert.equal(window.document.querySelector('[data-look-preview-canvas]').dataset.lookResolvedMode, 'light',
       'the preview resolves the overview override');
-    assert.equal(themeMeta.getAttribute('content'), '#090d18', 'the preview canvas must not clobber browser chrome');
+    assert.equal(themeMeta.getAttribute('content'), '#000000', 'the preview canvas must not clobber browser chrome');
 
     scope.value = 'global';
     scope.dispatchEvent(new window.Event('change', { bubbles: true }));
-    assert.equal(themeMeta.getAttribute('content'), '#090d18');
+    assert.equal(themeMeta.getAttribute('content'), '#000000');
   } finally {
     cleanup();
     window.happyDOM.abort();
@@ -654,7 +654,7 @@ test('a light document look syncs light browser chrome from the controller path'
   const window = new Window();
   const themeMeta = window.document.createElement('meta');
   themeMeta.setAttribute('name', 'theme-color');
-  themeMeta.setAttribute('content', '#090d18');
+  themeMeta.setAttribute('content', '#000000');
   window.document.head.appendChild(themeMeta);
   window.document.body.innerHTML = '<p id="look-message" role="status" aria-live="polite"></p>';
   const storage = memoryStorage({
@@ -667,7 +667,7 @@ test('a light document look syncs light browser chrome from the controller path'
   });
   try {
     assert.equal(window.document.documentElement.dataset.lookResolvedMode, 'light');
-    assert.equal(themeMeta.getAttribute('content'), '#f8fafd');
+    assert.equal(themeMeta.getAttribute('content'), '#f2f2f7');
   } finally {
     cleanup();
     window.happyDOM.abort();

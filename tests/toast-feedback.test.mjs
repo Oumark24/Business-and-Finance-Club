@@ -8,14 +8,16 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Logical-time clock: frame callbacks run immediately; timers fire via advance(ms). */
 function manualClock() {
   const timers = [];
+  let now = 0;
   return {
     frame: (fn) => fn(),
     schedule: (fn, ms) => {
-      timers.push({ fn, at: ms });
+      timers.push({ fn, at: now + ms });
       return timers.length;
     },
     advance(ms) {
-      const due = timers.filter((t) => t.at <= ms);
+      now += ms;
+      const due = timers.filter((t) => t.at <= now);
       for (const t of due) {
         timers.splice(timers.indexOf(t), 1);
         t.fn();

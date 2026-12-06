@@ -7,8 +7,8 @@
 // resolved mode, so installed-PWA browser chrome matches the app surface.
 
 const THEME_COLOR_BY_MODE = Object.freeze({
-  light: '#f8fafd',
-  dark: '#090d18'
+  light: '#f2f2f7',
+  dark: '#000000'
 });
 
 function schemeMediaList(doc) {

@@ -239,31 +239,54 @@ test('mobile menu button keeps a 44px minimum touch target at narrow phone width
   window.happyDOM.abort();
 });
 
-test('default semantic tokens expose the exact Dark Editorial palette and glass surfaces', () => {
-  const dark = declarationsFor(readProjectFile('src/styles/tokens.css'), ':root');
-  const specified = new Map([
-    ['--color-canvas', '#10151f'],
-    ['--color-surface-raised', '#182435'],
-    ['--color-surface-solid', '#222735'],
-    ['--color-text', '#f5f4ef'],
-    ['--color-text-muted', '#aeb9c9'],
-    ['--color-accent', '#ffad72'],
-    ['--color-accent-secondary', '#e77948'],
-    ['--color-accent-strong', '#ffd2a9'],
-    ['--color-positive', '#8ed9b0'],
-    ['--color-negative', '#ff9c9c'],
-    ['--color-info', '#9fcbf2'],
-    ['--color-surface-glass', 'rgba(205,222,246,0.075)'],
-    ['--color-surface-elevated', 'rgba(255,255,255,0.105)'],
-    ['--color-surface-muted', 'rgba(255,255,255,0.035)'],
-    ['--color-surface-warm', 'rgba(255,168,111,0.105)'],
-    ['--color-border', 'rgba(232,242,255,0.19)'],
-    ['--color-border-strong', 'rgba(255,221,192,0.43)']
+function declarationsForSelectorList(css, selector) {
+  const index = css.indexOf(selector);
+  if (index < 0) return new Map();
+  const open = css.indexOf('{', index);
+  const close = css.indexOf('}', open);
+  if (open < 0 || close < 0) return new Map();
+  return new Map([...css.slice(open + 1, close).matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim()]));
+}
+
+test('semantic tokens expose the iOS light palette at :root and the iOS dark palette behind the theme attribute', () => {
+  const css = readProjectFile('src/styles/tokens.css');
+  const light = declarationsFor(css, ':root');
+  const dark = declarationsForSelectorList(css, ':root[data-theme="dark"]');
+
+  const lightSpecified = new Map([
+    ['--color-canvas', '#f2f2f7'],
+    ['--color-surface-solid', '#ffffff'],
+    ['--color-text', '#0b0b0f'],
+    ['--color-text-muted', '#54545c'],
+    ['--color-accent', '#a34e17'],
+    ['--color-on-accent', '#ffffff'],
+    ['--color-positive', '#1b7a45'],
+    ['--color-warning', '#7a5200'],
+    ['--color-negative', '#b3261e'],
+    ['--color-info', '#0b5fbf'],
+    ['--color-border', 'rgba(60,60,67,0.12)']
   ]);
 
-  for (const [token, expected] of specified) {
-    const actual = dark.get(token)?.replace(/\s+/g, '').toLowerCase();
-    assert.equal(actual, expected, `${token} should match the supplied Dark Editorial specification`);
+  const darkSpecified = new Map([
+    ['--color-canvas', '#000000'],
+    ['--color-surface-solid', '#1c1c1e'],
+    ['--color-text', '#ffffff'],
+    ['--color-text-muted', '#aeaeb2'],
+    ['--color-accent', '#ffb27a'],
+    ['--color-on-accent', '#1a1206'],
+    ['--color-positive', '#4cd97b'],
+    ['--color-warning', '#ffd166'],
+    ['--color-negative', '#ff6b60'],
+    ['--color-info', '#64b5f6'],
+    ['--color-border', 'rgba(255,255,255,0.14)']
+  ]);
+
+  for (const [token, expected] of lightSpecified) {
+    assert.equal(light.get(token)?.replace(/\s+/g, '').toLowerCase(), expected, `light ${token} should match the iOS token contract`);
+  }
+  assert.equal(dark.size > 20, true, 'the dark theme override should declare the full semantic palette');
+  for (const [token, expected] of darkSpecified) {
+    assert.equal(dark.get(token)?.replace(/\s+/g, '').toLowerCase(), expected, `dark ${token} should match the iOS token contract`);
   }
 });
 
@@ -293,7 +316,7 @@ test('Look Studio defaults to refined liquid glass while retaining the v1 prefer
   window.happyDOM.abort();
 });
 
-test('each app page receives a distinct background atmosphere without removing the user art control', () => {
+test('every route shares one flat canvas while the Look Studio art control still reaches the root', () => {
   const window = new Window();
   const css = ['src/styles/tokens.css', 'src/styles/base.css'].map(readProjectFile).join('\n');
   const style = window.document.createElement('style');
@@ -305,13 +328,11 @@ test('each app page receives a distinct background atmosphere without removing t
   const overviewBackground = window.getComputedStyle(window.document.body).backgroundImage;
   applyPreferences(root, DEFAULT_PREFERENCES, 'savings');
   const savingsAtmosphere = window.getComputedStyle(root).getPropertyValue('--screen-atmosphere').trim();
-  const savingsBackground = window.getComputedStyle(window.document.body).backgroundImage;
 
-  assert.ok(overviewAtmosphere, 'the page atmosphere should be declared in the shared design system');
-  assert.notEqual(overviewAtmosphere, savingsAtmosphere, 'financial pages should not all use identical color environments');
-  assert.match(overviewBackground, /radial-gradient/);
-  assert.match(overviewBackground, /linear-gradient/);
-  assert.notEqual(overviewBackground, savingsBackground, 'the browser should render a distinct background for each route');
+  assert.ok(overviewAtmosphere, 'the canvas should be declared in the shared design system');
+  assert.equal(overviewAtmosphere, savingsAtmosphere, 'routes share one flat canvas instead of per-page color environments');
+  assert.match(overviewAtmosphere, /linear-gradient/);
+  assert.doesNotMatch(overviewBackground, /radial-gradient/, 'the iOS system uses no decorative radial washes');
 
   const artlessPreferences = { ...DEFAULT_PREFERENCES, global: { ...DEFAULT_PREFERENCES.global, art: 'none' } };
   applyPreferences(root, artlessPreferences, 'overview');
@@ -328,13 +349,13 @@ test('reduced-transparency users receive solid surfaces instead of refraction or
   assert.match(css, /@media\s*\(prefers-reduced-transparency:\s*reduce\)[\s\S]*?body\s*\{[^}]*background-image:\s*none\s*!important/s, 'reduced transparency must remove the page atmosphere and art layers');
 });
 
-test('PWA browser chrome and install surface use the Dark Editorial canvas color', () => {
+test('PWA browser chrome and install surface use the dark canvas color', () => {
   const html = readProjectFile('index.html');
   const manifest = JSON.parse(readProjectFile('public/manifest.webmanifest'));
 
-  assert.match(html, /<meta\s+name="theme-color"\s+content="#10151f"/i);
-  assert.equal(manifest.theme_color, '#10151f');
-  assert.equal(manifest.background_color, '#10151f');
+  assert.match(html, /<meta\s+name="theme-color"\s+content="#000000"/i);
+  assert.equal(manifest.theme_color, '#000000');
+  assert.equal(manifest.background_color, '#000000');
 });
 
 test('first-run onboarding keeps essential copy on a readable low-blur surface', () => {
