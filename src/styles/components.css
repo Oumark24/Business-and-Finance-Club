@@ -1278,3 +1278,212 @@ input[type="color"].control {
 .toast--neutral b {
   color: var(--color-text-accent);
 }
+
+
+/* ---- Fictional transaction keypad, status pills, and receipts ---- */
+.mh-amount-entry {
+  display: flex;
+  min-height: var(--keypad-amount-line);
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+}
+
+.mh-amount-entry__prefix,
+.mh-amount-entry__value {
+  color: var(--color-text);
+  font-family: var(--font-display);
+  font-size: var(--keypad-amount-size);
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums lining-nums;
+  line-height: var(--keypad-amount-line);
+  letter-spacing: -0.5px;
+}
+
+.mh-amount-entry__prefix {
+  flex: 0 0 auto;
+}
+
+.mh-amount-entry__value.control {
+  width: min(9ch, calc(100% - 1.5em));
+  min-width: 3ch;
+  min-height: var(--keypad-amount-line);
+  flex: 0 1 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: center;
+  box-shadow: none;
+}
+
+.mh-amount-entry__value.control:focus-visible {
+  border: 0;
+  outline: 3px solid var(--color-focus-ring);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+.mh-keypad {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin: var(--space-3) auto 0;
+}
+
+.mh-key {
+  display: grid;
+  min-width: 0;
+  min-height: var(--keypad-key-height);
+  place-items: center;
+  padding: 0;
+  border: var(--border-hairline-strong) solid var(--color-border);
+  border-radius: var(--radius-button);
+  color: var(--color-text);
+  background: var(--color-control);
+  box-shadow: var(--shadow-key);
+  font-size: var(--keypad-digit-size);
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+  touch-action: manipulation;
+  transition: transform var(--duration-instant) var(--spring-press), background-color var(--duration-instant) linear;
+}
+
+.mh-key:active {
+  background: var(--color-control-pressed);
+  transform: scale(0.97);
+}
+
+.mh-key[data-key="backspace"] {
+  color: var(--color-text-muted);
+}
+
+.mh-key:focus-visible {
+  outline: 3px solid var(--color-focus-ring);
+  outline-offset: 3px;
+}
+
+.mh-primary-action {
+  min-height: var(--control-min-height);
+  border-radius: var(--radius-button);
+}
+
+.mh-status-message {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-3);
+}
+
+.mh-status-message:empty {
+  display: none;
+}
+
+.mh-status-wrap {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-1);
+}
+
+.mh-status {
+  display: inline-flex;
+  height: var(--status-pill-height);
+  align-items: center;
+  gap: var(--status-dot-gap);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-pill);
+  font-size: var(--type-caption-1-size);
+  font-weight: var(--weight-semibold);
+  line-height: 1;
+}
+
+.mh-status__dot {
+  width: var(--status-dot-size);
+  height: var(--status-dot-size);
+  flex: 0 0 auto;
+  border-radius: var(--radius-pill);
+  background: currentColor;
+}
+
+.mh-status[data-state="completed"] {
+  color: var(--color-positive);
+  background: var(--color-positive-soft);
+}
+
+.mh-status[data-state="pending"] {
+  color: var(--color-warning);
+  background: var(--color-warning-soft);
+}
+
+.mh-status[data-state="declined"] {
+  color: var(--color-negative);
+  background: var(--color-negative-soft);
+}
+
+.mh-status__reason {
+  max-width: 64ch;
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--type-footnote-size);
+  line-height: var(--type-footnote-line);
+}
+
+.mh-receipt-list {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.mh-receipt {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: var(--border-hairline-strong) solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-solid);
+}
+
+.mh-receipt__title {
+  min-width: 0;
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--type-headline-size);
+  font-weight: var(--weight-semibold);
+  line-height: var(--type-headline-line);
+  overflow-wrap: anywhere;
+}
+
+.mh-receipt__items {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+}
+
+.mh-receipt__line {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  align-items: baseline;
+  gap: var(--space-2);
+  padding: var(--space-1) 0;
+  border-top: var(--border-hairline-strong) solid var(--color-border);
+}
+
+.mh-receipt__line dt {
+  min-width: 0;
+  color: var(--color-text-muted);
+  font-size: var(--type-footnote-size);
+  line-height: var(--type-footnote-line);
+  overflow-wrap: anywhere;
+}
+
+.mh-receipt__line dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--color-text);
+  font-family: var(--font-financial);
+  font-size: var(--type-footnote-size);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
+}

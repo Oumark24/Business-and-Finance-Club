@@ -382,8 +382,65 @@ function syncStateFromDemo() {
 function setMessage(id, message, kind = '') {
   const node = $(id);
   if (!node) return;
+  if (id === 'trade-message') {
+    const completed = kind === 'success';
+    renderTransactionStatus(
+      id,
+      completed ? 'completed' : 'declined',
+      completed ? 'Fictional trade recorded in this browser; no real money changed.' : `${message} Nothing changed.`
+    );
+    return;
+  }
   node.textContent = message;
   node.className = `form-message${kind ? ` ${kind}` : ''}`;
+}
+
+function conciseStatusReason(reason) {
+  const text = String(reason ?? '').replace(/\s+/g, ' ').trim();
+  if (text.length <= 90) return text;
+  const boundary = text.slice(0, 87).lastIndexOf(' ');
+  return `${text.slice(0, boundary > 0 ? boundary : 87).replace(/[\s.,;:]+$/, '')}…`;
+}
+
+function createTransactionStatus(status, reason) {
+  if (!['completed', 'pending', 'declined'].includes(status)) return document.createDocumentFragment();
+  const wrap = document.createElement('div');
+  wrap.className = 'mh-status-wrap';
+  const pill = document.createElement('span');
+  pill.className = 'mh-status';
+  pill.dataset.state = status;
+  const dot = document.createElement('span');
+  dot.className = 'mh-status__dot';
+  dot.setAttribute('aria-hidden', 'true');
+  const label = document.createElement('span');
+  label.textContent = ({ completed: 'Completed', pending: 'Pending', declined: 'Declined' })[status];
+  pill.append(dot, label);
+  wrap.append(pill);
+  const copy = conciseStatusReason(reason);
+  if (copy) {
+    const explanation = document.createElement('p');
+    explanation.className = 'mh-status__reason';
+    explanation.textContent = copy;
+    wrap.append(explanation);
+  }
+  return wrap;
+}
+
+function renderTransactionStatus(id, status, reason) {
+  const node = $(id);
+  if (!node) return;
+  node.className = 'form-message mh-status-message';
+  node.setAttribute('role', 'status');
+  node.setAttribute('aria-live', 'polite');
+  node.setAttribute('aria-atomic', 'true');
+  node.replaceChildren(createTransactionStatus(status, reason));
+}
+
+function clearTransactionStatus(id) {
+  const node = $(id);
+  if (!node) return;
+  node.className = 'form-message mh-status-message';
+  node.replaceChildren();
 }
 
 function formatOrbs(value) {
@@ -435,6 +492,30 @@ function createMoneyEmptyState(title, copy, actionLabel, action = {}) {
   if (action.goalCreate) button.dataset.goalEmptyAction = 'true';
   wrap.append(heading, description, button);
   return wrap;
+}
+
+function createReceiptCard({ title, lines, status = 'completed', reason }) {
+  const card = document.createElement('article');
+  card.className = 'mh-receipt';
+  const heading = document.createElement('h4');
+  heading.className = 'mh-receipt__title';
+  heading.textContent = title;
+  card.append(heading);
+  const items = document.createElement('dl');
+  items.className = 'mh-receipt__items';
+  for (const item of lines) {
+    const row = document.createElement('div');
+    row.className = 'mh-receipt__line';
+    const label = document.createElement('dt');
+    label.textContent = item.label;
+    const value = document.createElement('dd');
+    value.classList.add('tnum');
+    value.textContent = item.value;
+    row.append(label, value);
+    items.append(row);
+  }
+  card.append(items, createTransactionStatus(status, reason));
+  return card;
 }
 
 function parseCents(value) {
@@ -806,6 +887,111 @@ function renderEconomy() {
 }
 
 
+let activeLedgerScope = 'personal';
+
+function setBusinessLedgerScope(scope, { focus = false } = {}) {
+  if (!['personal', 'business'].includes(scope)) return;
+  activeLedgerScope = scope;
+  for (const name of ['personal', 'business']) {
+    const active = name === scope;
+    const tab = $(`mh-ledger-tab-${name}`);
+    const panel = $(`mh-ledger-panel-${name}`);
+    if (!tab || !panel) continue;
+    tab.setAttribute('aria-selected', String(active));
+    tab.tabIndex = active ? 0 : -1;
+    panel.hidden = !active;
+  }
+  const subtitle = $('mh-ledger-subtitle');
+  if (subtitle) subtitle.textContent = scope === 'business'
+    ? 'Business cash and monthly results stay separate from your personal balances.'
+    : 'Personal balances and recent activity for this fictional profile.';
+  if (focus) $(`mh-ledger-tab-${scope}`)?.focus();
+}
+
+function onBusinessLedgerClick(event) {
+  const tab = event.target.closest('button[data-ledger-scope]');
+  if (tab) setBusinessLedgerScope(tab.dataset.ledgerScope);
+}
+
+function onBusinessLedgerKeydown(event) {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+  const tabs = [...document.querySelectorAll('#mh-ledger-tabs [role="tab"]')];
+  const current = tabs.indexOf(document.activeElement);
+  if (current < 0) return;
+  event.preventDefault();
+  const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+    : (current + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length;
+  setBusinessLedgerScope(tabs[next].dataset.ledgerScope, { focus: true });
+}
+
+function renderBusinessLedger(business) {
+  $('mh-personal-wallet').textContent = formatOrbs(state.member.wallet_cents);
+  $('mh-personal-savings').textContent = formatOrbs(state.member.savings_cents);
+  $('mh-business-cash').textContent = formatOrbs(business?.cashCents ?? 0);
+  const latest = business?.settlements?.[0] ?? null;
+  $('mh-business-result').textContent = latest ? formatSignedOrbs(latest.netProfitCents) : '—';
+  $('mh-business-result-month').textContent = latest ? formatGameMonth(latest.monthId) : 'No month posted yet';
+
+  const personalList = $('mh-personal-receipts');
+  const businessList = $('mh-business-receipts');
+  if (!personalList || !businessList) return;
+  const businessKinds = new Set(['business-startup', 'business-settlement']);
+  const personalEntries = state.member.activity.filter((entry) => !businessKinds.has(entry.kind)).slice(0, 5);
+  if (!personalEntries.length) {
+    personalList.replaceChildren(createEmptyState('No personal receipts yet', 'Fictional wallet and savings activity will appear here after it is recorded.'));
+  } else {
+    personalList.replaceChildren(...personalEntries.map((entry) => {
+      const amount = Number(entry.amount_cents || 0);
+      const title = ({ opening: 'Opening balance', transfer: 'Practice transfer', move: 'Wallet and savings move', trade: 'Fictional trade', 'goal-contribution': 'Savings goal contribution' })[entry.kind] || entry.memo;
+      const date = new Date(entry.created_at);
+      const lines = [
+        { label: 'Details', value: entry.memo },
+        { label: 'Amount', value: entry.kind === 'move' ? formatOrbs(Math.abs(amount)) : formatSignedOrbs(amount) },
+        { label: 'Recorded', value: Number.isNaN(date.getTime()) ? 'Time unavailable' : date.toLocaleString() }
+      ];
+      return createReceiptCard({ title, lines, reason: 'This fictional entry is recorded here; no real payment was sent.' });
+    }));
+  }
+
+  const businessReceipts = [];
+  for (const entry of state.member.activity.filter((item) => item.kind === 'business-startup').slice(0, 5)) {
+    const date = new Date(entry.created_at);
+    businessReceipts.push(createReceiptCard({
+      title: 'Business launch cost',
+      lines: [
+        { label: 'Details', value: entry.memo },
+        { label: 'Amount', value: formatSignedOrbs(Number(entry.amount_cents || 0)) },
+        { label: 'Recorded', value: Number.isNaN(date.getTime()) ? 'Time unavailable' : date.toLocaleString() }
+      ],
+      reason: 'This fictional launch entry is local; no real payment was sent.'
+    }));
+  }
+  for (const entry of (business?.settlements ?? []).slice(0, 6)) {
+    const date = new Date(entry.processedAt ?? '');
+    const lines = [
+      { label: 'Revenue', value: formatOrbs(entry.revenueCents) },
+      { label: 'Supplies', value: formatOrbs(entry.suppliesCents) },
+      { label: 'Rent', value: formatOrbs(entry.rentCents) },
+      { label: 'Staff', value: formatOrbs(entry.staffCostCents) },
+      ...(entry.ownerContributionCents > 0 ? [{ label: 'Wallet support', value: formatOrbs(entry.ownerContributionCents) }] : []),
+      { label: entry.netProfitCents < 0 ? 'Operating loss' : 'Operating profit', value: formatSignedOrbs(entry.netProfitCents) },
+      { label: 'Closing business cash', value: formatOrbs(entry.closingCashCents) },
+      { label: 'Recorded', value: Number.isNaN(date.getTime()) ? formatGameMonth(entry.monthId) : date.toLocaleString() }
+    ];
+    businessReceipts.push(createReceiptCard({
+      title: `${state.member.business?.name || business?.name || 'Business'} · ${formatGameMonth(entry.monthId)}`,
+      lines,
+      reason: 'This fictional month stays local; business cash remains separate from your wallet.'
+    }));
+  }
+  if (businessReceipts.length) businessList.replaceChildren(...businessReceipts);
+  else businessList.replaceChildren(createEmptyState(
+    'No business receipts yet',
+    'No business costs or sales have been charged. Monthly results appear after an approved local launch.'
+  ));
+  setBusinessLedgerScope(activeLedgerScope);
+}
+
 function renderBusinessHistory(business) {
   const list = $('business-history-list');
   const entries = business?.settlements || [];
@@ -928,6 +1114,7 @@ function renderBusiness() {
   $('business-submit').textContent = isActive ? 'Save plan' : 'Save draft plan';
   renderBusinessForecast(plan, business);
   renderBusinessHistory(business);
+  renderBusinessLedger(business);
 }
 
 function onBusinessPlanInput() {
@@ -1184,10 +1371,7 @@ function renderActivity() {
       const fullTime = document.createElement('p');
       fullTime.className = 'mh-row__details-time tnum';
       fullTime.textContent = validDate ? date.toLocaleString() : 'Time unavailable';
-      const note = document.createElement('p');
-      note.className = 'mh-row__details-note';
-      note.textContent = 'Fictional activity saved only in this browser; no real payment was sent.';
-      details.append(fullTime, note);
+      details.append(fullTime, createTransactionStatus('completed', 'This fictional entry was recorded here; no real payment was sent.'));
       row.append(button, details);
       rows.append(row);
     }
@@ -2284,16 +2468,48 @@ function onEconomyAdvance() {
   }
 }
 
+function updateKeypadAmount(input, key) {
+  const value = String(input.value ?? '');
+  let next = value;
+  if (key === 'backspace') next = value.slice(0, -1);
+  else if (key === 'decimal') {
+    if (value.includes('.')) return;
+    next = value ? `${value}.` : '0.';
+  } else if (/^\d$/.test(key)) {
+    const [whole = '', fraction] = value.split('.');
+    if (fraction !== undefined && fraction.length >= 2) return;
+    next = fraction === undefined && whole === '0' ? key : `${value}${key}`;
+  } else return;
+
+  if (next && !/^\d+(?:\.\d{0,2})?$/.test(next)) return;
+  if (next && !next.endsWith('.')) {
+    const [whole = '0', fraction = ''] = next.split('.');
+    const cents = BigInt(whole || '0') * 100n + BigInt((fraction + '00').slice(0, 2));
+    if (cents > BigInt(Number.MAX_SAFE_INTEGER)) return;
+  }
+  input.value = next;
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function onAmountKeypadClick(event) {
+  const button = event.target.closest('button[data-key]');
+  const keypad = button?.closest('[data-amount-keypad]');
+  if (!button || !keypad) return;
+  const input = $(keypad.dataset.keypadTarget);
+  if (!input) return;
+  updateKeypadAmount(input, button.dataset.key);
+}
+
 function onTransfer(event) {
   event.preventDefault();
   const recipientId = $('recipient-id').value;
   const recipient = state.demo.members.find((member) => member.id === recipientId);
-  if (!recipient) { setMessage('transfer-message', 'Choose one of the fictional simulation profiles.', 'error'); return; }
-  if (recipient.id === state.member.id) { setMessage('transfer-message', 'Choose another simulation profile.', 'error'); return; }
+  if (!recipient) { renderTransactionStatus('transfer-message', 'declined', 'Choose a fictional profile; nothing changed.'); return; }
+  if (recipient.id === state.member.id) { renderTransactionStatus('transfer-message', 'declined', 'Choose a different profile; nothing changed.'); return; }
   let amount;
   try { amount = parseCents($('transfer-amount').value); }
-  catch (error) { setMessage('transfer-message', error.message, 'error'); return; }
-  if (state.member.wallet_cents < amount) { setMessage('transfer-message', 'The local wallet does not have enough simulation Orbs.', 'error'); return; }
+  catch (error) { renderTransactionStatus('transfer-message', 'declined', `${error.message} Nothing changed.`); return; }
+  if (state.member.wallet_cents < amount) { renderTransactionStatus('transfer-message', 'declined', 'The local wallet cannot cover that amount; nothing changed.'); return; }
   const note = $('transfer-note').value.trim() || 'Practice transfer';
   state.member.wallet_cents -= amount;
   recipient.wallet_cents += amount;
@@ -2301,28 +2517,28 @@ function onTransfer(event) {
   addActivity(recipient, 'transfer', `Received ${formatOrbs(amount)} from ${state.member.display_name}`, amount);
   $('transfer-form').reset();
   renderLocalState();
-  setMessage('transfer-message', localSavedMessage(), 'success');
+  renderTransactionStatus('transfer-message', 'completed', 'Fictional balances moved here only; no real payment was sent.');
 }
 
 function onMove(event) {
   event.preventDefault();
   let amount;
   try { amount = parseCents($('move-amount').value); }
-  catch (error) { setMessage('move-message', error.message, 'error'); return; }
+  catch (error) { renderTransactionStatus('move-message', 'declined', `${error.message} Nothing changed.`); return; }
   const direction = $('move-direction').value;
   if (direction === 'wallet_to_savings') {
-    if (state.member.wallet_cents < amount) { setMessage('move-message', 'The local wallet does not have enough sample Orbs.', 'error'); return; }
+    if (state.member.wallet_cents < amount) { renderTransactionStatus('move-message', 'declined', 'The local wallet cannot cover that amount; nothing changed.'); return; }
     state.member.wallet_cents -= amount; state.member.savings_cents += amount;
   } else {
     const availableSavings = Math.max(0, state.member.savings_cents - assignedGoalSavingsCents());
-    if (availableSavings < amount) { setMessage('move-message', `Only ${formatOrbs(availableSavings)} of local savings is unassigned; goal contributions stay reserved until that goal is deleted.`, 'error'); return; }
+    if (availableSavings < amount) { renderTransactionStatus('move-message', 'declined', 'Some savings are reserved for goals; nothing changed.'); return; }
     state.member.savings_cents -= amount; state.member.wallet_cents += amount;
   }
   const destination = direction === 'wallet_to_savings' ? 'Savings' : 'Wallet';
   addActivity(state.member, 'move', `Moved ${formatOrbs(amount)} to the ${destination} account`, amount);
   $('move-form').reset();
   renderLocalState();
-  setMessage('move-message', localSavedMessage(), 'success');
+  renderTransactionStatus('move-message', 'completed', 'Fictional balances moved between your local accounts.');
 }
 
 function onTrade(event) {
@@ -2651,15 +2867,17 @@ function renderMarketplacePurchases() {
   const fragment = document.createDocumentFragment();
   for (const purchase of [...purchases].reverse()) {
     const listing = MARKET_LISTINGS.find(({ id }) => id === purchase.listingId);
-    const row = document.createElement('div');
-    row.className = 'business-history-row';
-    const info = document.createElement('div');
-    info.className = 'business-history-info';
-    info.textContent = `${listing?.name ?? purchase.listingId} × ${purchase.quantity} from ${listing?.sellerName ?? 'a fictional classmate'}`;
-    const amount = document.createElement('strong');
-    amount.textContent = `−${formatOrbs(purchase.totalCents)}`;
-    row.append(info, amount);
-    fragment.append(row);
+    fragment.append(createReceiptCard({
+      title: listing?.name ?? 'Fictional marketplace purchase',
+      lines: [
+        { label: 'Seller', value: listing?.sellerName ?? 'Fictional classmate' },
+        { label: 'Quantity', value: String(purchase.quantity) },
+        { label: 'Price each', value: formatOrbs(listing?.unitPriceCents ?? 0) },
+        { label: 'Total paid', value: formatSignedOrbs(-purchase.totalCents) },
+        { label: 'Game month', value: purchase.purchasedAtMonthId ? formatGameMonth(purchase.purchasedAtMonthId) : 'Not recorded' }
+      ],
+      reason: 'This fictional purchase is local; no money, delivery, or contact was involved.'
+    }));
   }
   list.replaceChildren(fragment);
 }
@@ -2724,7 +2942,7 @@ function onMarketplaceBuy(event) {
   const quantity = Number($('marketplace-quantity').value);
   const listing = getTradableListing(listingId);
   if (listing && remainingMarketStock(state.demo.practiceMarket, listing) <= 0) {
-    setMessage('marketplace-message', 'That listing is sold out in this browser’s practice market; nothing was changed.', 'error');
+    renderTransactionStatus('marketplace-message', 'declined', 'This practice listing is sold out; nothing changed.');
     return;
   }
   const result = applyPracticeMarketPurchase({
@@ -2737,14 +2955,14 @@ function onMarketplaceBuy(event) {
     monthId: normalizeEconomyProfile(state.member.economy).currentMonthId
   });
   if (!result.ok) {
-    const messages = {
-      'insufficient-funds': `This profile’s wallet has only ${formatOrbs(state.member.wallet_cents)}; the purchase needs ${formatOrbs(result.totalCents)}. No Orbs were moved.`,
-      'out-of-stock': 'That listing is sold out in this browser’s practice market; nothing was changed.',
-      'invalid-quantity': 'Choose a quantity of at least one.',
-      'not-tradable': 'Draft listings cannot trade until the planned launch-review workflow exists.',
-      'unknown-listing': 'That listing is not available; nothing was changed.'
+    const conciseReasons = {
+      'insufficient-funds': 'The local wallet cannot cover this purchase; nothing changed.',
+      'out-of-stock': 'This practice listing is sold out; nothing changed.',
+      'invalid-quantity': 'Choose a quantity of at least one; nothing changed.',
+      'not-tradable': 'Draft listings cannot be purchased; nothing changed.',
+      'unknown-listing': 'This listing is not available; nothing changed.'
     };
-    setMessage('marketplace-message', messages[result.error] ?? 'The purchase could not be completed; nothing was changed.', 'error');
+    renderTransactionStatus('marketplace-message', 'declined', conciseReasons[result.error] ?? 'The purchase could not be completed; nothing changed.');
     return;
   }
   state.member.wallet_cents -= result.totalCents;
@@ -2752,7 +2970,7 @@ function onMarketplaceBuy(event) {
   state.demo.practiceMarket = result.ledger;
   addActivity(state.member, 'marketplace-purchase', `Bought ${result.listing.name} from ${result.listing.sellerName} (fictional)`, -result.totalCents);
   renderLocalState();
-  setMessage('marketplace-message', `Practice purchase complete in this browser only: −${formatOrbs(result.totalCents)}; ${result.listing.sellerName}’s fictional ledger credited ${formatOrbs(result.totalCents)}. No real money, delivery, or contact was involved.`, 'success');
+  renderTransactionStatus('marketplace-message', 'completed', 'This fictional purchase is local; no money, delivery, or contact was involved.');
 }
 
 function onMarketplaceDraftSubmit(event) {
@@ -2797,6 +3015,8 @@ function onMarketplaceDraftSubmit(event) {
 function renderBanking() {
   const form = $('banking-panel');
   if (!form) return;
+  clearTransactionStatus('banking-status');
+  setMessage('banking-message', '');
   const body = $('banking-body');
   const banking = state.member.banking;
   body.replaceChildren();
@@ -2830,6 +3050,7 @@ function renderBanking() {
 
   if (banking.requests.length) {
     form.dataset.bankingMode = 'pending';
+    renderTransactionStatus('banking-status', 'pending', 'The fictional request awaits review; no Orbs were granted.');
     const pending = document.createElement('p');
     pending.textContent = 'Your loan request is pending review. No Orbs were granted, and none will be until a review is decided.';
     const decision = document.createElement('p');
@@ -2879,36 +3100,36 @@ function onBankingSubmit(event) {
       normalizeEconomyProfile(state.member.economy).currentMonthId
     );
     if (!result.ok) {
-      setMessage('banking-message', 'There is already a request or loan for this profile; nothing was changed.', 'error');
+      renderTransactionStatus('banking-status', 'declined', 'A request or loan already exists for this profile; nothing changed.');
       return;
     }
     state.member.banking = result.state;
     renderLocalState();
-    setMessage('banking-message', 'Loan request saved as pending review in this browser. No Orbs were granted.', 'success');
+    renderTransactionStatus('banking-status', 'pending', 'The fictional request awaits review; no Orbs were granted.');
     return;
   }
 
   if (form.dataset.bankingMode !== 'pay') return;
   let amount;
   try { amount = parseCents(form.querySelector('#banking-payment-amount').value); }
-  catch (error) { setMessage('banking-message', error.message, 'error'); return; }
+  catch (error) { renderTransactionStatus('banking-status', 'declined', `${error.message} Nothing changed.`); return; }
   const result = makeLoanPayment(state.member.banking, amount, state.member.wallet_cents);
   if (!result.ok) {
-    const messages = {
-      'insufficient-funds': `This profile’s wallet has only ${formatOrbs(state.member.wallet_cents)}; the payment needs ${formatOrbs(amount)}. No Orbs were moved.`,
-      'overpayment': 'That payment is more than the remaining fictional balance; nothing was changed.',
-      'invalid-amount': 'Enter a payment greater than zero.'
+    const reasons = {
+      'insufficient-funds': 'The local wallet cannot cover that payment; nothing changed.',
+      overpayment: 'That payment exceeds the remaining balance; nothing changed.',
+      'invalid-amount': 'Enter a payment greater than zero; nothing changed.'
     };
-    setMessage('banking-message', messages[result.error] ?? 'The payment could not be completed; nothing was changed.', 'error');
+    renderTransactionStatus('banking-status', 'declined', reasons[result.error] ?? 'The payment could not be completed; nothing changed.');
     return;
   }
   state.member.wallet_cents -= amount;
   state.member.banking = result.state;
   addActivity(state.member, 'loan-payment', result.cleared ? 'Repaid the fictional practice loan in full' : 'Made a fictional loan payment', -amount);
   renderLocalState();
-  setMessage('banking-message', result.cleared
-    ? `Fictional loan fully repaid. Your wallet paid the last ${formatOrbs(amount)}.`
-    : `Fictional payment made: −${formatOrbs(amount)}. Orbs stay in this browser only.`, 'success');
+  renderTransactionStatus('banking-status', 'completed', result.cleared
+    ? 'The fictional loan is paid in this browser; no real money was sent.'
+    : 'Payment recorded in this browser; no real money was sent.');
 }
 
 function renderLifeEvents() {
@@ -3126,6 +3347,9 @@ function initialize() {
   window.addEventListener('mh-orbs:request-reset', () => resetLocalDemo({ skipConfirm: true }));
   $('transfer-form').addEventListener('submit', onTransfer);
   $('move-form').addEventListener('submit', onMove);
+  $('overview-page')?.addEventListener('click', onAmountKeypadClick);
+  $('mh-ledger-tabs')?.addEventListener('click', onBusinessLedgerClick);
+  $('mh-ledger-tabs')?.addEventListener('keydown', onBusinessLedgerKeydown);
   $('life-event-form').addEventListener('submit', onLifeEventSubmit);
   $('life-event-form').addEventListener('change', updateLifeEventPreview);
   $('budget-stress-income')?.addEventListener('input', renderLearningGoals);

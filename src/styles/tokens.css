@@ -245,6 +245,17 @@
   --content-max: 680px;
   --page-gutter: 16px;
   --keypad-key-height: 64px;
+  --keypad-amount-size: 48px;
+  --keypad-amount-line: 56px;
+  --keypad-digit-size: 24px;
+  --segment-track-inset: 3px;
+  --segment-track-gap: 2px;
+  --segment-thumb-height: 36px;
+  --segment-hit-slop: 4px;
+  --kpi-card-min-height: 96px;
+  --status-pill-height: 24px;
+  --status-dot-size: 6px;
+  --status-dot-gap: 6px;
   --sheet-max-width: 560px;
   --nav-drawer-width: 288px;
 

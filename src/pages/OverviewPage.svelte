@@ -724,7 +724,7 @@ let currentBudget = null;
 
   <div class="section-title"><h2 id="wallet-actions-title">Wallet actions</h2><span class="muted small" id="wallet-actions-help">Actions update fictional simulation balances in this browser.</span></div>
   <div class="grid cards-two">
-    <form class="panel form-card" id="transfer-form">
+    <form class="panel form-card" id="transfer-form" novalidate>
       <h3 id="transfer-title">Record a practice transfer</h3>
       <div class="card-intro" id="transfer-intro">Choose a fictional simulation profile and amount. The change stays in this browser and is not sent to anyone.</div>
       <div class="field">
@@ -736,21 +736,29 @@ let currentBudget = null;
         </select>
         <span class="muted small" id="recipient-help">These are fictional simulation profiles, not club members or accounts.</span>
       </div>
-      <div class="form-row">
-        <div class="field">
-          <label for="transfer-amount">Amount (fictional Orbs)</label>
-          <input class="control" id="transfer-amount" name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" required>
+      <div class="field mh-amount-field">
+        <label for="transfer-amount">Amount (fictional Orbs)</label>
+        <div class="mh-amount-entry">
+          <span class="mh-amount-entry__prefix" aria-hidden="true">$</span>
+          <input class="control tnum mh-amount-entry__value" id="transfer-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-describedby="transfer-amount-help">
         </div>
-        <div class="field">
-          <label for="transfer-note">Note</label>
-          <input class="control" id="transfer-note" name="note" maxlength="240" placeholder="Optional">
+        <span class="muted small" id="transfer-amount-help">Practice Orbs only; no real payment is sent.</span>
+        <div class="mh-keypad" data-amount-keypad data-keypad-target="transfer-amount" role="group" aria-label="Amount keypad for practice transfer">
+          <button class="mh-key" type="button" data-key="1">1</button><button class="mh-key" type="button" data-key="2">2</button><button class="mh-key" type="button" data-key="3">3</button>
+          <button class="mh-key" type="button" data-key="4">4</button><button class="mh-key" type="button" data-key="5">5</button><button class="mh-key" type="button" data-key="6">6</button>
+          <button class="mh-key" type="button" data-key="7">7</button><button class="mh-key" type="button" data-key="8">8</button><button class="mh-key" type="button" data-key="9">9</button>
+          <button class="mh-key" type="button" data-key="decimal" aria-label="Enter decimal point">.</button><button class="mh-key" type="button" data-key="0">0</button><button class="mh-key" type="button" data-key="backspace" aria-label="Delete last digit">⌫</button>
         </div>
       </div>
-      <button class="btn btn-primary full" type="submit" id="transfer-button">Transfer</button>
-      <div class="form-message" id="transfer-message" role="status" aria-live="polite"></div>
+      <div class="field">
+        <label for="transfer-note">Note</label>
+        <input class="control" id="transfer-note" name="note" maxlength="240" placeholder="Optional">
+      </div>
+      <button class="btn btn-primary full mh-primary-action" type="submit" id="transfer-button">Transfer</button>
+      <div class="form-message mh-status-message" id="transfer-message" role="status" aria-live="polite" aria-atomic="true"></div>
     </form>
 
-    <form class="panel form-card" id="move-form">
+    <form class="panel form-card" id="move-form" novalidate>
       <h3 id="move-title">Move between wallet and savings</h3>
       <div class="card-intro" id="move-intro">Move fictional Orbs between this local wallet and savings balance. The change stays in this browser.</div>
       <div class="field">
@@ -760,18 +768,29 @@ let currentBudget = null;
           <option value="savings_to_wallet">Savings → Wallet</option>
         </select>
       </div>
-      <div class="field">
+      <div class="field mh-amount-field">
         <label for="move-amount">Amount (fictional Orbs)</label>
-        <input class="control" id="move-amount" name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" required>
+        <div class="mh-amount-entry">
+          <span class="mh-amount-entry__prefix" aria-hidden="true">$</span>
+          <input class="control tnum mh-amount-entry__value" id="move-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" aria-describedby="move-amount-help">
+        </div>
+        <span class="muted small" id="move-amount-help">Practice Orbs only; no real payment is sent.</span>
+        <div class="mh-keypad" data-amount-keypad data-keypad-target="move-amount" role="group" aria-label="Amount keypad for wallet and savings move">
+          <button class="mh-key" type="button" data-key="1">1</button><button class="mh-key" type="button" data-key="2">2</button><button class="mh-key" type="button" data-key="3">3</button>
+          <button class="mh-key" type="button" data-key="4">4</button><button class="mh-key" type="button" data-key="5">5</button><button class="mh-key" type="button" data-key="6">6</button>
+          <button class="mh-key" type="button" data-key="7">7</button><button class="mh-key" type="button" data-key="8">8</button><button class="mh-key" type="button" data-key="9">9</button>
+          <button class="mh-key" type="button" data-key="decimal" aria-label="Enter decimal point">.</button><button class="mh-key" type="button" data-key="0">0</button><button class="mh-key" type="button" data-key="backspace" aria-label="Delete last digit">⌫</button>
+        </div>
       </div>
-      <button class="btn btn-secondary full" type="submit" id="move-button">Move</button>
-      <div class="form-message" id="move-message" role="status" aria-live="polite"></div>
+      <button class="btn btn-secondary full mh-primary-action" type="submit" id="move-button">Move</button>
+      <div class="form-message mh-status-message" id="move-message" role="status" aria-live="polite" aria-atomic="true"></div>
     </form>
 
     <form class="panel form-card" id="banking-panel">
       <h3 id="banking-title">Fictional banking practice</h3>
       <div class="card-intro" id="banking-intro">Explore a fictional loan with its full cost in plain language. Requests stay pending review; no Orbs are granted automatically.</div>
       <div id="banking-body"></div>
+      <div class="mh-status-message" id="banking-status" role="status" aria-live="polite" aria-atomic="true"></div>
       <div class="form-message" id="banking-message" role="status" aria-live="polite"></div>
     </form>
 
