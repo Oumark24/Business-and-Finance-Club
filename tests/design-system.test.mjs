@@ -324,6 +324,7 @@ test('reduced-transparency users receive solid surfaces instead of refraction or
   assert.match(css, /@media\s*\(prefers-reduced-transparency:\s*reduce\)/, 'the system should honor the reduced-transparency preference');
   assert.match(css, /prefers-reduced-transparency:\s*reduce[\s\S]*?backdrop-filter:\s*none\s*!important/i, 'reduced transparency must remove backdrop blur');
   assert.match(css, /prefers-reduced-transparency:\s*reduce[\s\S]*?background(?:-color)?:\s*(?:var\(--color-surface-solid\)|#222735)/i, 'reduced transparency must use a readable, nearly opaque surface');
+  assert.match(css, /@media\s*\(prefers-reduced-transparency:\s*reduce\)[\s\S]*?body\s*\{[^}]*background-image:\s*none\s*!important/s, 'reduced transparency must remove the page atmosphere and art layers');
 });
 
 test('PWA browser chrome and install surface use the Dark Editorial canvas color', () => {

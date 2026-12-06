@@ -33,7 +33,7 @@ Surface layers are distinct: main glass `rgba(205, 222, 246, 0.075)`, elevated `
 
 Panels use transparent tinted fills, layered shadows and a brighter top-edge highlight rather than flat white frosted cards. Default backdrop blur is 3px and is capped at 4px; backdrop saturation is 170%. The SVG definitions in `src/AuthenticatedApp.svelte` provide a radial bevel map and an `feDisplacementMap` at scale 5. CSS opts into `backdrop-filter: url(#liquid-refract)` only when the browser reports support; the normal `blur(...) saturate(170%)` treatment remains the baseline and is not claimed to provide identical refraction. Browsers without backdrop-filter get solid surface fallbacks.
 
-`prefers-reduced-transparency: reduce` also replaces glass fills with solid surfaces and removes background imagery and blur. The CSS contract is covered by automated checks, but this browser QA run could not emulate that media preference; its rendered appearance is **not verified**.
+`prefers-reduced-transparency: reduce` replaces glass fills with solid surfaces, removes backdrop blur, and disables the page-level atmosphere/art background. The CSS contract is covered by automated checks, but this browser QA run could not emulate that media preference; its rendered appearance is **not verified**.
 
 ## Components and responsive layout
 
@@ -73,12 +73,18 @@ All eight existing routes were inspected at **390×844** and **1440×960** after
 | Admin | 36px | 48px | No | Empty roster confirmed in both renders |
 | Look Studio | 36px | 48px | No | Appearance controls remain available on mobile and desktop |
 
-Measured across all mobile routes: the navigation menu target was 44×44px. Primary actions measured 12px vertical and 16px horizontal padding, including the admin roster action. The admin roster rendered `0 entries`; no real roster records were created. `npm test` and `npm run verify:build` are the release checks; their final run results are recorded in the change review/commit rather than pre-asserted here.
+Measured across all mobile routes: the navigation menu target was 44×44px. Primary actions measured 12px vertical and 16px horizontal padding, including the admin roster action. The admin roster rendered `0 entries`; no real roster records were created.
 
 **Not verified in this render pass:** visual rendering under `prefers-reduced-transparency: reduce`, and performance profiling on a mid-range Android device. The CSS fallback contract exists, but neither is claimed as visually or physically device-tested.
 
-## Final verification (2026-12-05)
+## Initial verification (2026-12-05)
 
 - `npm test`: **368 passed, 0 failed**.
 - `npm run verify:build`: **passed**; the production artifact contains the canonical Svelte entry, seven application assets, the `/Business-and-Finance-Club/` Pages base, and no backend connectors.
 - `git diff --check`: **passed**.
+
+## Independent-review follow-up (2026-12-06)
+
+The review found that the original reduced-transparency rule removed glass from components but left the route atmosphere and Look Studio art layers on the `body`. `src/styles/accessibility.css` now sets `body { background-image: none !important; }` inside the reduced-transparency media query, and the design-system regression test requires that behavior. The browser environment still could not emulate this preference, so rendered confirmation remains outstanding.
+
+On this follow-up tree, all **24** tests in `tests/design-system.test.mjs` pass, `npm run verify:build` passes with the GitHub Pages artifact check, and `git diff --check` passes. The **368/368** full-suite result above was run on the preceding redesign commit and was not rerun after this focused accessibility follow-up.

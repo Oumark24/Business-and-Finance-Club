@@ -23,6 +23,10 @@ html {
 }
 
 @media (prefers-reduced-transparency: reduce) {
+  body {
+    background-image: none !important;
+  }
+
   .topbar,
   .panel,
   .portal-nav,
