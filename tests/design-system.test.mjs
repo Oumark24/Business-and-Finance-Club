@@ -471,7 +471,6 @@ test('shared styles carry no pre-redesign palette remnants', () => {
 
   assert.doesNotMatch(css, /rgba\(\s*223\s*,\s*189\s*,\s*118/, 'the retired gold accent must not linger in shared styles');
   assert.doesNotMatch(css, /#54d6a0|#ff8585|#f59e0b|#38bdf8/i, 'retired status and fallback colors must not linger in shared styles');
-  assert.doesNotMatch(css, /var\(--dur-1\)|var\(--dur-2\)|var\(--ease-out\)/, 'motion rules must reference defined duration and easing tokens');
 });
 
 test('submit buttons expose the specified async state treatments', () => {

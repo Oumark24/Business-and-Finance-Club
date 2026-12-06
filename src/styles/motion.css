@@ -3,13 +3,6 @@
    Svelte app build of the polish layer (the live preview carries its own copy inline).
    Rules: animate transform/opacity only · 160–460ms · ease-out · reduced-motion safe.
    ========================================================================== */
-:root {
-  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
-  --dur-1: 160ms;
-  --dur-2: 280ms;
-  --dur-3: 460ms;
-}
-
 @media (prefers-reduced-motion: no-preference) {
   html { scroll-behavior: smooth; }
 }

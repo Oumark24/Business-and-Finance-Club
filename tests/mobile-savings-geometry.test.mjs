@@ -2931,6 +2931,7 @@ test('PWA install guidance adapts to iOS Safari, Android install prompts, and st
         viewportWidth: document.documentElement.clientWidth,
         documentWidth: document.documentElement.scrollWidth,
         topbarPaddingTop: topbar?.paddingTop ?? null,
+        drawerTimingFunction: drawer?.transitionTimingFunction ?? null,
         mainPaddingInline: main ? [main.paddingLeft, main.paddingRight] : null,
         drawerPadding: drawer ? [drawer.paddingTop, drawer.paddingRight, drawer.paddingBottom, drawer.paddingLeft] : null,
         bottomNavPaddingBottom: bottomNav?.paddingBottom ?? null,
@@ -2947,6 +2948,8 @@ test('PWA install guidance adapts to iOS Safari, Android install prompts, and st
     const iosSafeArea = await captureSafeAreaLayout();
     assert.match(iosSafeArea.viewportMeta, /viewport-fit=cover/i, `iOS profile opts into the full safe-area viewport: ${JSON.stringify(iosSafeArea)}`);
     assert.equal(iosSafeArea.rootPlatform, 'ios', `iOS startup identifies the platform before rendering: ${JSON.stringify(iosSafeArea)}`);
+    assert.match(iosSafeArea.drawerTimingFunction ?? '', /^cubic-bezier\(0\.16, 1, 0\.3, 1\)/,
+      `the mobile drawer uses the canonical ease-out token: ${JSON.stringify(iosSafeArea)}`);
     assert.equal(iosSafeArea.viewportWidth, 390, `iOS profile uses the requested phone viewport: ${JSON.stringify(iosSafeArea)}`);
     assert.equal(iosSafeArea.documentWidth, 390, `iOS safe-area layout has no horizontal overflow: ${JSON.stringify(iosSafeArea)}`);
     assert.equal(iosSafeArea.topbarPaddingTop, '28px', `iOS shell header clears the simulated top inset: ${JSON.stringify(iosSafeArea)}`);
