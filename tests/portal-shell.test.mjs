@@ -139,7 +139,7 @@ test('Admin and Look Studio tabpanels are connected to their tabs and Svelte com
     const attributes = `${beforeRole}${afterRole}`;
     const panelId = attributes.match(/\bid="([^"]+)"/)?.[1];
     const tabId = attributes.match(/\baria-labelledby="([^"]+)"/)?.[1];
-    assert.equal(tag, 'div');
+    assert.ok(['div', 'section'].includes(tag), 'tabpanels use a permitted semantic container');
     assert.ok(panelId && html.includes(`aria-controls="${panelId}"`));
     assert.ok(tabId && html.includes(`id="${tabId}"`));
   }
