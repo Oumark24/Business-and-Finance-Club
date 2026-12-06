@@ -453,18 +453,21 @@ let currentBudget = null;
     {/if}
   </section>
 
-  <div class="grid balance-grid" aria-label="Fictional local balances">
-    <article class="panel balance-card">
-      <div class="balance-label" id="wallet-label">Local wallet · fictional balance</div>
-      <div class="balance-amount" id="wallet-balance">◈1,500.00</div>
-      <div class="balance-caption" id="wallet-caption">Fictional Orbs saved only in this browser</div>
-    </article>
-    <article class="panel balance-card savings">
-      <div class="balance-label" id="savings-label">Local savings · fictional balance</div>
-      <div class="balance-amount" id="savings-balance">◈0.00</div>
-      <div class="balance-caption" id="savings-caption">Fictional practice balance · not a real account</div>
-    </article>
-  </div>
+  <section class="mh-balance" aria-label="Fictional local balances">
+    <p class="mh-balance__label" id="wallet-label">Local wallet · fictional balance</p>
+    <p class="mh-balance__value tnum" id="wallet-balance">◈1,500.00</p>
+    <p class="mh-balance__caption" id="wallet-caption">Fictional Orbs saved only in this browser</p>
+    <p class="mh-balance__detail"><span id="savings-label">Local savings</span><strong class="tnum" id="savings-balance">◈0.00</strong><span id="savings-caption">Fictional practice balance · not a real account</span></p>
+    <div class="mh-budget" aria-labelledby="overview-budget-title">
+      <div class="mh-budget__head">
+        <span class="mh-budget__label" id="overview-budget-title">Monthly bills</span>
+        <span class="mh-budget__value tnum" id="overview-budget-share">Loading estimate</span>
+      </div>
+      <div class="mh-budget__track" id="overview-budget-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Monthly bills compared with take-home pay">
+        <span class="mh-budget__fill" id="overview-budget-fill" data-state="within" style="width: 0%"></span>
+      </div>
+    </div>
+  </section>
 
   <section class="panel economy-card" aria-labelledby="economy-title">
     <div class="economy-heading">
@@ -560,11 +563,11 @@ let currentBudget = null;
       <span class="muted small" id="economy-forecast-borough">Bronx · Shared room · fictional policy</span>
     </div>
     <dl class="economy-metrics" aria-labelledby="economy-forecast-title">
-      <div class="economy-metric" data-sign="positive">
-        <dt>Gross paycheck</dt><dd id="economy-gross-pay">+◈1,600.00</dd>
+          <div class="economy-metric" data-sign="positive">
+            <dt>Gross paycheck</dt><dd id="economy-gross-pay">+◈1,600.00</dd>
       </div>
       <div class="economy-metric" data-sign="negative">
-        <dt>Tax withheld · 10%</dt><dd id="economy-tax-withheld">−◈160.00</dd>
+            <dt>Tax withheld · <span class="tnum">10%</span></dt><dd id="economy-tax-withheld">−◈160.00</dd>
       </div>
       <div class="economy-metric" data-sign="positive">
         <dt>Take-home pay</dt><dd id="economy-take-home">+◈1,440.00</dd>
@@ -585,7 +588,7 @@ let currentBudget = null;
         <dt>Net monthly cash flow</dt><dd id="economy-net-flow">+◈415.00</dd>
       </div>
       <div class="economy-metric economy-interest-metric" data-sign="positive">
-        <dt>Monthly savings interest estimate · fictional 2% APR</dt><dd id="economy-savings-interest-estimate">+◈0.00</dd>
+            <dt>Monthly savings interest estimate · fictional <span class="tnum">2%</span> APR</dt><dd id="economy-savings-interest-estimate">+◈0.00</dd>
       </div>
     </dl>
 
@@ -603,33 +606,33 @@ let currentBudget = null;
           <h4 id="property-rent-title">Keep renting</h4>
           <dl class="property-facts">
             <div><dt>Monthly rent</dt><dd id="property-monthly-rent">◈600.00</dd></div>
-            <div><dt>Rent over 5 years · flat</dt><dd id="property-rent-five-year">◈36,000.00</dd></div>
+            <div><dt>Rent over <span class="tnum">5</span> years · flat</dt><dd id="property-rent-five-year">◈36,000.00</dd></div>
           </dl>
         </section>
         <section class="property-case property-buy-case" aria-labelledby="property-buy-title">
           <h4 id="property-buy-title">Buy in the simulation</h4>
           <dl class="property-facts">
             <div><dt>Fictional purchase price</dt><dd id="property-purchase-price">◈60,000.00</dd></div>
-            <div><dt>Wallet down payment · 10%</dt><dd id="property-down-payment">◈6,000.00</dd></div>
+              <div><dt>Wallet down payment · <span class="tnum">10%</span></dt><dd id="property-down-payment">◈6,000.00</dd></div>
             <div><dt>Monthly mortgage, tax &amp; upkeep</dt><dd id="property-monthly-owner-cost">◈378.76</dd></div>
-            <div><dt>Owner housing cost over 5 years</dt><dd id="property-owner-five-year-cost">◈22,725.60</dd></div>
-            <div><dt>Mortgage interest over 5 years</dt><dd id="property-interest-five-year">◈15,674.74</dd></div>
-            <div><dt>Principal paid over 5 years</dt><dd id="property-principal-five-year">◈3,750.86</dd></div>
-            <div><dt>Estimated equity after 5 years</dt><dd id="property-equity-five-year">◈9,750.86</dd></div>
-            <div class="property-current-equity-row"><dt>Current loan / equity</dt><dd><span id="property-current-loan">◈54,000.00</span> / <span id="property-current-equity">◈6,000.00</span></dd></div>
+              <div><dt>Owner housing cost over <span class="tnum">5</span> years</dt><dd id="property-owner-five-year-cost">◈22,725.60</dd></div>
+              <div><dt>Mortgage interest over <span class="tnum">5</span> years</dt><dd id="property-interest-five-year">◈15,674.74</dd></div>
+              <div><dt>Principal paid over <span class="tnum">5</span> years</dt><dd id="property-principal-five-year">◈3,750.86</dd></div>
+              <div><dt>Estimated equity after <span class="tnum">5</span> years</dt><dd id="property-equity-five-year">◈9,750.86</dd></div>
+              <div class="property-current-equity-row"><dt>Current loan / equity</dt><dd><span class="tnum" id="property-current-loan">◈54,000.00</span> / <span class="tnum" id="property-current-equity">◈6,000.00</span></dd></div>
           </dl>
           <div class="property-actions">
-            <button class="btn btn-primary" id="property-buy-button" type="button">Buy in simulation · ◈6,000.00 down</button>
-            <button class="btn btn-secondary" id="property-sell-button" type="button" hidden>Sell in simulation</button>
+            <button class="btn btn-primary" id="property-buy-button" type="button"><span>Buy · </span><span class="tnum" id="property-buy-amount">◈6,000.00</span><span> down</span></button>
+            <button class="btn btn-secondary" id="property-sell-button" type="button" hidden><span>Sell at flat value · </span><span class="tnum" id="property-sell-amount">◈6,000.00</span><span> to wallet</span></button>
           </div>
         </section>
       </div>
-      <p class="property-cash-note" id="property-cash-note">A purchase uses the local wallet only; savings and business cash remain separate.</p>
-      <p class="property-policy-note" id="property-policy-note">The five-year owner-cost total includes mortgage principal and interest, property tax, and upkeep; it excludes the one-time down payment shown separately. Projected equity is shown separately too. Price is fixed at 100 months of this in-app rent. Mortgage: fictional 6% APR over 30 years; tax: 0.60% and upkeep: 0.50% annually. The five-year projection covers up to 60 future game months; rent and home value stay flat, with no fees, appreciation, or real-world pricing. This is educational only, not a mortgage offer or financial advice.</p>
+      <p class="property-cash-note tnum" id="property-cash-note">A purchase uses the local wallet only; savings and business cash remain separate.</p>
+      <p class="property-policy-note">The five-year owner-cost total includes mortgage principal and interest, property tax, and upkeep; it excludes the one-time down payment shown separately. Projected equity is shown separately too. Price is fixed at <span class="tnum">100</span> months of this in-app rent. Mortgage: fictional <span class="tnum">6%</span> APR over <span class="tnum">30</span> years; tax: <span class="tnum">0.60%</span> and upkeep: <span class="tnum">0.50%</span> annually. The five-year projection covers up to <span class="tnum">60</span> future game months; rent and home value stay flat, with no fees, appreciation, or real-world pricing. This is educational only, not a mortgage offer or financial advice.</p>
       <div class="form-message" id="property-message" role="status" aria-live="polite"></div>
     </section>
 
-    <p class="status-box economy-last-posted" id="economy-last-posted">No month posted yet. Your current wallet and savings stay unchanged until you advance the game clock.</p>
+    <p class="status-box economy-last-posted tnum" id="economy-last-posted">No month posted yet. Your current wallet and savings stay unchanged until you advance the game clock.</p>
     <p class="economy-policy-note">These are fictional Orbs and fixed in-app policy figures—not current NYC prices, real taxes, or financial advice. Savings interest is estimated as the current savings balance × 2% APR ÷ 12, rounded to the nearest cent (half up), and credited once when a game month advances. Advancing updates only this browser; it never sends a real payment.</p>
     <div class="form-message" id="economy-message" role="status" aria-live="polite"></div>
   </section>
@@ -648,7 +651,7 @@ let currentBudget = null;
       <div class="property-case budget-stress-control">
         <div class="budget-stress-control-heading">
           <label for="budget-stress-income">Take-home pay reduction</label>
-          <output for="budget-stress-income">{incomeReductionPercent}%</output>
+          <output class="tnum" for="budget-stress-income"><span>{incomeReductionPercent}%</span></output>
         </div>
         <input class="budget-stress-range" id="budget-stress-income" type="range" min="0" max="100" step="5" bind:value={incomeReductionPercent}>
         <p class="muted small">Applied to the current monthly take-home amount.</p>
@@ -656,7 +659,7 @@ let currentBudget = null;
       <div class="property-case budget-stress-control">
         <div class="budget-stress-control-heading">
           <label for="budget-stress-bills">Monthly bills increase</label>
-          <output for="budget-stress-bills">{billIncreasePercent}%</output>
+          <output class="tnum" for="budget-stress-bills"><span>{billIncreasePercent}%</span></output>
         </div>
         <input class="budget-stress-range" id="budget-stress-bills" type="range" min="0" max="200" step="5" bind:value={billIncreasePercent}>
         <p class="muted small">Applied to current monthly household bills.</p>
@@ -679,36 +682,36 @@ let currentBudget = null;
     {#if budgetStressResult}
       <div class="economy-forecast-heading">
         <h3 id="budget-stress-results-title">Projected month under this scenario</h3>
-        <span class="muted small">{incomeReductionPercent}% less pay · {billIncreasePercent}% higher bills</span>
+        <span class="muted small"><span class="tnum">{incomeReductionPercent}%</span> less pay · <span class="tnum">{billIncreasePercent}%</span> higher bills</span>
       </div>
       <dl class="economy-metrics" aria-labelledby="budget-stress-results-title">
         <div class="economy-metric">
           <dt>Current take-home pay</dt>
-          <dd>{formatOrbCents(budgetStressResult.baselineNetPayCents)}</dd>
+          <dd class="tnum">{formatOrbCents(budgetStressResult.baselineNetPayCents)}</dd>
         </div>
         <div class="economy-metric">
           <dt>Current monthly bills</dt>
-          <dd>{formatOrbCents(budgetStressResult.baselineBillsCents)}</dd>
+          <dd class="tnum">{formatOrbCents(budgetStressResult.baselineBillsCents)}</dd>
         </div>
         <div class="economy-metric">
           <dt>Available reserve</dt>
-          <dd>{formatOrbCents(budgetStressResult.reserveCents)}</dd>
+          <dd class="tnum">{formatOrbCents(budgetStressResult.reserveCents)}</dd>
         </div>
         <div class="economy-metric">
           <dt>Stressed take-home pay</dt>
-          <dd>{formatOrbCents(budgetStressResult.stressedNetPayCents)}</dd>
+          <dd class="tnum">{formatOrbCents(budgetStressResult.stressedNetPayCents)}</dd>
         </div>
         <div class="economy-metric">
           <dt>Stressed monthly bills</dt>
-          <dd>{formatOrbCents(budgetStressResult.stressedBillsCents)}</dd>
+          <dd class="tnum">{formatOrbCents(budgetStressResult.stressedBillsCents)}</dd>
         </div>
         <div class="economy-metric economy-net-metric" data-sign={budgetStressResult.status === 'shortfall' ? 'negative' : 'positive'}>
           <dt>Stressed monthly cash flow</dt>
-          <dd>{formatSignedOrbCents(budgetStressResult.monthlyCashFlowCents)}</dd>
+          <dd class="tnum">{formatSignedOrbCents(budgetStressResult.monthlyCashFlowCents)}</dd>
         </div>
         <div class="economy-metric">
           <dt>Reserve runway</dt>
-          <dd>{formatRunway(budgetStressResult)}</dd>
+          <dd class="tnum">{formatRunway(budgetStressResult)}</dd>
         </div>
       </dl>
       <p class="status-box budget-stress-summary" role="status" aria-live="polite">{budgetStressSummary}</p>
@@ -813,7 +816,9 @@ let currentBudget = null;
 
   .budget-stress-control-heading output {
     color: var(--color-text-accent);
+    font-family: var(--font-financial);
     font-variant-numeric: tabular-nums;
+    font-feature-settings: var(--numeric-features);
     font-weight: 760;
   }
 

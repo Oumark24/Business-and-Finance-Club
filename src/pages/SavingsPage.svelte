@@ -15,18 +15,18 @@
       </div>
       <span class="muted small" id="goal-section-note">Practice targets · browser only</span>
     </div>
-    <div class="section-title savings-form-toggle"><button class="btn btn-secondary" type="button" onclick={() => (goalFormOpen = !goalFormOpen)}>{goalFormOpen ? 'Hide form' : '+ New goal'}</button></div>
+    <div class="section-title savings-form-toggle"><button class="btn btn-secondary" type="button" id="savings-goal-form-toggle" onclick={() => (goalFormOpen = !goalFormOpen)}>{goalFormOpen ? 'Hide form' : '+ New goal'}</button></div>
     <div class="grid cards-two">
       <form class="panel form-card" id="savings-goal-form" hidden={!goalFormOpen}>
         <h3>Set a savings target</h3>
-        <div class="card-intro">Create or edit a fictional target. To fund it, use the contribution control on a goal below; contributions move Orbs from your wallet into savings.</div>
+        <div class="card-intro">Create or edit a fictional target. Choose Add money on a goal card to move practice Orbs from your local wallet into savings.</div>
         <div class="field">
           <label for="savings-goal-name">Goal name</label>
           <input class="control" id="savings-goal-name" name="goalName" maxlength="80" autocomplete="off" placeholder="For example, club trip" required>
         </div>
         <div class="field">
           <label for="savings-goal-target">Target (fictional Orbs)</label>
-          <input class="control" id="savings-goal-target" name="target" type="number" min="0.01" max="90071992547409.91" step="0.01" inputmode="decimal" placeholder="0.00" required>
+          <input class="control tnum" id="savings-goal-target" name="target" type="number" min="0.01" max="90071992547409.91" step="0.01" inputmode="decimal" placeholder="0.00" required>
         </div>
         <div class="form-row">
           <button class="btn btn-primary full" type="submit" id="savings-goal-submit">Create savings goal</button>
@@ -38,9 +38,10 @@
         <h3 id="savings-goal-list-title">Your savings goals</h3>
         <div class="card-intro" id="goal-list-intro">Goal balances are earmarks within your local savings, capped at each target and protected from savings-to-wallet withdrawals. A fictional 2% APR applies to total savings; interest is credited to general savings, not individual goals. Older targets keep their shared-savings display until first funded.</div>
         <div id="savings-goal-list" class="activity-list">
-          <div class="empty">
-            <p class="empty-title">No savings targets yet</p>
-            <p class="empty-copy">Create a practice goal above, then fund it from your local wallet. Contributions move fictional Orbs only.</p>
+          <div class="mh-empty-state">
+            <h2>No savings targets yet</h2>
+            <p>Create a practice target, then add fictional Orbs from your local wallet.</p>
+            <button class="btn btn-secondary" type="button" data-goal-empty-action>Create a goal</button>
           </div>
         </div>
       </section>
@@ -55,11 +56,31 @@
         </div>
         <div class="field">
           <label for="savings-planner-contribution">Monthly contribution (fictional Orbs)</label>
-          <input class="control" id="savings-planner-contribution" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="25.00" aria-describedby="savings-planner-help">
+          <input class="control tnum" id="savings-planner-contribution" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="25.00" aria-describedby="savings-planner-help">
         </div>
       </div>
       <p class="muted small" id="savings-planner-help">This planner stays in this browser and does not move any Orbs.</p>
-      <div class="savings-planner-result" id="savings-planner-result" role="status" aria-live="polite">Add a goal and monthly amount to preview the trade-off.</div>
+      <div class="savings-planner-result tnum" id="savings-planner-result" role="status" aria-live="polite">Add a goal and monthly amount to preview the trade-off.</div>
     </section>
+    <dialog class="mh-contribution-sheet" id="goal-contribution-sheet" aria-labelledby="goal-contribution-title">
+      <div class="mh-sheet__grabber" aria-hidden="true"></div>
+      <div class="mh-sheet__head">
+        <h2 class="mh-sheet__title" id="goal-contribution-title">Add money</h2>
+        <button class="btn btn-secondary" type="button" id="goal-contribution-close">Close</button>
+      </div>
+      <p class="mh-sheet__goal" id="goal-contribution-goal">Choose a savings goal to continue.</p>
+      <form class="mh-contribution-form" id="goal-contribution-form" data-goal-contribution>
+        <div class="field">
+          <label for="goal-contribution-amount">Amount (fictional Orbs)</label>
+          <input class="control tnum" id="goal-contribution-amount" name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" required>
+        </div>
+        <div class="mh-contribution-limits">
+          <p>Available in wallet: <strong class="tnum" id="goal-contribution-wallet">◈0.00</strong></p>
+          <p>Up to <strong class="tnum" id="goal-contribution-limit">◈0.00</strong> can go toward this goal.</p>
+        </div>
+        <p class="form-message mh-contribution-message" id="goal-contribution-message" role="status" aria-live="polite"></p>
+        <button class="btn btn-primary full" id="goal-contribution-submit" type="submit">Add money</button>
+      </form>
+    </dialog>
   </section>
 </section>

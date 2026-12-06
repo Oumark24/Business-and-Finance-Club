@@ -420,6 +420,23 @@ function createEmptyState(title, copy) {
   return wrap;
 }
 
+function createMoneyEmptyState(title, copy, actionLabel, action = {}) {
+  const wrap = document.createElement('section');
+  wrap.className = 'mh-empty-state';
+  const heading = document.createElement('h2');
+  heading.textContent = title;
+  const description = document.createElement('p');
+  description.textContent = copy;
+  const button = document.createElement('button');
+  button.className = 'btn btn-secondary';
+  button.type = 'button';
+  button.textContent = actionLabel;
+  if (action.portalTarget) button.dataset.portalTarget = action.portalTarget;
+  if (action.goalCreate) button.dataset.goalEmptyAction = 'true';
+  wrap.append(heading, description, button);
+  return wrap;
+}
+
 function parseCents(value) {
   const text = String(value ?? '').trim();
   if (!/^\d+(?:\.\d{1,2})?$/.test(text)) throw new Error('Enter a positive amount with no more than two decimal places.');
@@ -684,6 +701,9 @@ function renderEconomy() {
     id: 'property-preview', monthId: economy.currentMonthId, boroughId, apartmentId, monthlyRentCents: renterPolicy.rentCents
   });
   const policy = calculateMonthlyPolicy(boroughId, economy.jobId, apartmentId, property, economy.career);
+  const monthlyBillsCents = policy.housingCostCents + policy.transitCents + policy.foodCents + policy.utilitiesCents;
+  const hasTakeHome = policy.netPayCents > 0;
+  const budgetShare = hasTakeHome ? Math.round((monthlyBillsCents / policy.netPayCents) * 100) : 0;
   const ownerPolicy = calculateMonthlyPolicy(boroughId, economy.jobId, apartmentId, propertyPreview, economy.career);
   const ownerCosts = calculatePropertyMonthlyCosts(propertyPreview);
   const projection = calculatePropertyProjection({ property: propertyPreview, months: PROPERTY_POLICY.comparisonMonths });
@@ -728,6 +748,17 @@ function renderEconomy() {
   $('economy-net-flow').textContent = formatSignedOrbs(policy.netCashFlowCents);
   $('economy-savings-interest-estimate').textContent = nextMonthId
     ? formatSignedOrbs(calculateMonthlySavingsInterestCents(state.member.savings_cents)) : '—';
+  const budgetTrack = $('overview-budget-track');
+  const budgetFill = $('overview-budget-fill');
+  const budgetOver = monthlyBillsCents > policy.netPayCents;
+  const budgetFillPercent = hasTakeHome ? Math.max(0, Math.min(100, budgetShare)) : 0;
+  $('overview-budget-share').textContent = hasTakeHome ? `${budgetShare}% of take-home` : 'No take-home pay';
+  budgetFill.style.width = `${budgetFillPercent}%`;
+  budgetFill.dataset.state = budgetOver ? 'over' : 'within';
+  budgetTrack.setAttribute('aria-valuenow', String(budgetFillPercent));
+  budgetTrack.setAttribute('aria-valuetext', hasTakeHome
+    ? `${budgetShare}% of take-home pay${budgetOver ? ', above take-home pay' : ''}`
+    : 'No take-home pay to compare with monthly bills');
   $('economy-net-metric').dataset.sign = policy.netCashFlowCents >= 0 ? 'positive' : 'negative';
   $('economy-advance-button').disabled = !nextMonthId;
   $('economy-advance-button').textContent = nextMonthId ? 'Advance one month' : 'Game month limit reached';
@@ -747,9 +778,9 @@ function renderEconomy() {
   document.querySelector('.property-current-equity-row').hidden = !property;
   $('property-buy-button').hidden = Boolean(property);
   $('property-buy-button').disabled = Boolean(property) || !nextMonthId || purchaseShortfallCents > 0;
-  $('property-buy-button').textContent = `Buy · ${formatOrbs(propertyPreview.downPaymentCents)} down`;
+  $('property-buy-amount').textContent = formatOrbs(propertyPreview.downPaymentCents);
   $('property-sell-button').hidden = !property;
-  $('property-sell-button').textContent = `Sell at flat value · ${formatOrbs(currentEquityCents)} to wallet`;
+  $('property-sell-amount').textContent = formatOrbs(currentEquityCents);
   const ownerNextWalletCents = state.member.wallet_cents + ownerPolicy.netCashFlowCents;
   const ownerCashReserveCents = Math.max(0, -ownerPolicy.netCashFlowCents);
   const ownerCashReserveLabel = ownerCashReserveCents > 0
@@ -1055,9 +1086,11 @@ function renderActivity() {
   const list = $('activity-list');
   const entries = [...state.member.activity].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 12);
   if (!entries.length) {
-    list.replaceChildren(createEmptyState(
+    list.replaceChildren(createMoneyEmptyState(
       'No local activity yet',
-      'Advance a game month, move practice Orbs, or place a fictional trade to start this log. Entries stay in this browser.'
+      'Advance a game month, move practice Orbs, or place a fictional trade to start this log.',
+      'View Overview',
+      { portalTarget: 'overview' }
     ));
     return;
   }
@@ -1066,36 +1099,112 @@ function renderActivity() {
     paycheck: 'banknote', tax: 'receipt', rent: 'house', transit: 'train-front', food: 'shopping-basket', utilities: 'receipt',
     'business-startup': 'banknote', 'business-settlement': 'banknote',
     'life-event': 'arrow-right-left',
+    'goal-contribution': 'arrow-left-right',
     'property-purchase': 'house', 'property-payment': 'house', 'property-sale': 'receipt'
   };
   const iconMap = { ArrowLeftRight, ArrowRightLeft, ChartNoAxesCombined, Banknote, Receipt, House, TrainFront, ShoppingBasket };
-  const fragment = document.createDocumentFragment();
+  const today = new Date();
+  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const startOfYesterday = new Date(startOfToday);
+  startOfYesterday.setDate(startOfYesterday.getDate() - 1);
+  const dateKey = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const todayKey = dateKey(startOfToday);
+  const yesterdayKey = dateKey(startOfYesterday);
+  const groups = [];
+  const groupsByDay = new Map();
   for (const entry of entries) {
-    const row = document.createElement('div'); row.className = 'activity-row';
-    const icon = document.createElement('div'); icon.className = 'activity-icon'; icon.setAttribute('aria-hidden', 'true');
-    const iconNode = document.createElement('i'); iconNode.setAttribute('data-lucide', icons[entry.kind] || 'arrow-right-left'); icon.append(iconNode);
-    const detail = document.createElement('div'); detail.className = 'activity-detail';
-    const title = document.createElement('div'); title.className = 'activity-title'; title.textContent = entry.memo;
-    const meta = document.createElement('div'); meta.className = 'activity-meta';
     const date = new Date(entry.created_at);
-    const kind = {
-      move: 'Simulation account move', trade: 'Fictional trade', transfer: 'Practice transfer', opening: 'Fictional starting balance',
-      paycheck: 'Fictional game paycheck', tax: 'In-app tax withholding', rent: 'Simulated room-share rent',
-      transit: 'Simulated transit bill', food: 'Simulated food bill', utilities: 'Simulated utilities bill',
-      'business-startup': 'Fictional business launch cost', 'business-settlement': 'Fictional monthly business P&L',
-      'life-event': 'Fictional life event',
-      'property-purchase': 'Fictional local property down payment', 'property-payment': 'Fictional monthly mortgage, tax, and upkeep',
-      'property-sale': 'Fictional local property sale'
-    }[entry.kind] || 'Local activity';
-    meta.textContent = `${kind} · ${Number.isNaN(date.getTime()) ? '' : date.toLocaleString()}`;
-    const value = document.createElement('div');
-    const amount = Number(entry.amount_cents || 0);
-    value.className = `activity-amount ${amount >= 0 ? 'positive' : 'negative'}`;
-    value.textContent = entry.kind === 'move' ? formatOrbs(Math.abs(amount)) : `${amount > 0 ? '+' : amount < 0 ? '−' : ''}${formatOrbs(Math.abs(amount))}`;
-    detail.append(title, meta); row.append(icon, detail, value); fragment.append(row);
+    const validDate = !Number.isNaN(date.getTime());
+    const key = validDate ? dateKey(date) : 'unknown-date';
+    let group = groupsByDay.get(key);
+    if (!group) {
+      const label = !validDate ? 'Date unavailable'
+        : key === todayKey ? 'Today'
+          : key === yesterdayKey ? 'Yesterday'
+            : date.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
+      group = { label, entries: [] };
+      groupsByDay.set(key, group);
+      groups.push(group);
+    }
+    group.entries.push({ entry, date, validDate });
+  }
+  const fragment = document.createDocumentFragment();
+  let rowIndex = 0;
+  for (const [groupIndex, group] of groups.entries()) {
+    const section = document.createElement('section');
+    section.className = 'mh-list-group';
+    const heading = document.createElement('h2');
+    heading.className = 'mh-list-group__label tnum';
+    heading.id = `activity-day-${groupIndex}`;
+    heading.textContent = group.label;
+    section.setAttribute('aria-labelledby', heading.id);
+    const rows = document.createElement('ul');
+    rows.className = 'mh-list';
+    for (const { entry, date, validDate } of group.entries) {
+      const row = document.createElement('li');
+      row.className = 'mh-row';
+      const detailId = `activity-details-${rowIndex}`;
+      rowIndex += 1;
+      const button = document.createElement('button');
+      button.className = 'mh-row__button';
+      button.type = 'button';
+      button.dataset.activityToggle = 'true';
+      button.setAttribute('aria-expanded', 'false');
+      button.setAttribute('aria-controls', detailId);
+      const icon = document.createElement('span'); icon.className = 'mh-row__badge'; icon.setAttribute('aria-hidden', 'true');
+      const iconNode = document.createElement('i'); iconNode.setAttribute('data-lucide', icons[entry.kind] || 'arrow-right-left'); icon.append(iconNode);
+      const text = document.createElement('span'); text.className = 'mh-row__text';
+      const title = document.createElement('span'); title.className = 'mh-row__title'; title.textContent = entry.memo;
+      const meta = document.createElement('span'); meta.className = 'mh-row__sub';
+      const kind = {
+        move: 'Simulation account move', trade: 'Fictional trade', transfer: 'Practice transfer', opening: 'Fictional starting balance',
+        paycheck: 'Fictional game paycheck', tax: 'In-app tax withholding', rent: 'Simulated room-share rent',
+        transit: 'Simulated transit bill', food: 'Simulated food bill', utilities: 'Simulated utilities bill',
+        'business-startup': 'Fictional business launch cost', 'business-settlement': 'Fictional monthly business P&L',
+        'life-event': 'Fictional life event', 'goal-contribution': 'Savings goal contribution',
+        'property-purchase': 'Fictional local property down payment', 'property-payment': 'Fictional monthly mortgage, tax, and upkeep',
+        'property-sale': 'Fictional local property sale'
+      }[entry.kind] || 'Local activity';
+      const kindLabel = document.createElement('span'); kindLabel.className = 'mh-row__kind'; kindLabel.textContent = kind;
+      const timeLabel = document.createElement('span'); timeLabel.className = 'mh-row__timestamp tnum';
+      timeLabel.textContent = validDate ? date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : 'Time unavailable';
+      meta.append(kindLabel, timeLabel);
+      text.append(title, meta);
+      const value = document.createElement('span');
+      const amount = Number(entry.amount_cents || 0);
+      value.className = 'mh-row__amount tnum';
+      value.dataset.direction = amount >= 0 ? 'in' : 'out';
+      value.textContent = entry.kind === 'move' ? formatOrbs(Math.abs(amount)) : `${amount > 0 ? '+' : amount < 0 ? '−' : ''}${formatOrbs(Math.abs(amount))}`;
+      button.setAttribute('aria-label', `${entry.memo}, ${value.textContent}. Show details.`);
+      button.append(icon, text, value);
+      const details = document.createElement('div');
+      details.className = 'mh-row__details';
+      details.id = detailId;
+      details.hidden = true;
+      const fullTime = document.createElement('p');
+      fullTime.className = 'mh-row__details-time tnum';
+      fullTime.textContent = validDate ? date.toLocaleString() : 'Time unavailable';
+      const note = document.createElement('p');
+      note.className = 'mh-row__details-note';
+      note.textContent = 'Fictional activity saved only in this browser; no real payment was sent.';
+      details.append(fullTime, note);
+      row.append(button, details);
+      rows.append(row);
+    }
+    section.append(heading, rows);
+    fragment.append(section);
   }
   list.replaceChildren(fragment);
   createIcons({ icons: iconMap, attrs: { 'stroke-width': '1.8' } });
+}
+
+function onActivityRowToggle(event) {
+  const button = event.target.closest('button[data-activity-toggle]');
+  if (!button || !$('activity-list').contains(button)) return;
+  const details = document.getElementById(button.getAttribute('aria-controls'));
+  const isOpen = button.getAttribute('aria-expanded') === 'true';
+  button.setAttribute('aria-expanded', String(!isOpen));
+  if (details) details.hidden = isOpen;
 }
 
 function renderMarket() {
@@ -1229,25 +1338,49 @@ function contributionBalanceCents(goal) {
 }
 
 function goalContributionMessage(goalId, message, kind = '') {
-  const form = [...$('savings-goal-list').querySelectorAll('form[data-goal-contribution]')]
-    .find((item) => item.dataset.goalId === goalId);
-  const status = form?.querySelector('[data-goal-message]');
-  if (!status) return;
+  const form = $('goal-contribution-form');
+  if (!form || form.dataset.goalId !== String(goalId)) return;
+  const status = $('goal-contribution-message');
   status.textContent = message;
-  status.className = `form-message${kind ? ` ${kind}` : ''}`;
+  status.className = `form-message mh-contribution-message${kind ? ` ${kind}` : ''}`;
+}
+
+function openGoalContributionSheet(goal) {
+  const form = $('goal-contribution-form');
+  const input = $('goal-contribution-amount');
+  const dialog = $('goal-contribution-sheet');
+  const target = Number(goal.target_cents);
+  const balance = contributionBalanceCents(goal);
+  const remaining = Number.isSafeInteger(target) ? Math.max(0, target - balance) : 0;
+  const limit = Math.max(0, Math.min(remaining, state.member.wallet_cents));
+  form.dataset.goalId = String(goal.id);
+  input.value = '';
+  input.max = `${Math.floor(limit / 100)}.${String(limit % 100).padStart(2, '0')}`;
+  $('goal-contribution-goal').textContent = goal.goal_name;
+  $('goal-contribution-wallet').textContent = formatOrbs(state.member.wallet_cents);
+  $('goal-contribution-limit').textContent = formatOrbs(limit);
+  $('goal-contribution-message').textContent = '';
+  $('goal-contribution-message').className = 'form-message mh-contribution-message';
+  $('goal-contribution-submit').disabled = limit < 1;
+  if (!dialog.open) {
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+  }
 }
 
 function renderSavingsGoals() {
   const list = $('savings-goal-list');
   if (!state.savingsGoals.length) {
-    list.replaceChildren(createEmptyState(
+    list.replaceChildren(createMoneyEmptyState(
       'No savings targets yet',
-      'Create a practice goal above, then fund it from your local wallet. Contributions move fictional Orbs only.'
+      'Create a practice target, then add fictional Orbs from your local wallet.',
+      'Create a goal',
+      { goalCreate: true }
     ));
     return;
   }
   const fragment = document.createDocumentFragment();
-  for (const [index, goal] of state.savingsGoals.entries()) {
+  for (const goal of state.savingsGoals) {
     const target = Number(goal.target_cents);
     const isFundedGoal = hasGoalSavingsBalance(goal);
     const balance = isFundedGoal ? goal.saved_cents : state.member.savings_cents;
@@ -1255,49 +1388,55 @@ function renderSavingsGoals() {
     const remaining = Number.isSafeInteger(target) ? Math.max(0, target - contributionBalance) : 0;
     const contributionLimit = Math.max(0, Math.min(remaining, state.member.wallet_cents));
     const progress = target > 0 ? Math.max(0, Math.min(100, Math.round((balance / target) * 100))) : 0;
-    const row = document.createElement('article'); row.className = 'goal-row';
-    const header = document.createElement('div'); header.className = 'goal-header';
-    const title = document.createElement('strong'); title.className = 'goal-name'; title.textContent = goal.goal_name;
-    const actions = document.createElement('div'); actions.className = 'goal-actions';
-    const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'copy-btn'; edit.dataset.goalAction = 'edit'; edit.dataset.goalId = goal.id; edit.textContent = 'Edit';
-    const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'copy-btn'; remove.dataset.goalAction = 'delete'; remove.dataset.goalId = goal.id; remove.textContent = 'Delete';
-    actions.append(edit, remove); header.append(title, actions);
-    const detail = document.createElement('div'); detail.className = 'goal-progress-label';
-    detail.textContent = `${formatOrbs(balance)} of ${formatOrbs(target)} · ${progress}% · ${isFundedGoal ? 'goal funds reserved' : 'legacy shared savings display'}`;
-    const bar = document.createElement('progress'); bar.className = 'goal-progress'; bar.max = 100; bar.value = progress; bar.setAttribute('aria-label', `${goal.goal_name}: ${progress}% of local simulation target`);
-    const contributionForm = document.createElement('form');
-    contributionForm.className = 'goal-contribution-form';
-    contributionForm.dataset.goalContribution = 'true';
-    contributionForm.dataset.goalId = String(goal.id);
-    const contributionLabel = document.createElement('label');
-    contributionLabel.htmlFor = `goal-contribution-${index}`;
-    contributionLabel.textContent = 'Contribute from wallet';
-    const contributionInput = document.createElement('input');
-    contributionInput.className = 'control';
-    contributionInput.id = `goal-contribution-${index}`;
-    contributionInput.name = 'amount';
-    contributionInput.type = 'number';
-    contributionInput.min = '0.01';
-    contributionInput.max = `${Math.floor(contributionLimit / 100)}.${String(contributionLimit % 100).padStart(2, '0')}`;
-    contributionInput.step = '0.01';
-    contributionInput.inputMode = 'decimal';
-    contributionInput.placeholder = '0.00';
-    contributionInput.required = true;
-    const contributionButton = document.createElement('button');
-    contributionButton.className = 'btn btn-secondary';
-    contributionButton.type = 'submit';
-    contributionButton.textContent = 'Contribute';
-    contributionButton.disabled = contributionLimit < 1;
-    const contributionHelp = document.createElement('span');
-    contributionHelp.className = 'muted small goal-contribution-help';
-    contributionHelp.textContent = `Up to ${formatOrbs(contributionLimit)} · wallet ${formatOrbs(state.member.wallet_cents)}`;
-    const contributionStatus = document.createElement('div');
-    contributionStatus.className = 'form-message goal-contribution-message';
-    contributionStatus.dataset.goalMessage = 'true';
-    contributionStatus.setAttribute('role', 'status');
-    contributionStatus.setAttribute('aria-live', 'polite');
-    contributionForm.append(contributionLabel, contributionInput, contributionButton, contributionHelp, contributionStatus);
-    row.append(header, detail, bar, contributionForm); fragment.append(row);
+    const row = document.createElement('article'); row.className = 'mh-lesson';
+    const header = document.createElement('div'); header.className = 'mh-lesson__head';
+    const heading = document.createElement('div'); heading.className = 'mh-lesson__heading';
+    const step = document.createElement('p'); step.className = 'mh-lesson__step'; step.textContent = 'Savings goal';
+    const title = document.createElement('h2'); title.className = 'mh-lesson__title'; title.textContent = goal.goal_name;
+    heading.append(step, title);
+    const actions = document.createElement('div'); actions.className = 'mh-goal-actions';
+    const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'btn btn-secondary mh-goal-utility'; edit.dataset.goalAction = 'edit'; edit.dataset.goalId = String(goal.id); edit.textContent = 'Edit';
+    const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'btn btn-secondary mh-goal-utility'; remove.dataset.goalAction = 'delete'; remove.dataset.goalId = String(goal.id); remove.textContent = 'Delete';
+    actions.append(edit, remove);
+    header.append(heading, actions);
+    const progressTrack = document.createElement('div');
+    progressTrack.className = 'mh-progress';
+    progressTrack.setAttribute('role', 'progressbar');
+    progressTrack.setAttribute('aria-label', `${goal.goal_name} progress`);
+    progressTrack.setAttribute('aria-valuemin', '0');
+    progressTrack.setAttribute('aria-valuemax', '100');
+    progressTrack.setAttribute('aria-valuenow', String(progress));
+    progressTrack.setAttribute('aria-valuetext', `${progress}% saved toward ${goal.goal_name}`);
+    const progressFill = document.createElement('span');
+    progressFill.className = 'mh-progress__fill';
+    progressFill.style.width = `${progress}%`;
+    progressTrack.append(progressFill);
+    const checklist = document.createElement('ul'); checklist.className = 'mh-checklist';
+    const checklistItem = document.createElement('li');
+    checklistItem.className = 'mh-checklist__item';
+    checklistItem.dataset.done = String(progress >= 100);
+    const dot = document.createElement('span'); dot.className = 'mh-checklist__dot'; dot.setAttribute('aria-hidden', 'true');
+    const savedCopy = document.createElement('span'); savedCopy.className = 'mh-checklist__copy';
+    const savedAmount = document.createElement('strong'); savedAmount.className = 'tnum'; savedAmount.textContent = formatOrbs(balance);
+    const targetAmount = document.createElement('strong'); targetAmount.className = 'tnum'; targetAmount.textContent = formatOrbs(target);
+    savedCopy.append(document.createTextNode('Saved '), savedAmount, document.createTextNode(' of '), targetAmount);
+    const progressValue = document.createElement('span'); progressValue.className = 'mh-checklist__value tnum'; progressValue.textContent = `${progress}%`;
+    checklistItem.append(dot, savedCopy, progressValue);
+    checklist.append(checklistItem);
+    const note = document.createElement('p');
+    note.className = 'mh-lesson__copy';
+    note.textContent = progress >= 100 ? 'Target reached. Your savings remain in this browser.'
+      : isFundedGoal ? 'Goal funds are reserved within local savings.'
+        : 'Older targets show shared savings until their first contribution.';
+    const contribute = document.createElement('button');
+    contribute.className = `btn ${progress >= 100 ? 'btn-secondary' : 'btn-primary'} full mh-goal-cta`;
+    contribute.type = 'button';
+    contribute.dataset.goalAction = 'contribute';
+    contribute.dataset.goalId = String(goal.id);
+    contribute.disabled = progress >= 100 || contributionLimit < 1;
+    contribute.textContent = progress >= 100 ? 'Goal complete' : 'Add money';
+    row.append(header, progressTrack, checklist, note, contribute);
+    fragment.append(row);
   }
   list.replaceChildren(fragment);
 }
@@ -1860,6 +1999,7 @@ function editGoal(goal) {
   $('savings-goal-submit').textContent = 'Save goal';
   $('savings-goal-cancel').hidden = false;
   setMessage('savings-goal-message', 'Editing this browser-local savings target only.');
+  if ($('savings-goal-form').hidden) $('savings-goal-form-toggle').click();
   $('savings-goal-name').focus();
 }
 
@@ -2281,7 +2421,7 @@ function onGoalSubmit(event) {
 
 function onGoalContribution(event) {
   const form = event.target.closest('form[data-goal-contribution]');
-  if (!form || !$('savings-goal-list').contains(form)) return;
+  if (!form || form !== $('goal-contribution-form')) return;
   event.preventDefault();
   const goal = state.member.goals.find((item) => item.id === form.dataset.goalId);
   if (!goal) { goalContributionMessage(form.dataset.goalId, 'That local savings goal no longer exists.', 'error'); return; }
@@ -2312,6 +2452,13 @@ function onGoalContribution(event) {
   goal.saved_cents = nextGoalBalance;
   addActivity(state.member, 'goal-contribution', `Contributed ${formatOrbs(amount)} from wallet to savings goal “${goal.goal_name}”`, amount);
   renderLocalState(`Moved ${formatOrbs(amount)} from the local wallet into “${goal.goal_name}”. The amount is included in savings and reserved for this goal.`);
+  const remainingAfter = Math.max(0, Number(goal.target_cents) - contributionBalanceCents(goal));
+  const limitAfter = Math.max(0, Math.min(remainingAfter, state.member.wallet_cents));
+  $('goal-contribution-amount').value = '';
+  $('goal-contribution-amount').max = `${Math.floor(limitAfter / 100)}.${String(limitAfter % 100).padStart(2, '0')}`;
+  $('goal-contribution-wallet').textContent = formatOrbs(state.member.wallet_cents);
+  $('goal-contribution-limit').textContent = formatOrbs(limitAfter);
+  $('goal-contribution-submit').disabled = limitAfter < 1;
   goalContributionMessage(goal.id, `Contributed ${formatOrbs(amount)} locally.${wasLegacyGoal && goalBalance > 0 ? ` Existing unassigned savings of ${formatOrbs(goalBalance)} was carried into this goal.` : ''}`, 'success');
 }
 
@@ -3020,14 +3167,26 @@ function initialize() {
   $('trade-symbol').addEventListener('change', updateTradeEstimate);
   $('trade-side').addEventListener('change', updateTradeEstimate);
   $('trade-shares').addEventListener('input', updateTradeEstimate);
-  $('savings-goal-list').addEventListener('submit', onGoalContribution);
+  $('goal-contribution-form').addEventListener('submit', onGoalContribution);
+  $('goal-contribution-close').addEventListener('click', () => $('goal-contribution-sheet').close());
+  $('goal-contribution-sheet').addEventListener('click', (event) => {
+    if (event.target === event.currentTarget) event.currentTarget.close();
+  });
+  $('activity-list').addEventListener('click', onActivityRowToggle);
   $('savings-planner-goal').addEventListener('change', updateSavingsPlanner);
   $('savings-planner-contribution').addEventListener('input', updateSavingsPlanner);
   $('savings-goal-list').addEventListener('click', (event) => {
+    const emptyAction = event.target.closest('[data-goal-empty-action]');
+    if (emptyAction) {
+      if ($('savings-goal-form').hidden) $('savings-goal-form-toggle').click();
+      window.requestAnimationFrame(() => $('savings-goal-name').focus());
+      return;
+    }
     const button = event.target.closest('button[data-goal-action]');
     if (!button) return;
     const goal = state.member.goals.find((item) => item.id === button.dataset.goalId);
     if (!goal) return;
+    if (button.dataset.goalAction === 'contribute') { openGoalContributionSheet(goal); return; }
     if (button.dataset.goalAction === 'edit') { editGoal(goal); return; }
     if (button.dataset.goalAction !== 'delete') return;
     if (!window.confirm(`Delete “${goal.goal_name}” from this browser’s simulation data? Its earmark will be released, but the local savings balance will not change.`)) return;

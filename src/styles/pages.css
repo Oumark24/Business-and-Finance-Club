@@ -1334,3 +1334,576 @@
   .portal-page:not([hidden]) { animation: page-fade-in 180ms var(--ease-out, ease-out); }
   .btn:active, .mobile-nav-tab:active, .nav-tab:active { transform: scale(0.97); }
 }
+
+
+/* Task 34 — native money surfaces */
+#overview-page .tnum,
+#activity-page .tnum,
+#savings-page .tnum {
+  font-family: var(--font-financial);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: var(--numeric-features);
+  letter-spacing: 0;
+}
+
+#overview-page .mh-balance {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-5) var(--space-4) var(--space-6);
+}
+
+#overview-page .mh-balance__label,
+#overview-page .mh-balance__caption,
+#overview-page .mh-balance__detail {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+#overview-page .mh-balance__label {
+  font-size: var(--type-footnote-size);
+  line-height: var(--type-footnote-line);
+}
+
+#overview-page .mh-balance__value {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--type-large-title-size);
+  font-weight: var(--weight-bold);
+  line-height: var(--type-large-title-line);
+  letter-spacing: var(--type-large-title-tracking);
+}
+
+#overview-page .mh-balance__caption {
+  font-size: var(--type-subhead-size);
+  line-height: var(--type-subhead-line);
+}
+
+#overview-page .mh-balance__detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  margin-top: var(--space-2);
+  font-size: var(--type-subhead-size);
+  line-height: var(--type-subhead-line);
+}
+
+#overview-page .mh-balance__detail strong {
+  color: var(--color-text);
+  font-weight: var(--weight-semibold);
+}
+
+#overview-page .mh-balance__detail span:last-child {
+  color: var(--color-text-subtle);
+}
+
+#overview-page .mh-budget {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 0.5px solid var(--color-border);
+}
+
+#overview-page .mh-budget__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+#overview-page .mh-budget__label,
+#overview-page .mh-budget__value {
+  color: var(--color-text-muted);
+  font-size: var(--type-footnote-size);
+  line-height: var(--type-footnote-line);
+}
+
+#overview-page .mh-budget__value {
+  color: var(--color-text);
+  font-weight: var(--weight-semibold);
+  text-align: right;
+}
+
+#overview-page .mh-budget__track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-inset);
+}
+
+#overview-page .mh-budget__fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-accent);
+  transition: width var(--duration-emphasis) var(--ease-out);
+}
+
+#overview-page .mh-budget__fill[data-state="over"] {
+  background: var(--color-negative);
+}
+
+#overview-page .economy-metric dd,
+#overview-page .property-facts dd {
+  font-family: var(--font-financial);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: var(--numeric-features);
+}
+
+#overview-page input[inputmode="decimal"] {
+  font-family: var(--font-financial);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: var(--numeric-features);
+}
+
+#activity-page #activity-list.activity-list {
+  display: grid;
+  gap: var(--space-6);
+  margin-top: var(--space-4);
+}
+
+#activity-page .mh-list-group {
+  display: grid;
+  gap: var(--space-2);
+}
+
+#activity-page .mh-list-group__label {
+  margin: 0;
+  padding-inline: var(--space-4);
+  color: var(--color-text-muted);
+  font-size: var(--type-footnote-size);
+  font-weight: var(--weight-semibold);
+  line-height: var(--type-footnote-line);
+  letter-spacing: 0.02em;
+}
+
+#activity-page .mh-list {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-solid);
+  list-style: none;
+}
+
+#activity-page .mh-row {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+#activity-page .mh-row__button {
+  position: relative;
+  display: grid;
+  width: 100%;
+  min-height: 64px;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--duration-quick) var(--ease-out);
+}
+
+#activity-page .mh-row + .mh-row .mh-row__button::before {
+  position: absolute;
+  inset: 0 0 auto 68px;
+  height: 0.5px;
+  background: var(--color-border);
+  content: "";
+}
+
+#activity-page .mh-row__button:active,
+#activity-page .mh-row__button[aria-expanded="true"] {
+  background: var(--color-fill-quaternary);
+}
+
+#activity-page .mh-row__button:focus-visible {
+  z-index: 1;
+  border-radius: var(--radius-badge);
+  outline: 3px solid var(--color-focus-ring);
+  outline-offset: -3px;
+}
+
+#activity-page .mh-row__badge {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: var(--radius-badge);
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+#activity-page .mh-row__badge svg {
+  width: 20px;
+  height: 20px;
+}
+
+#activity-page .mh-row__text {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+#activity-page .mh-row__title {
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: var(--type-headline-size);
+  font-weight: var(--weight-medium);
+  line-height: 20px;
+  letter-spacing: var(--type-headline-tracking);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#activity-page .mh-row__sub {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: var(--space-1);
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--type-footnote-size);
+  line-height: var(--type-footnote-line);
+  white-space: nowrap;
+}
+
+#activity-page .mh-row__kind {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#activity-page .mh-row__timestamp {
+  flex: 0 0 auto;
+}
+
+#activity-page .mh-row__amount {
+  color: var(--color-text);
+  font-size: var(--type-headline-size);
+  font-weight: var(--weight-semibold);
+  line-height: 22px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+#activity-page .mh-row__amount[data-direction="in"] {
+  color: var(--color-positive);
+}
+
+#activity-page .mh-row__details {
+  display: grid;
+  gap: var(--space-1);
+  padding: 0 var(--space-4) var(--space-3) 68px;
+  color: var(--color-text-muted);
+  font-size: var(--type-footnote-size);
+  line-height: var(--type-footnote-line);
+}
+
+#activity-page .mh-row__details[hidden] {
+  display: none;
+}
+
+#activity-page .mh-row__details p {
+  margin: 0;
+}
+
+#activity-page .mh-empty-state,
+#savings-page .mh-empty-state {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-4);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-solid);
+  text-align: center;
+}
+
+#activity-page .mh-empty-state h2,
+#savings-page .mh-empty-state h2 {
+  margin: 0;
+  color: var(--color-text);
+  font-family: var(--font-display);
+  font-size: var(--type-title-3-size);
+  font-weight: var(--type-title-3-weight);
+  line-height: var(--type-title-3-line);
+  letter-spacing: var(--type-title-3-tracking);
+}
+
+#activity-page .mh-empty-state p,
+#savings-page .mh-empty-state p {
+  max-width: 42ch;
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--type-subhead-size);
+  line-height: var(--type-subhead-line);
+}
+
+#activity-page .mh-empty-state .btn,
+#savings-page .mh-empty-state .btn {
+  margin-top: var(--space-2);
+}
+
+#savings-page #savings-goal-list.activity-list {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+#savings-page .mh-lesson {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-solid);
+}
+
+#savings-page .mh-lesson__head {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+#savings-page .mh-lesson__heading {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-1);
+}
+
+#savings-page .mh-lesson__step {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--type-caption-1-size);
+  font-weight: var(--weight-semibold);
+  line-height: var(--type-caption-1-line);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+#savings-page .mh-lesson__title {
+  overflow-wrap: anywhere;
+  margin: 0;
+  color: var(--color-text);
+  font-family: var(--font-display);
+  font-size: var(--type-title-2-size);
+  font-weight: var(--type-title-2-weight);
+  line-height: var(--type-title-2-line);
+  letter-spacing: var(--type-title-2-tracking);
+}
+
+#savings-page .mh-goal-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: var(--space-1);
+}
+
+#savings-page .mh-goal-utility {
+  min-height: var(--control-min-height);
+  padding-inline: var(--space-3);
+}
+
+#savings-page .mh-progress {
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-inset);
+}
+
+#savings-page .mh-progress__fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-accent);
+  transition: width var(--duration-emphasis) var(--ease-out);
+}
+
+#savings-page .mh-checklist {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#savings-page .mh-checklist__item {
+  display: grid;
+  min-height: var(--touch-min);
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+  border-top: 0.5px solid var(--color-border);
+  color: var(--color-text);
+  font-size: var(--type-subhead-size);
+  line-height: var(--type-subhead-line);
+}
+
+#savings-page .mh-checklist__dot {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+}
+
+#savings-page .mh-checklist__item[data-done="true"] .mh-checklist__dot {
+  border-color: var(--color-positive);
+  background: var(--color-positive);
+}
+
+#savings-page .mh-checklist__item[data-done="true"] .mh-checklist__dot::after {
+  width: 8px;
+  height: 4px;
+  border-bottom: 2px solid var(--color-surface-solid);
+  border-left: 2px solid var(--color-surface-solid);
+  content: "";
+  transform: rotate(-45deg) translateY(-1px);
+}
+
+#savings-page .mh-checklist__copy {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1);
+}
+
+#savings-page .mh-checklist__copy strong {
+  color: var(--color-text);
+  font-weight: var(--weight-semibold);
+}
+
+#savings-page .mh-checklist__value {
+  color: var(--color-text-muted);
+  font-size: var(--type-footnote-size);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+#savings-page .mh-lesson__copy {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--type-subhead-size);
+  line-height: var(--type-subhead-line);
+}
+
+#savings-page .mh-goal-cta {
+  min-height: var(--control-min-height);
+}
+
+#savings-page .mh-goal-cta:disabled {
+  border-color: var(--color-border);
+  color: var(--color-text-quaternary);
+  background: var(--color-surface-muted);
+}
+
+#savings-page .savings-planner-result,
+#savings-page input[inputmode="decimal"] {
+  font-family: var(--font-financial);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: var(--numeric-features);
+}
+
+#savings-page .mh-contribution-sheet {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-end: 0;
+  width: min(100%, var(--sheet-max-width));
+  max-height: calc(100dvh - var(--space-8) - var(--safe-area-top));
+  margin: 0 auto;
+  padding: var(--space-2) var(--space-4) calc(var(--space-4) + var(--safe-area-bottom));
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  border: 1px solid var(--color-border-strong);
+  border-bottom: 0;
+  border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  color: var(--color-text);
+  background: var(--color-surface-solid);
+  box-shadow: var(--shadow-sheet);
+}
+
+#savings-page .mh-contribution-sheet::backdrop {
+  background: var(--color-scrim);
+}
+
+#savings-page .mh-sheet__grabber {
+  width: 36px;
+  height: 5px;
+  margin: 0 auto var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--color-border-strong);
+}
+
+#savings-page .mh-sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+#savings-page .mh-sheet__title {
+  margin: 0;
+  color: var(--color-text);
+  font-family: var(--font-display);
+  font-size: var(--type-title-2-size);
+  font-weight: var(--type-title-2-weight);
+  line-height: var(--type-title-2-line);
+  letter-spacing: var(--type-title-2-tracking);
+}
+
+#savings-page .mh-sheet__goal {
+  margin: var(--space-3) 0;
+  color: var(--color-text-muted);
+  font-size: var(--type-subhead-size);
+  line-height: var(--type-subhead-line);
+}
+
+#savings-page .mh-contribution-form {
+  display: grid;
+  gap: var(--space-3);
+}
+
+#savings-page .mh-contribution-form .field {
+  display: grid;
+  gap: var(--space-1);
+}
+
+#savings-page .mh-contribution-form label {
+  color: var(--color-text);
+  font-size: var(--type-subhead-size);
+  font-weight: var(--weight-semibold);
+}
+
+#savings-page .mh-contribution-limits {
+  display: grid;
+  gap: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--type-footnote-size);
+  line-height: var(--type-footnote-line);
+}
+
+#savings-page .mh-contribution-limits p {
+  margin: 0;
+}
+
+#savings-page .mh-contribution-limits strong {
+  color: var(--color-text);
+  font-weight: var(--weight-semibold);
+}
+
+#savings-page .mh-contribution-message {
+  min-height: var(--type-body-line);
+  margin: 0;
+}
