@@ -13,12 +13,7 @@
       <article class="panel market-card" aria-labelledby="market-title">
         <h3 id="market-title">Fictional classroom market</h3>
         <div class="card-intro">Every company and price in this learning simulation is fictional, not a live quote or real security.</div>
-        <div class="market-table-wrap">
-          <table class="market-table">
-            <thead><tr><th scope="col">Asset</th><th scope="col">Fictional price &amp; move</th><th scope="col">Scenario</th></tr></thead>
-            <tbody id="market-table"><tr><td colspan="3" class="empty">Loading fictional fixtures…</td></tr></tbody>
-          </table>
-        </div>
+        <div id="market-watchlist" class="mh-watchlist" role="list" aria-label="Fictional company watchlist"></div>
       </article>
 
       <form class="panel form-card" id="trade-form">

@@ -1391,27 +1391,140 @@ function onActivityRowToggle(event) {
   if (details) details.hidden = isOpen;
 }
 
+function previousMarketMonthId(monthId) {
+  const [year, month] = String(monthId ?? '').split('-').map(Number);
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) return monthId;
+  const previous = month === 1 ? { year: year - 1, month: 12 } : { year, month: month - 1 };
+  return `${previous.year}-${String(previous.month).padStart(2, '0')}`;
+}
+
 function renderMarket() {
-  const table = $('market-table');
+  const list = $('market-watchlist');
+  if (!list) return;
   const fragment = document.createDocumentFragment();
-  $('market-month').textContent = `Fictional market month: ${formatGameMonth(state.market.currentMonthId)}. Prices move only when a game month successfully posts.`;
+  const svgNamespace = 'http://www.w3.org/2000/svg';
+  const monthId = state.market.currentMonthId;
+  $('market-month').textContent = `Fictional market month: ${formatGameMonth(monthId)}. Prices move only when a game month successfully posts; each sparkline compares the current quote with one reference point, not stored long-term history.`;
+
   for (const asset of state.marketAssets) {
     const quote = state.quoteBySymbol.get(asset.symbol);
-    const row = document.createElement('tr');
-    const assetCell = document.createElement('td');
-    const assetName = document.createElement('strong'); assetName.textContent = `${asset.name} (${asset.symbol})`;
-    const sector = document.createElement('span'); sector.className = 'market-sector'; sector.textContent = `${asset.sector} · Fictional`;
-    assetCell.append(assetName, sector);
-    const priceCell = document.createElement('td'); priceCell.className = 'market-price';
-    const price = document.createElement('strong'); price.textContent = formatOrbs(quote.price_cents);
+    if (!quote || !Number.isSafeInteger(quote.price_cents) || quote.price_cents < 1) continue;
+    const currentPrice = quote.price_cents;
+    const changeCents = Number.isSafeInteger(quote.change_cents) ? quote.change_cents : 0;
+    const derivedReference = currentPrice - changeCents;
+    const referencePrice = Number.isSafeInteger(derivedReference) && derivedReference > 0
+      ? derivedReference
+      : currentPrice;
+    const isOpeningMonth = monthId === DEFAULT_GAME_MONTH_ID;
+    const points = [
+      {
+        label: isOpeningMonth ? 'Opening practice reference' : formatGameMonth(previousMarketMonthId(monthId)),
+        priceCents: referencePrice
+      },
+      { label: formatGameMonth(monthId), priceCents: currentPrice }
+    ];
+
+    const row = document.createElement('div');
+    row.className = 'mh-watch';
+    row.setAttribute('role', 'listitem');
+    row.setAttribute('aria-label', `${asset.name} (${asset.symbol}), ${asset.sector}, fictional price ${formatOrbs(currentPrice)}. ${quote.scenario_label}`);
+
+    const identity = document.createElement('div');
+    identity.className = 'mh-watch__identity';
+    const ticker = document.createElement('span');
+    ticker.className = 'mh-watch__ticker';
+    ticker.textContent = asset.symbol;
+    const name = document.createElement('span');
+    name.className = 'mh-watch__name';
+    name.textContent = asset.name;
+    identity.append(ticker, name);
+
+    const scrubber = document.createElement('div');
+    scrubber.className = 'mh-watch__scrubber';
+    scrubber.tabIndex = 0;
+    scrubber.setAttribute('role', 'slider');
+    scrubber.setAttribute('aria-orientation', 'horizontal');
+    scrubber.setAttribute('aria-label', `Fictional price points for ${asset.name}. Use arrow keys or move across the sparkline to explore.`);
+    scrubber.setAttribute('aria-valuemin', '0');
+    scrubber.setAttribute('aria-valuemax', '1');
+    scrubber.setAttribute('aria-valuenow', '1');
+
+    const svg = document.createElementNS(svgNamespace, 'svg');
+    svg.setAttribute('class', 'mh-watch__sparkline');
+    svg.setAttribute('width', '64');
+    svg.setAttribute('height', '24');
+    svg.setAttribute('viewBox', '0 0 64 24');
+    svg.setAttribute('aria-hidden', 'true');
+    for (const y of [6, 12, 18]) {
+      const gridline = document.createElementNS(svgNamespace, 'line');
+      gridline.setAttribute('class', 'mh-watch__gridline');
+      gridline.setAttribute('x1', '0');
+      gridline.setAttribute('x2', '64');
+      gridline.setAttribute('y1', String(y));
+      gridline.setAttribute('y2', String(y));
+      svg.append(gridline);
+    }
+    const low = Math.min(referencePrice, currentPrice);
+    const high = Math.max(referencePrice, currentPrice);
+    const range = high - low;
+    const yFor = (price) => range === 0 ? 12 : 20 - ((price - low) / range) * 16;
+    const line = document.createElementNS(svgNamespace, 'polyline');
+    line.setAttribute('class', 'mh-watch__line');
+    line.setAttribute('points', `0,${yFor(referencePrice)} 64,${yFor(currentPrice)}`);
+    svg.append(line);
+
+    const tooltip = document.createElement('span');
+    tooltip.className = 'mh-watch__tooltip';
+    tooltip.id = `mh-watch-tooltip-${asset.symbol}`;
+    tooltip.setAttribute('role', 'tooltip');
+    tooltip.hidden = true;
+    scrubber.setAttribute('aria-describedby', tooltip.id);
+
+    const updateSelection = (index) => {
+      const selectedIndex = Math.max(0, Math.min(1, index));
+      const point = points[selectedIndex];
+      scrubber.setAttribute('aria-valuenow', String(selectedIndex));
+      scrubber.setAttribute('aria-valuetext', `${point.label}, fictional price ${formatOrbs(point.priceCents)}. ${quote.scenario_label}`);
+      tooltip.textContent = `${point.label} · ${formatOrbs(point.priceCents)}`;
+      tooltip.hidden = false;
+    };
+    const scrubPointer = (event) => {
+      const bounds = scrubber.getBoundingClientRect();
+      if (!bounds.width) return;
+      const ratio = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
+      updateSelection(ratio < 0.5 ? 0 : 1);
+    };
+    scrubber.addEventListener('pointerdown', (event) => {
+      if (event.pointerType !== 'mouse') scrubber.setPointerCapture?.(event.pointerId);
+      scrubPointer(event);
+    });
+    scrubber.addEventListener('pointermove', scrubPointer);
+    scrubber.addEventListener('pointerleave', () => {
+      if (document.activeElement !== scrubber) tooltip.hidden = true;
+    });
+    scrubber.addEventListener('focus', () => updateSelection(1));
+    scrubber.addEventListener('blur', () => { tooltip.hidden = true; });
+    scrubber.addEventListener('keydown', (event) => {
+      const current = Number(scrubber.getAttribute('aria-valuenow')) || 0;
+      const next = event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? current - 1
+        : event.key === 'ArrowRight' || event.key === 'ArrowUp' ? current + 1
+          : event.key === 'Home' ? 0 : event.key === 'End' ? 1 : null;
+      if (next === null) return;
+      event.preventDefault();
+      updateSelection(next);
+    });
+    scrubber.append(svg, tooltip);
+
     const change = document.createElement('span');
-    change.className = `market-change${quote.change_bps > 0 ? ' positive' : quote.change_bps < 0 ? ' negative' : ''}`;
-    change.textContent = quote.change_bps === 0 ? 'No move this game month' : `${formatSignedPercentBps(quote.change_bps)} this game month`;
-    priceCell.append(price, change);
-    const scenarioCell = document.createElement('td'); scenarioCell.className = 'market-scenario'; scenarioCell.textContent = quote.scenario_label;
-    row.append(assetCell, priceCell, scenarioCell); fragment.append(row);
+    change.className = 'mh-watch__change tnum';
+    change.textContent = formatSignedPercentBps(quote.change_bps);
+    change.setAttribute('aria-label', `Fictional change this game month: ${change.textContent}`);
+
+    row.append(identity, scrubber, change);
+    fragment.append(row);
   }
-  table.replaceChildren(fragment);
+
+  list.replaceChildren(fragment);
   const select = $('trade-symbol');
   const selected = select.value;
   select.replaceChildren(...state.marketAssets.map((asset) => createOption(`${asset.name} (${asset.symbol})`, asset.symbol)));

@@ -256,6 +256,15 @@
   --status-pill-height: 24px;
   --status-dot-size: 6px;
   --status-dot-gap: 6px;
+  --onboarding-progress-height: 4px;
+  --sheet-grabber-width: 36px;
+  --sheet-grabber-height: 5px;
+  --sheet-copy-max-width: 42ch;
+  --watchlist-sparkline-width: 64px;
+  --watchlist-sparkline-height: 24px;
+  --watchlist-line-width: 1.5px;
+  --focus-ring-width: 3px;
+  --focus-ring-offset: 2px;
   --sheet-max-width: 560px;
   --nav-drawer-width: 288px;
 

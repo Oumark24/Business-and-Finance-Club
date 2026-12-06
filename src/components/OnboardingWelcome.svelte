@@ -54,7 +54,6 @@
   let resetInFlight = false;
   let systemReducedMotion = $state(false);
   let lookMotion = $state('standard');
-  let completionMotion = $state(false);
   let dialogElement = $state(null);
   let lastFocusedStage = null;
   let lastFocusedProfileId = null;
@@ -153,7 +152,6 @@
     fillFromProfile(profile);
     aliasError = '';
     clearNotice();
-    completionMotion = false;
 
     if (volatileDrafts[id] || loaded.status === 'invalid' || loaded.status === 'unavailable') {
       saveState = 'unsaved';
@@ -520,7 +518,6 @@
     const profile = volatileDrafts[profileIdFor(currentMemberId)] ?? savedProfile;
     clearNotice();
     aliasError = '';
-    completionMotion = false;
     if (profile?.completed) activeStage = 'personalization';
     else activeStage = stageForStep(profile?.step ?? 1);
     active = true;
@@ -530,13 +527,12 @@
   async function editSetup() {
     clearNotice();
     aliasError = '';
-    completionMotion = false;
     activeStage = 'personalization';
     active = true;
     await focusStageHeading();
   }
 
-  async function finishSetup(event) {
+  async function finishSetup() {
     if (!alias.trim()) {
       aliasError = 'Enter a nickname or first name only; do not use private information.';
       activeStage = 'personalization';
@@ -560,7 +556,6 @@
     window.dispatchEvent(new CustomEvent('mh-orbs:local-profile-alias', {
       detail: { memberId: currentMemberId, alias: alias.trim().slice(0, 24) }
     }));
-    completionMotion = Number(event?.detail) > 0 && !reducedMotion;
     activeStage = 'complete';
     active = true;
     await focusStageHeading();
@@ -588,7 +583,6 @@
 
     dialogElement?.close();
     activeStage = 'welcome';
-    completionMotion = false;
     active = false;
     await focusOverviewHeading();
   }
@@ -634,7 +628,6 @@
     {#if activeStage === 'complete'}
       <section
         class="onboarding-stage onboarding-complete"
-        class:onboarding-complete--motion={completionMotion}
         data-onboarding-step="complete"
         data-reduced-motion={reducedMotion ? 'true' : 'false'}
         aria-labelledby="onboarding-complete-title"
@@ -666,7 +659,7 @@
             aria-valuemax="5"
             aria-valuenow={currentStepNumber}
             aria-valuetext={`Step ${currentStepNumber} of 5`}
-          ><span style={`width: ${currentStepNumber * 20}%`}></span></div>
+          >{#each STAGES as _, index}<span class:onboarding-progress-segment--active={index < currentStepNumber} aria-hidden="true"></span>{/each}</div>
         </div>
 
         <p
@@ -983,10 +976,6 @@
     animation: onboarding-enter var(--duration-standard, 180ms) var(--ease-standard, ease-out) both;
   }
 
-  .onboarding-complete--motion {
-    animation: onboarding-enter var(--duration-standard, 180ms) var(--ease-standard, ease-out) both;
-  }
-
   @keyframes onboarding-enter {
     from { opacity: 0.55; transform: translateY(8px); }
     to { opacity: 1; transform: none; }
@@ -1016,17 +1005,22 @@
   .onboarding-progress-copy strong { color: var(--color-text); }
 
   .onboarding-progress-track {
-    height: 7px;
-    overflow: hidden;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: var(--space-1);
+    height: var(--onboarding-progress-height);
     border-radius: var(--radius-pill, 999px);
-    background: var(--color-surface-muted);
-    box-shadow: inset 0 0 0 1px var(--color-border);
+    background: transparent;
   }
 
   .onboarding-progress-track span {
     display: block;
     height: 100%;
     border-radius: inherit;
+    background: var(--color-surface-muted);
+  }
+
+  .onboarding-progress-track .onboarding-progress-segment--active {
     background: var(--look-color-primary, var(--color-accent));
   }
 
@@ -1230,6 +1224,9 @@
   .onboarding-actions .btn,
   .onboarding-complete .btn,
   .onboarding-status .btn { min-height: 44px; }
+
+  .onboarding-actions .btn-primary,
+  .onboarding-complete .btn-primary { min-height: var(--control-min-height); }
 
   .onboarding-recovery {
     min-width: 0;
