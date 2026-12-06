@@ -2415,7 +2415,7 @@ test('the local marketplace sells fixture listings for wallet Orbs and keeps dra
   assert.ok(afterBuy.activity.some((entry) => entry.kind === 'marketplace-purchase' && entry.amount_cents === -1600));
   assert.equal(storedDemo().practiceMarket.sales[posterId].proceedsCents, 1600,
     'the fictional fixture seller’s ledger is credited the exact amount');
-  assert.match(browserWindow.document.getElementById('marketplace-message').textContent, /this browser only/i);
+  assert.match(browserWindow.document.getElementById('marketplace-message').textContent, /no money, delivery, or contact was involved/i);
   assert.match(browserWindow.document.getElementById('marketplace-ledger').textContent, /credited \(fictional\)/);
 
   // The same submission repeated past the shared stock is rejected atomically.
