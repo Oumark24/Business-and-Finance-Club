@@ -13,6 +13,9 @@ import { initMotionEnhancements } from './features/motion/enhance.js';
 import { initButtonFeedback } from './features/interaction/button-state.js';
 import { initToastFeedback } from './features/interaction/toast.js';
 
+document.documentElement.dataset.platform =
+  /android/i.test(navigator.userAgent) ? 'android' : 'ios';
+
 const target = document.getElementById('app');
 if (!target) throw new Error('MH Orbs mount target is missing.');
 
