@@ -19,7 +19,7 @@
   from { opacity: 0; transform: translateY(14px); }
 }
 .portal-page:not([hidden]) :is(.dashboard-head, .section-title, .panel, .status-box, .admin-tabs, .admin-metric, .tool-disclosure) {
-  animation: rise calc(var(--look-motion-duration, 180ms) * 2) var(--ease-out) backwards;
+  animation: rise calc(var(--look-motion-duration, 180ms) * 2) var(--ease-standard) backwards;
   animation-delay: calc((var(--b, 0) + var(--i, 0)) * 35ms);
 }
 .portal-page .grid { --b: 1; }
@@ -32,10 +32,10 @@
 /* ---- Press / hover feedback ---- */
 .nav-tab:active, .mobile-nav-tab:active { transform: scale(0.98); }
 @media (hover: hover) {
-  .btn-primary:hover:not(:disabled) { box-shadow: 0 12px 28px rgba(223, 189, 118, 0.28); filter: brightness(1.04); }
-  .balance-card { transition: transform var(--look-motion-duration, var(--dur-2)) var(--ease-out), border-color var(--look-motion-duration, var(--dur-2)); }
-  .balance-card:hover { transform: translateY(-3px); border-color: rgba(223, 189, 118, 0.4); }
-  :is(.activity-row, .position-row, .trade-history-row, .admin-member-row) { transition: background-color var(--dur-1); }
+  .btn-primary:hover:not(:disabled) { box-shadow: 0 12px 28px color-mix(in srgb, var(--look-color-primary, var(--color-accent)) 28%, transparent); filter: brightness(1.04); }
+  .balance-card { transition: transform var(--look-motion-duration, var(--duration-emphasis)) var(--ease-standard), border-color var(--look-motion-duration, var(--duration-emphasis)); }
+  .balance-card:hover { transform: translateY(-3px); border-color: var(--color-accent-line); }
+  :is(.activity-row, .position-row, .trade-history-row, .admin-member-row) { transition: background-color var(--duration-quick); }
   :is(.activity-row, .position-row, .trade-history-row, .admin-member-row):hover { background-color: rgba(255, 255, 255, 0.025); }
 }
 
@@ -43,15 +43,15 @@
 @keyframes msg-in {
   from { opacity: 0; transform: translateY(-4px); }
 }
-.form-message.pop { animation: msg-in var(--dur-2) var(--ease-out); }
+.form-message.pop { animation: msg-in var(--duration-emphasis) var(--ease-standard); }
 .form-message.success:not(:empty)::before { content: "✓ "; font-weight: 800; }
 .form-message.error:not(:empty)::before { content: "! "; font-weight: 800; }
 
 /* ---- Balance change flash ---- */
-@keyframes flash-up { 0% { color: var(--green, #54d6a0); text-shadow: 0 0 26px rgba(84, 214, 160, 0.55); } }
-@keyframes flash-down { 0% { color: var(--red, #ff8585); text-shadow: 0 0 26px rgba(255, 133, 133, 0.5); } }
-.tick-up { animation: flash-up 900ms var(--ease-out); }
-.tick-down { animation: flash-down 900ms var(--ease-out); }
+@keyframes flash-up { 0% { color: var(--green); text-shadow: 0 0 26px rgba(142, 217, 176, 0.55); } }
+@keyframes flash-down { 0% { color: var(--red); text-shadow: 0 0 26px rgba(255, 156, 156, 0.5); } }
+.tick-up { animation: flash-up 900ms var(--ease-standard); }
+.tick-down { animation: flash-down 900ms var(--ease-standard); }
 
 /* ---- Skeleton loading (replaces bare "Loading…" text; text stays for screen readers) ---- */
 @keyframes shimmer { to { background-position: -200% 0; } }

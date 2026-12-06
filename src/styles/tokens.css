@@ -60,8 +60,8 @@
   --color-positive-soft: rgba(142, 217, 176, 0.12);
   --color-negative: #ff9c9c;
   --color-negative-soft: rgba(255, 156, 156, 0.12);
-  --color-info: #9abaff;
-  --color-info-soft: rgba(154, 186, 255, 0.12);
+  --color-info: #9fcbf2;
+  --color-info-soft: rgba(159, 203, 242, 0.12);
   --color-warning: #ffd2a9;
   --color-warning-soft: rgba(255, 210, 169, 0.12);
   --color-rail: rgba(16, 21, 31, 0.94);
@@ -173,7 +173,7 @@
   --success-soft: var(--color-positive-soft);
   --screen-atmosphere: radial-gradient(ellipse at 12% 5%, rgba(49, 111, 156, 0.48), transparent 34%), radial-gradient(ellipse at 88% 16%, rgba(224, 111, 62, 0.28), transparent 31%), radial-gradient(ellipse at 72% 92%, rgba(100, 76, 145, 0.28), transparent 35%), linear-gradient(135deg, #10151f, #182435);
   --art-one: radial-gradient(ellipse 780px 520px at 4% -8%, rgba(105, 144, 220, 0.16), transparent 70%);
-  --art-two: radial-gradient(ellipse 580px 420px at 100% 16%, rgba(223, 189, 118, 0.11), transparent 72%);
+  --art-two: radial-gradient(ellipse 580px 420px at 100% 16%, rgba(255, 173, 114, 0.11), transparent 72%);
 }
 
 :root[data-look-page="savings"] {
@@ -262,7 +262,7 @@
 }
 
 :root[data-look-art="orbit"] {
-  --art-one: radial-gradient(circle at 16% 12%, rgba(223, 189, 118, 0.14), transparent 22%);
+  --art-one: radial-gradient(circle at 16% 12%, rgba(255, 173, 114, 0.14), transparent 22%);
   --art-two: radial-gradient(circle at 88% 34%, rgba(115, 159, 226, 0.16), transparent 25%);
 }
 

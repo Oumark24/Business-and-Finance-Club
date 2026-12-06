@@ -60,11 +60,11 @@
   }
 
   .banner-dot.offline {
-    background: var(--color-warning, #f59e0b);
+    background: var(--color-warning);
   }
 
   .banner-dot.update {
-    background: var(--color-info, #38bdf8);
+    background: var(--color-info);
   }
 
   .banner-action {

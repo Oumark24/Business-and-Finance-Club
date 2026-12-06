@@ -252,6 +252,7 @@ test('default semantic tokens expose the exact Dark Editorial palette and glass 
     ['--color-accent-strong', '#ffd2a9'],
     ['--color-positive', '#8ed9b0'],
     ['--color-negative', '#ff9c9c'],
+    ['--color-info', '#9fcbf2'],
     ['--color-surface-glass', 'rgba(205,222,246,0.075)'],
     ['--color-surface-elevated', 'rgba(255,255,255,0.105)'],
     ['--color-surface-muted', 'rgba(255,255,255,0.035)'],
@@ -432,4 +433,22 @@ test('admin roster primary actions retain the shared primary-button padding', ()
   assert.equal(button.paddingTop, '12px', 'admin roster actions should keep the specified vertical padding');
   assert.equal(button.paddingLeft, '16px', 'admin roster actions should keep the specified horizontal padding');
   window.happyDOM.abort();
+});
+
+test('shared styles carry no pre-redesign palette remnants', () => {
+  const css = [
+    'src/styles/tokens.css',
+    'src/styles/base.css',
+    'src/styles/components.css',
+    'src/styles/pages.css',
+    'src/styles/shell.css',
+    'src/styles/responsive.css',
+    'src/styles/look-studio.css',
+    'src/styles/motion.css',
+    'src/styles/accessibility.css'
+  ].map(readProjectFile).join('\n');
+
+  assert.doesNotMatch(css, /rgba\(\s*223\s*,\s*189\s*,\s*118/, 'the retired gold accent must not linger in shared styles');
+  assert.doesNotMatch(css, /#54d6a0|#ff8585|#f59e0b|#38bdf8/i, 'retired status and fallback colors must not linger in shared styles');
+  assert.doesNotMatch(css, /var\(--dur-1\)|var\(--dur-2\)|var\(--ease-out\)/, 'motion rules must reference defined duration and easing tokens');
 });
