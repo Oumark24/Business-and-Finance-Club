@@ -10,13 +10,7 @@
       <Icon name="Menu" size={20} strokeWidth={1.8} />
     </button>
     <a class="brand" href={homeUrl} aria-label="MH Orbs home">
-      <span class="brand-mark" aria-hidden="true">
-        <Icon name="Orbit" size={25} strokeWidth={1.7} />
-      </span>
-      <span>
-        <span class="brand-title">MH ORBS</span>
-        <span class="brand-sub">Business &amp; Finance Club</span>
-      </span>
+      <span class="brand-title">MH Orbs</span>
     </a>
     <div class="top-right">
       <span class="pill demo-status-pill"><span class="pill-dot" aria-hidden="true"></span>Local simulation</span>
