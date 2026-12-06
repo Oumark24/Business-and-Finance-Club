@@ -2,7 +2,7 @@
 
 > **Design authority (2026-12-06):** `DESIGN.md` and `src/styles/tokens.css` now define the iOS-native visual system. They supersede every earlier Liquid Glass, Dark Editorial, per-page atmosphere, and DM Sans-default instruction in this file. Brand faces remain Manrope (display/figures) and DM Sans (UI) with the SF Pro stack as fallback. Do not resurrect glass panels, radial page washes, or page-specific color environments. Look Studio may still override `--look-*` skin values, but not layout, spacing, type metrics, or status colors.
 
-> **O1: start with Task 1 and work in order.** Tasks 1–32 are DONE; the next READY task is **Task 33**. Read `PRODUCT.md` and `SCOPE.md` first. This is a fresh, code-checked queue—not a continuation of the example list numbered 1–49 from an earlier discussion. That list was illustrative only: do not claim its items are complete, create task 50, or infer history from it.
+> **O1: start with Task 1 and work in order.** Tasks 1–36 are DONE; the next READY task is **Task 37**. Read `PRODUCT.md` and `SCOPE.md` first. This is a fresh, code-checked queue—not a continuation of the example list numbered 1–49 from an earlier discussion. That list was illustrative only: do not claim its items are complete, create task 50, or infer history from it.
 
 ## Operating rules for this run
 
@@ -631,7 +631,7 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 **Task 32 delivery update (2026-12-04):** Task 32 was committed normally as `a51c8589f90134a0e4bce6545c3362583a6e9dfc` and pushed to `main`. Its naturally triggered Pages workflow [47430074536](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47430074536) (run 249) completed with **success** and also supplied the follow-up evidence that the docs-only run 248 failure was intermittent: run 249 passed the same suite. The live Pages entry was fetched on 2026-12-04 and serves `assets/index-BpLMcr7b.js` + `assets/index-BkLXic-u.css`; the live JS is byte-identical to the local `dist` build of `a51c858` and contains the light theme-color value `#f8fafd` plus the `(prefers-color-scheme: dark)` watcher. Task 32 is therefore verified as served by Pages.
 
 
-### Task 33 — Adopt the iOS shell and shared primitives (**READY**)
+### Task 33 — Adopt the iOS shell and shared primitives (**DONE** — commit `3891c38`)
 
 **Goal:** Replace the remaining glass/editorial chrome with the shell and primitives in `DESIGN.md` §5.1 and §1.2. Tokens are already migrated; this task changes structure and component CSS only.
 
@@ -653,7 +653,7 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 
 **Do not:** add a 5th tab, hide the tab bar on scroll, reintroduce `--screen-atmosphere` art, or touch simulation logic.
 
-### Task 34 — Rebuild money surfaces: Overview, Activity, Savings (**READY**)
+### Task 34 — Rebuild money surfaces: Overview, Activity, Savings (**DONE** — commit `000ceaf`)
 
 **Goal:** Apply `DESIGN.md` §5.3 and §2 to the three highest-traffic money screens.
 
@@ -674,7 +674,7 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 
 **Do not:** show more than one hero balance, use colored full-row fills, add per-page background washes, or change any simulation math.
 
-### Task 35 — Rebuild movement and Business: keypad, status, switcher, KPIs (**READY**)
+### Task 35 — Rebuild movement and Business: keypad, status, switcher, KPIs (**DONE** — commit `ce60ec0`)
 
 **Goal:** Apply `DESIGN.md` §5.4 and §5.5 to transfers, marketplace checkout, receipts, and the Business page.
 
@@ -694,7 +694,7 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 
 **Do not:** add confetti, sounds, countdowns, "Buy now" urgency, or green/red row fills.
 
-### Task 36 — Rebuild learning and watchlist: lessons, glossary sheet, sparklines (**READY**)
+### Task 36 — Rebuild learning and watchlist: lessons, glossary sheet, sparklines (**DONE** — commit `7296ceb`)
 
 **Goal:** Apply `DESIGN.md` §5.2, §5.6 and §5.7 to onboarding, learning cards, glossary terms, and Investing.
 
@@ -714,3 +714,21 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 - Existing onboarding/investing/accessibility tests pass.
 
 **Do not:** add external chart libraries, remote icons, or a second sheet layer.
+
+### Task 37 — Complete PWA viewport and browser-chrome metadata (**READY**)
+
+**Goal:** Match the entry document's viewport and initial browser-chrome metadata to `DESIGN.md` §1.4, while keeping runtime theme-color synchronization correct.
+
+**Scope:**
+- Add `interactive-widget=resizes-content` to the existing viewport content; preserve `viewport-fit=cover` and existing width/scale values.
+- Replace the single static theme-color tag with the dark/light media-specific values from §1.4: dark `#000000`, light `#f2f2f7`.
+- Update `syncThemeColor()` to synchronize both theme-color tags for the resolved mode, preserving the existing return value and missing-meta behavior.
+- Add focused PWA markup and runtime synchronization tests only.
+
+**Likely files:** `index.html`, `src/features/look-studio/system-mode.js`, `tests/pwa.test.mjs`, `tests/system-mode.test.mjs`.
+
+**Acceptance:** The viewport and two scheme-specific tags match §1.4 exactly; runtime light/dark updates keep both tags aligned; absent theme-color tags still return `null`; unrelated metadata remains untouched.
+
+**Focused checks:** `node --test tests/pwa.test.mjs tests/system-mode.test.mjs`; `git diff --check`.
+
+**Do not:** change theme tokens, install UI, the manifest, service worker, Pages base, or unrelated appearance behavior.

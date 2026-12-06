@@ -83,6 +83,38 @@ test('syncThemeColor updates the meta content and tolerates a missing meta', () 
   }
 });
 
+test('syncThemeColor keeps both scheme-specific tags aligned without changing other metadata', () => {
+  const window = windowWithScheme(false);
+  try {
+    window.document.querySelector('meta[name="theme-color"]').remove();
+    const addMeta = (name, content, media) => {
+      const meta = window.document.createElement('meta');
+      meta.setAttribute('name', name);
+      meta.setAttribute('content', content);
+      if (media) meta.setAttribute('media', media);
+      window.document.head.appendChild(meta);
+      return meta;
+    };
+    addMeta('theme-color', '#000000', '(prefers-color-scheme: dark)');
+    addMeta('theme-color', '#f2f2f7', '(prefers-color-scheme: light)');
+    const description = addMeta('description', 'unchanged description');
+
+    assert.equal(syncThemeColor(window.document, 'light'), '#f2f2f7');
+    assert.deepEqual(
+      [...window.document.querySelectorAll('meta[name="theme-color"]')].map((meta) => meta.getAttribute('content')),
+      ['#f2f2f7', '#f2f2f7']
+    );
+    assert.equal(syncThemeColor(window.document, 'dark'), '#000000');
+    assert.deepEqual(
+      [...window.document.querySelectorAll('meta[name="theme-color"]')].map((meta) => meta.getAttribute('content')),
+      ['#000000', '#000000']
+    );
+    assert.equal(description.getAttribute('content'), 'unchanged description');
+  } finally {
+    window.happyDOM.abort();
+  }
+});
+
 test('applyResolvedMode sets the resolved dataset pair and the browser chrome color', () => {
   const window = windowWithScheme(false);
   try {

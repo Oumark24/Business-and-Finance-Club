@@ -40,6 +40,13 @@ test('entry HTML links manifest, favicon, and iOS home screen icon', () => {
   assert.match(html, /apple-mobile-web-app-capable/);
 });
 
+test('entry HTML uses the design viewport and scheme-specific browser chrome colors', () => {
+  const html = readProjectFile('index.html');
+  assert.match(html, /<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">/);
+  assert.match(html, /<meta name="theme-color" content="#000000" media="\(prefers-color-scheme: dark\)">/);
+  assert.match(html, /<meta name="theme-color" content="#f2f2f7" media="\(prefers-color-scheme: light\)">/);
+});
+
 test('icon generator emits every icon referenced by manifest, SW, and entry HTML', () => {
   const generator = readProjectFile('scripts/generate-icons.mjs');
   const referenced = new Set([

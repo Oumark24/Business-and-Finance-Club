@@ -32,10 +32,11 @@ export function themeColorForMode(mode) {
 }
 
 export function syncThemeColor(doc, mode) {
-  const meta = doc?.querySelector?.('meta[name="theme-color"]');
-  if (!meta) return null;
+  const metas = doc?.querySelectorAll?.('meta[name="theme-color"]')
+    ?? [doc?.querySelector?.('meta[name="theme-color"]')].filter(Boolean);
+  if (!metas.length) return null;
   const color = themeColorForMode(mode);
-  meta.setAttribute('content', color);
+  for (const meta of metas) meta.setAttribute('content', color);
   return color;
 }
 
