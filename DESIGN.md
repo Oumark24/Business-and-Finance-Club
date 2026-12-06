@@ -1,4 +1,4 @@
-# MH Orbs — iOS-Native PWA Design System
+# MH Orbs — PWA Design System (iOS-native, Android-parity)
 
 **Status:** canonical. This file supersedes prior visual descriptions.
 **Product:** client-side Svelte 5 + Vite 8 student finance & marketplace simulator. GitHub Pages, no backend, no account server, no real money.
@@ -13,7 +13,7 @@ Each reference contributes one domain only. Do not import a reference's other ha
 
 | # | Reference | MH Orbs surface | Extract exactly | Never import |
 |---|---|---|---|---|
-| 1 | Apple iOS HIG | App shell: sticky header, tab bar, sheets, all type | SF-scale metrics, semantic surfaces, 20px material blur, 44px targets, safe areas, spring curves | Skeuomorphism, large hero images, iOS system blue as brand accent |
+| 1 | Apple iOS HIG | App shell: sticky header, tab bar, sheets, all type | SF-scale metrics, semantic surfaces, 20px material blur, 44px targets (48px Android hit area), safe areas, spring curves | Skeuomorphism, large hero images, iOS system blue as brand accent |
 | 2 | Monzo | Overview balance, Savings budgets, Activity list | Hero balance block, 8px progress bar, date-grouped inset lists, 40px badge / merchant / amount row | Coral brand color, emoji category icons, marketing cards |
 | 3 | Cash App | Peer transfers, Marketplace checkout, transaction status | Centered amount entry, 3×4 keypad, one status pill per transaction with plain reason | Cashtag handles, green brand wash, rounded display font, confetti |
 | 4 | Square | Business page: Personal vs Business switcher, seller KPIs, receipts | 36px segmented control, 2-column KPI grid, itemized receipt rows | Square blue, POS hardware imagery, "Take a payment" sales funnel |
@@ -73,11 +73,16 @@ Look Studio exception: it may override `--look-*` (radius, accent, density, blur
 `index.html` viewport must be:
 
 ```html
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)" />
 ```
 
+`interactive-widget=resizes-content` is ignored by iOS and stops the Android keyboard from covering the keypad and CTA.
+
 - Page frame: `padding-inline: max(var(--page-gutter), var(--safe-area-left)) max(var(--page-gutter), var(--safe-area-right));`
-- Sticky header: `padding-top: var(--safe-area-top);`
+- Sticky header: `padding-top: max(var(--space-2), var(--safe-area-top));` — `env()` is `0` on Android, so the `max()` supplies the base spacing on both platforms.
+- Document: `html { background: var(--color-canvas); overscroll-behavior: none; -webkit-tap-highlight-color: var(--tap-highlight); }` — kills Android pull-to-refresh and the blue tap flash.
 - Tab bar and sheets: `padding-bottom: calc(var(--space-2) + var(--safe-area-bottom));`
 - Scroll containers: `min-height: 100dvh;` (never `100vh` alone), `overscroll-behavior-y: contain;` on sheets.
 - Reserve tab-bar space: `padding-bottom: calc(var(--tabbar-total) + var(--space-4));` on `.portal-page`.
@@ -100,7 +105,30 @@ Look Studio exception: it may override `--look-*` (radius, accent, density, blur
 - Scrim: `opacity 0 → 1` over `240ms var(--ease-out)`.
 - `@media (prefers-reduced-motion: reduce)` sets all durations to `0ms` and springs to `linear` (already in tokens). Additionally: no `scroll-behavior: smooth`, no skeleton shimmer, no scale presses.
 
-### 1.7 Performance budget
+### 1.7 Platform parity: iOS + Android (normative)
+
+One DOM, one stylesheet, one token file for both platforms. Platform differences are expressed only through tokens and the two `data-platform` hooks below — never through duplicated components.
+
+1. **Platform flag (the only user-agent read allowed).** In `src/main.js`, before mount:
+   ```js
+   document.documentElement.dataset.platform =
+     /android/i.test(navigator.userAgent) ? "android" : "ios";
+   ```
+   Allowed uses: `--safe-area-top` standalone override (§1.4), haptics guard. Banned: layout, type, or color branching by UA.
+2. **Touch targets.** Visual minimum is `var(--touch-min)` = `44px` on both. Android's 48dp rule applies to the hit area: any control shorter than 48px in its padding box gets
+   ```css
+   .control { position: relative; }
+   .control::after { content: ""; position: absolute; inset: calc(var(--hit-slop) * -1); }
+   ```
+   Rows (`56px`), keys (`64px`), buttons (`50px`), and inputs (`50px`) already clear 48px and need no slop.
+3. **Fonts are bundled, not system.** DM Sans (UI) and Manrope (figures) ship in `assets/fonts/`, so Android renders the same metrics as iOS. Roboto must never appear as the first choice; it is a last-resort fallback only. Numeric classes always set both `font-variant-numeric: tabular-nums;` and `font-feature-settings: var(--numeric-features);` — Android Chrome ignores the first in some font stacks.
+4. **Status bar and toolbar tint.** `theme-color` equals `--color-canvas` in both schemes, so the iOS status bar and the Android URL bar match the app. The `<html>` element paints `--color-canvas`, which prevents Android's white flash on cold start and on route change.
+5. **Gestures.** Android back must close the top sheet before leaving the app: on sheet open call `history.pushState({ sheet: id }, "");` and on `popstate` close the sheet. Never trap back, never push history from a page that has no overlay open.
+6. **Press feedback.** Same `transform: scale(0.97)` + fill change on both. No Material ripple, no elevation jump, no `-webkit-tap-highlight-color` flash. Haptics: `navigator.vibrate?.(8)` on keypad key press only; it is a no-op on iOS. Never vibrate on navigation, scroll, or validation errors.
+7. **Keyboard.** Every `<input>` and `<textarea>` sets `font-size` ≥ `16px` (prevents iOS zoom and Android resize jump). Focused fields and the keypad live inside a container with `scroll-padding-bottom: calc(var(--tabbar-total) + var(--space-4));`.
+8. **No install UI.** No `beforeinstallprompt` banner, no "Add to Home Screen" tooltip, no Android app-install interstitial.
+
+### 1.8 Performance budget
 
 - CSS shipped per route ≤ 60KB gzip. Tokens ≤ 20KB.
 - No `backdrop-filter` outside header, tab bar, sheet, and segmented thumb. Maximum 4 concurrent blurred layers.
@@ -938,7 +966,7 @@ Chart rules: sparkline stroke `1.5px`, color `var(--color-text-subtle)` for neut
 - **No red/green whole-row fills.** Color is limited to the amount, the status pill, and the `4px` progress fill.
 - **No color-only status.** Every status has text; icons are supplementary.
 - **No icon-only destructive actions.** Delete/decline requires a label and a confirm sheet.
-- **No tap targets below `44×44px`.** Inline glossary terms get a pseudo-element hit area; icon buttons are exactly `44px`.
+- **No tap targets below `44×44px` visually or `48×48px` as a hit area on Android.** Inline glossary terms get a `::after` inset of `calc(var(--hit-slop) * -1)`; icon buttons are exactly `44px` inside a padded `48px` box.
 - **No text below `11px`; no actionable text below `12px`.** No `0.7rem` magic numbers.
 - **No centered body copy.** Center only amounts, sheet titles, and empty-state headings.
 - **No full-width paragraphs.** Max `68ch`; sheet copy `42ch`.

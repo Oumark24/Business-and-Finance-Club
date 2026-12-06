@@ -229,7 +229,13 @@
   --material-blur: 20px;
   --material-saturate: 180%;
 
+  /* Platform: 44px is the iOS visual minimum; Android needs a 48px hit area. */
   --touch-min: 44px;
+  --touch-android: 48px;
+  --hit-slop: 2px;
+  --tap-highlight: transparent;
+  --numeric-features: "tnum" 1, "lnum" 1;
+  --android-status-bar: 24px;
   --control-min-height: 50px;
   --row-height: 56px;
   --tabbar-height: 49px;
@@ -271,6 +277,17 @@
   --sar: var(--safe-area-right);
   --sab: var(--safe-area-bottom);
   --sal: var(--safe-area-left);
+}
+
+/* Android standalone reserves no env() top inset; Chrome draws a 24px status
+   bar over the viewport. iOS reports the real inset, so it is untouched. */
+@media (display-mode: standalone) {
+  :root[data-platform="android"] {
+    --safe-area-top: var(--android-status-bar);
+  }
+}
+
+:root {
 
   /* ---------------- Look Studio bridge ----------------
      Look Studio writes inline --look-* values. These defaults keep the
