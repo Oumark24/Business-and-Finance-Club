@@ -10,6 +10,7 @@ import './styles/accessibility.css';
 import { mount } from 'svelte';
 import App from './App.svelte';
 import { initMotionEnhancements } from './features/motion/enhance.js';
+import { initButtonFeedback } from './features/interaction/button-state.js';
 
 const target = document.getElementById('app');
 if (!target) throw new Error('MH Orbs mount target is missing.');
@@ -17,6 +18,7 @@ if (!target) throw new Error('MH Orbs mount target is missing.');
 mount(App, { target });
 target.querySelector(':scope > main[role="status"]')?.remove();
 initMotionEnhancements();
+initButtonFeedback();
 
 if ('serviceWorker' in navigator) {
   const hadControllerOnLoad = Boolean(navigator.serviceWorker.controller);

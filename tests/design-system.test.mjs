@@ -452,3 +452,17 @@ test('shared styles carry no pre-redesign palette remnants', () => {
   assert.doesNotMatch(css, /#54d6a0|#ff8585|#f59e0b|#38bdf8/i, 'retired status and fallback colors must not linger in shared styles');
   assert.doesNotMatch(css, /var\(--dur-1\)|var\(--dur-2\)|var\(--ease-out\)/, 'motion rules must reference defined duration and easing tokens');
 });
+
+test('submit buttons expose the specified async state treatments', () => {
+  const css = ['src/styles/components.css', 'src/styles/motion.css'].map(readProjectFile).join('\n');
+
+  assert.match(css, /\.btn\[aria-busy="true"\]::after/, 'loading buttons must render an inline spinner');
+  assert.match(css, /btn-spin 700ms linear infinite/, 'the spinner rotates at the specified 700ms cadence');
+  assert.match(css, /\.btn\[data-state="success"\][^}]*--color-positive/, 'success uses the specified green edge');
+  assert.match(css, /\.btn\[data-state="error"\][^}]*--color-negative/, 'error uses the specified red edge');
+  assert.match(css, /btn-nudge 280ms var\(--ease-standard\)/, 'error nudges once with the standard easing');
+  assert.match(css, /\.btn:disabled,[\s\S]{0,120}border-style:\s*dashed/, 'disabled buttons keep the dashed edge');
+  assert.match(css, /\.btn-primary:hover:not\(:disabled\):not\(\[aria-busy="true"\]\)\s*\{\s*transform:\s*translateY\(-1px\)/, 'primary hover lifts by the specified 1px');
+  assert.match(css, /\.btn-primary:hover[^{]*::before[^{]*\{[^}]*opacity:\s*1/, 'primary hover sweeps the sheen highlight');
+  assert.match(css, /@media \(hover: hover\)[\s\S]*\.btn-primary::before/, 'the sheen only applies on hover-capable pointers');
+});

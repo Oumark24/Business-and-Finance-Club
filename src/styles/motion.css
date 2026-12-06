@@ -33,6 +33,20 @@
 .nav-tab:active, .mobile-nav-tab:active { transform: scale(0.98); }
 @media (hover: hover) {
   .btn-primary:hover:not(:disabled) { box-shadow: 0 12px 28px color-mix(in srgb, var(--look-color-primary, var(--color-accent)) 28%, transparent); filter: brightness(1.04); }
+  .btn-primary:hover:not(:disabled):not([aria-busy="true"]) { transform: translateY(-1px); }
+  .btn-primary::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    opacity: 0;
+    pointer-events: none;
+    background: linear-gradient(110deg, transparent 35%, rgba(255, 255, 255, 0.25) 50%, transparent 65%) no-repeat;
+    background-size: 250% 100%;
+    background-position: 120% 0;
+    transition: background-position 650ms var(--ease-standard), opacity 200ms var(--ease-standard);
+  }
+  .btn-primary:hover:not(:disabled):not([aria-busy="true"])::before { opacity: 1; background-position: -20% 0; }
   .balance-card { transition: transform var(--look-motion-duration, var(--duration-emphasis)) var(--ease-standard), border-color var(--look-motion-duration, var(--duration-emphasis)); }
   .balance-card:hover { transform: translateY(-3px); border-color: var(--color-accent-line); }
   :is(.activity-row, .position-row, .trade-history-row, .admin-member-row) { transition: background-color var(--duration-quick); }
