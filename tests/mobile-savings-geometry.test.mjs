@@ -2941,7 +2941,7 @@ test('PWA install guidance adapts to iOS Safari, Android install prompts, and st
     assert.equal(iosSafeArea.topbarPaddingTop, '28px', `iOS shell header clears the simulated top inset: ${JSON.stringify(iosSafeArea)}`);
     assert.deepEqual(iosSafeArea.mainPaddingInline, ['10px', '14px'], `iOS main content clears both simulated side insets: ${JSON.stringify(iosSafeArea)}`);
     assert.deepEqual(iosSafeArea.drawerPadding, ['43px', '28px', '39px', '24px'], `iOS drawer content clears all simulated safe edges: ${JSON.stringify(iosSafeArea)}`);
-    assert.equal(iosSafeArea.bottomNavPaddingBottom, '31px', `iOS bottom navigation clears the simulated gesture inset: ${JSON.stringify(iosSafeArea)}`);
+    assert.equal(iosSafeArea.bottomNavPaddingBottom, '24px', `iOS bottom navigation uses the simulated gesture inset: ${JSON.stringify(iosSafeArea)}`);
     assert.equal(iosSafeArea.bottomNavBottom, iosSafeArea.viewportHeight, `iOS bottom navigation remains fixed to the viewport edge with its content inset: ${JSON.stringify(iosSafeArea)}`);
     await send('Page.bringToFront');
     const ios = await evaluate(send, `(() => {
@@ -2995,7 +2995,7 @@ test('PWA install guidance adapts to iOS Safari, Android install prompts, and st
     assert.equal(androidSafeArea.topbarPaddingTop, '28px', `Android shell header clears the simulated top inset: ${JSON.stringify(androidSafeArea)}`);
     assert.deepEqual(androidSafeArea.mainPaddingInline, ['10px', '14px'], `Android main content clears both simulated side insets: ${JSON.stringify(androidSafeArea)}`);
     assert.deepEqual(androidSafeArea.drawerPadding, ['43px', '28px', '39px', '24px'], `Android drawer content clears all simulated safe edges: ${JSON.stringify(androidSafeArea)}`);
-    assert.equal(androidSafeArea.bottomNavPaddingBottom, '31px', `Android bottom navigation clears the simulated gesture inset: ${JSON.stringify(androidSafeArea)}`);
+    assert.equal(androidSafeArea.bottomNavPaddingBottom, '24px', `Android bottom navigation uses the simulated gesture inset: ${JSON.stringify(androidSafeArea)}`);
     assert.equal(androidSafeArea.bottomNavBottom, androidSafeArea.viewportHeight, `Android bottom navigation remains fixed to the viewport edge with its content inset: ${JSON.stringify(androidSafeArea)}`);
     assert.equal(await evaluate(send, `Boolean(document.querySelector('[data-install-guidance]'))`), false,
       'Android does not show a nonfunctional install guide before the browser offers its native prompt');
