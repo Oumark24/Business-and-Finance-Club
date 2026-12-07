@@ -715,6 +715,13 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 
 **Do not:** add external chart libraries, remote icons, or a second sheet layer.
 
+## Globe branch-only bounded note — skeleton shimmer duration tokenization (2026-12-06)
+
+This isolated follow-up is not a numbered queue task and does not change the next READY task (Task 37). Its scope is limited to:
+- Add `--duration-skeleton-shimmer: 1.4s` in `src/styles/tokens.css` and reference it from `.empty.is-loading::before` in `src/styles/motion.css`, preserving the existing cadence.
+- Add `tests/skeleton-motion-token.test.mjs` to assert the token, its consumption, and the one-iteration system and Look Studio reduced-motion safeguards.
+- Record the clean-base comparison and exact verification in `QA_CHECKLIST.md`; the full-suite failure set was checked against detached base `d3d43d262e055f166077cde09af58fa6eefcb038`.
+
 ### Task 37 — Complete PWA viewport and browser-chrome metadata (**READY**)
 
 **Goal:** Match the entry document's viewport and initial browser-chrome metadata to `DESIGN.md` §1.4, while keeping runtime theme-color synchronization correct.

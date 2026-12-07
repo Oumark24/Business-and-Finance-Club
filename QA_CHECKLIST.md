@@ -454,3 +454,34 @@ Scope: page-heading system on all eight pages, shared empty-state component (12 
 - [x] Delivered as commit `144e37b`, pushed normally to `main`; the naturally triggered Pages workflow [47512685177](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47512685177) completed with **success** (build + full test suite + deploy). No workflow was edited, retried, cancelled, or manually dispatched.
 - [x] Live Pages entry fetched 2026-12-05: <https://oumark24.github.io/Business-and-Finance-Club/> serves `assets/index-CymCaude.js` + `assets/index-ByIUrEHt.css`, matching the local `dist` build of `144e37b` exactly.
 - [x] This evidence paragraph is a docs-only diff (no product file changed vs `144e37b`); its push will trigger a fresh CI run on identical product code.
+
+## Globe branch verification — skeleton shimmer duration token (2026-12-06)
+
+### Bounded scope
+
+- [x] Added `--duration-skeleton-shimmer: 1.4s` in `src/styles/tokens.css` and replaced the hard-coded duration in `.empty.is-loading::before` with that token in `src/styles/motion.css`; the cadence remains 1.4 seconds.
+- [x] Added `tests/skeleton-motion-token.test.mjs` for the token value, animation use, and one-iteration system and Look Studio reduced-motion safeguards. No unrelated application code or dependency manifests changed.
+
+### Baseline comparison and verification
+
+- [x] Clean comparison worktree `/workspace/.worktrees/globe-baseline-d3d43d` is detached at base `d3d43d262e055f166077cde09af58fa6eefcb038` with empty `git status --porcelain`; `npm ci` succeeded there without tracked changes.
+- [x] On the clean base, full `npm test` exited 1: **389 tests, 376 passed, 13 failed**. On Globe, full `npm test` exited 1: **390 tests, 377 passed, 13 failed**. The only additional named result on Globe is the passing `loading-skeleton shimmer honors the canonical motion contract` regression; the failure delta is **0**.
+- [x] Focused `node --test tests/skeleton-motion-token.test.mjs`: **1/1 passed**.
+- [x] `npm run verify:build`: passed; validated the canonical Svelte entry, five application assets, Pages base `/Business-and-Finance-Club/`, and no backend connectors in the public bundle. The build emitted three non-blocking Svelte accessibility warnings for section elements using `tabpanel`/`dialog` roles in `BusinessPage.svelte` and `BottomSheet.svelte`.
+- [x] `git diff --check`: clean after this QA update.
+
+### Existing baseline failures (same names on base and Globe)
+
+1. `mobile bottom-navigation labels retain the 12px text floor at phone widths`
+2. `mobile menu button keeps a 44px minimum touch target at narrow phone widths`
+3. `every route shares one flat canvas while the Look Studio art control still reaches the root`
+4. `default app typography separates Manrope headings and financial figures from DM Sans body text`
+5. `financial headline scale and standard easing match the Dark Editorial specification`
+6. `shared route page titles preserve the specified responsive 36–48px range`
+7. `primary buttons keep the specified vertical and horizontal padding`
+8. `shared styles carry no pre-redesign palette remnants`
+9. `toasts mirror action feedback at the top center without covering navigation`
+10. `PWA install guidance adapts to iOS Safari, Android install prompts, and standalone mode`
+11. `an inboard horizontal swipe opens a dimmed overlay while the app stays in place`
+12. `choosing the already-active page inside the drawer closes it without adding history`
+13. `the shared learning flow appears before the single balance hero containing both balances`

@@ -131,6 +131,7 @@
   --duration-standard: 180ms;
   --duration-emphasis: 240ms;
   --duration-expressive: 260ms;
+  --duration-skeleton-shimmer: 1.4s;
   --ease-standard: cubic-bezier(0.2, 0.75, 0.25, 1);
   --ease-emphasized: cubic-bezier(0.2, 0.8, 0.25, 1);
   --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
