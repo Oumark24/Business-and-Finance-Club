@@ -297,6 +297,65 @@ let currentBudget = null;
     </div>
     <span class="pill" id="role-pill">Member · local</span>
   </div>
+  <section class="mh-balance" aria-label="Fictional local balances">
+    <p class="mh-balance__label" id="wallet-label">Local wallet · fictional balance</p>
+    <p class="mh-balance__value tnum" id="wallet-balance">◈1,500.00</p>
+    <p class="mh-balance__caption" id="wallet-caption">Fictional Orbs saved only in this browser</p>
+    <p class="mh-balance__detail"><span id="savings-label">Local savings</span><strong class="tnum" id="savings-balance">◈0.00</strong><span id="savings-caption">Fictional practice balance · not a real account</span></p>
+    <div class="mh-budget" aria-labelledby="overview-budget-title">
+      <div class="mh-budget__head">
+        <span class="mh-budget__label" id="overview-budget-title">Monthly bills</span>
+        <span class="mh-budget__value tnum" id="overview-budget-share">Loading estimate</span>
+      </div>
+      <div class="mh-budget__track" id="overview-budget-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Monthly bills compared with take-home pay">
+        <span class="mh-budget__fill" id="overview-budget-fill" data-state="within" style="width: 0%"></span>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel overview-recent-activity" id="overview-recent-activity" aria-labelledby="overview-recent-activity-title">
+    <div class="overview-block-heading">
+      <p class="overview-block-kicker">YOUR LOCAL ACTIVITY</p>
+      <h2 id="overview-recent-activity-title">Recent activity</h2>
+      <p class="overview-block-copy">A quick look at the latest practice changes for this profile.</p>
+    </div>
+    <div id="overview-recent-activity-list"></div>
+  </section>
+
+  <section class="overview-area-previews" id="overview-area-previews" aria-labelledby="overview-area-previews-title">
+    <div class="overview-block-heading">
+      <p class="overview-block-kicker">KEEP EXPLORING</p>
+      <h2 id="overview-area-previews-title">Your next areas</h2>
+      <p class="overview-block-copy">Small previews from the same browser-local learning profile.</p>
+    </div>
+    <div class="overview-area-previews__grid">
+      <article class="overview-area-preview overview-area-preview--savings" aria-labelledby="overview-savings-preview-title">
+        <div class="overview-area-preview__identity">
+          <span class="overview-area-preview__mark" aria-hidden="true">S</span>
+          <div>
+            <p class="overview-area-preview__eyebrow">SAVINGS</p>
+            <h3 id="overview-savings-preview-title">Savings practice</h3>
+          </div>
+        </div>
+        <p class="overview-area-preview__value tnum" id="overview-savings-preview-value">◈0.00</p>
+        <p class="overview-area-preview__note" id="overview-savings-preview-note">Fictional savings in this browser.</p>
+        <button class="btn btn-secondary" type="button" data-portal-target="savings">Explore Savings</button>
+      </article>
+      <article class="overview-area-preview overview-area-preview--investing" aria-labelledby="overview-investing-preview-title">
+        <div class="overview-area-preview__identity">
+          <span class="overview-area-preview__mark" aria-hidden="true">I</span>
+          <div>
+            <p class="overview-area-preview__eyebrow">INVESTING</p>
+            <h3 id="overview-investing-preview-title">Classroom market</h3>
+          </div>
+        </div>
+        <p class="overview-area-preview__value tnum" id="overview-investing-preview-value">◈0.00</p>
+        <p class="overview-area-preview__note" id="overview-investing-preview-note">No practice shares yet.</p>
+        <button class="btn btn-secondary" type="button" data-portal-target="investing">Explore Investing</button>
+      </article>
+    </div>
+  </section>
+
   <nav class="overview-section-nav" aria-label="Overview sections">
     <a class="btn btn-secondary" href="#shared-scenario-title">Shared scenarios</a>
     <a class="btn btn-secondary" href="#economy-title">Monthly cash flow</a>
@@ -452,22 +511,6 @@ let currentBudget = null;
         <p class="shared-scenario-outcome-note">This repeatable twist belongs to the selected profile, choice, and opportunity response. Save a different plan to try another path.</p>
       </section>
     {/if}
-  </section>
-
-  <section class="mh-balance" aria-label="Fictional local balances">
-    <p class="mh-balance__label" id="wallet-label">Local wallet · fictional balance</p>
-    <p class="mh-balance__value tnum" id="wallet-balance">◈1,500.00</p>
-    <p class="mh-balance__caption" id="wallet-caption">Fictional Orbs saved only in this browser</p>
-    <p class="mh-balance__detail"><span id="savings-label">Local savings</span><strong class="tnum" id="savings-balance">◈0.00</strong><span id="savings-caption">Fictional practice balance · not a real account</span></p>
-    <div class="mh-budget" aria-labelledby="overview-budget-title">
-      <div class="mh-budget__head">
-        <span class="mh-budget__label" id="overview-budget-title">Monthly bills</span>
-        <span class="mh-budget__value tnum" id="overview-budget-share">Loading estimate</span>
-      </div>
-      <div class="mh-budget__track" id="overview-budget-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="Monthly bills compared with take-home pay">
-        <span class="mh-budget__fill" id="overview-budget-fill" data-state="within" style="width: 0%"></span>
-      </div>
-    </div>
   </section>
 
   <section class="panel economy-card" aria-labelledby="economy-title">
