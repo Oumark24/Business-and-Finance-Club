@@ -499,3 +499,26 @@ test('onboarding choices and sidebar navigation expose full interactive states',
   assert.match(onboarding, /\.onboarding-option:has\(input:focus-visible\)\s*\{[^}]*--color-focus-ring/, 'keyboard focus on choices is visible');
   assert.match(css, /\.nav-tab\[aria-current="page"\]::before\s*\{[^}]*background:\s*var\(--color-accent\)/, 'the sidebar active tab keeps a copper indicator');
 });
+
+test('accessibility media variants preserve focus, opaque fallbacks, and selected state', () => {
+  const motion = readProjectFile('src/styles/motion.css');
+  const accessibility = readProjectFile('src/styles/accessibility.css');
+  const lookStudio = readProjectFile('src/styles/look-studio.css');
+
+  assert.match(motion, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?html\s*\{[^}]*scroll-behavior:\s*auto/s, 'system reduced motion should disable smooth scrolling');
+  assert.match(accessibility, /:root\[data-look-motion="reduced"\][\s\S]*?animation(?:-name)?\s*:\s*none\s*!important/i, 'Look Studio reduced motion should remove nonessential animation');
+  assert.match(lookStudio, /@media\s*\(prefers-reduced-motion:\s*no-preference\)[\s\S]*?\.look-tab:active/, 'Look Studio press motion should be opt-in to motion preference');
+
+  assert.match(accessibility, /@media\s*\(prefers-reduced-transparency:\s*reduce\)[\s\S]*?background-image:\s*none\s*!important/s, 'reduced transparency should remove atmospheric images');
+  assert.match(lookStudio, /prefers-reduced-transparency:\s*reduce[\s\S]*?\.look-preview-art[\s\S]*?background-image:\s*none\s*!important/s, 'reduced transparency should remove Look Studio preview art');
+  assert.match(lookStudio, /prefers-reduced-transparency:\s*reduce[\s\S]*?\.look-preview-art::before[\s\S]*?display:\s*none\s*!important/s, 'reduced transparency should remove decorative preview art');
+  assert.match(accessibility, /prefers-reduced-transparency:\s*reduce[\s\S]*?backdrop-filter:\s*none\s*!important/s, 'reduced transparency should remove blur');
+
+  assert.match(accessibility, /@media\s*\(prefers-contrast:\s*more\)[\s\S]*?--color-border-strong:\s*rgba\([^;]+0\.58\)/s, 'increased contrast should strengthen dark-theme borders');
+  assert.match(accessibility, /prefers-contrast:\s*more[\s\S]*?--color-text-muted:\s*#d2d9e5/s, 'increased contrast should strengthen dark-theme muted text');
+  assert.match(accessibility, /prefers-contrast:\s*more[\s\S]*?--color-border-strong:\s*rgba\([^;]+0\.56\)/s, 'increased contrast should strengthen light-theme borders');
+
+  assert.match(accessibility, /@media\s*\(forced-colors:\s*active\)[\s\S]*?focus-visible[\s\S]*?outline:\s*3px\s+solid\s+Highlight/s, 'forced colors should retain a visible keyboard focus ring');
+  assert.match(accessibility, /forced-colors:\s*active[\s\S]*?\[aria-current="page"\][\s\S]*?border[^;]*Highlight/s, 'forced colors should preserve current navigation state');
+  assert.match(accessibility, /forced-colors:\s*active[\s\S]*?\[aria-selected="true"\][\s\S]*?border[^;]*Highlight/s, 'forced colors should preserve selected control state');
+});
