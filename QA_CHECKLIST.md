@@ -673,3 +673,9 @@ Scope: page-heading system on all eight pages, shared empty-state component (12 
 - [x] Verification: full `tests/design-system.test.mjs` **28/28** (was 26/28) — all six recorded design-system baseline failures are now resolved; `npm run verify:build` passed; `git diff --check` clean.
 - [ ] Follow-up (new, recorded in TODO.md): 6 neutral-gray rgba literals in pages.css/look-studio.css (see TODO for line refs) would fail audi's added gray-literal clause; fix in a separate slice if adopted for Globe.
 - [ ] Remaining baseline failure after this slice (1): `the shared learning flow appears before the single balance hero containing both balances` (`tests/shared-scenario-overview.test.mjs`) — investigation next.
+
+## Globe branch verification — Overview ordering test aligned with balance-first (2026-12-06)
+
+- [x] Root cause: `tests/shared-scenario-overview.test.mjs` still asserted the scenario-first contract from `14116e5`; `d3d43d2` (the owner's later Home-reorder decision on this branch) moved the `.mh-balance` hero first and updated its sibling tests but not this one. SSR-render debug confirmed the production order (hero precedes the card) matches `d3d43d2` and DESIGN.md's "make the current fictional Orbs balance the main anchor".
+- [x] Fix: test-side only — the ordering assertion is inverted to the current contract (hero first, learning flow after), the supersession is documented in a comment citing `d3d43d2`, DESIGN.md, and the sibling `overview-section-navigation` contract, and the test is renamed accordingly. Presence, single-hero, and both-balances assertions unchanged.
+- [x] Verification: full `tests/shared-scenario-overview.test.mjs` **6/6**; `npm run verify:build` passed; `git diff --check` clean. **All 12 recorded baseline failures are now addressed** — full-suite re-baseline follows this slice.
