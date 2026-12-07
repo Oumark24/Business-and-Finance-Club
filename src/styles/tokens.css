@@ -219,6 +219,16 @@
   --layer-dialog: 100;
   --layer-toast: 110;
 
+  /* Component-scoped layers consumed by the adopted shell stylesheets
+     (sticky top bar, bottom tab bar, bottom sheets, toasts). Same source as
+     the --layer-* baseline above but on the shell's own scale: the nav drawer
+     (z-index: 50) stays above toasts, and a toast rides just above a sheet. */
+  --z-sticky: 20;
+  --z-tabbar: 30;
+  --z-scrim: 40;
+  --z-sheet: 45;
+  --z-toast: 46;
+
   --light-ambient-blue: rgba(105, 144, 220, 0.16);
   --light-ambient-violet: rgba(149, 123, 221, 0.12);
   --light-ambient-teal: rgba(96, 190, 177, 0.10);
