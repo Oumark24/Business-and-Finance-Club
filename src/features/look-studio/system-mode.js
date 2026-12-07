@@ -8,7 +8,9 @@
 
 const THEME_COLOR_BY_MODE = Object.freeze({
   light: '#f2f2f7',
-  dark: '#000000'
+  // Dark chrome follows the deep-navy design canvas (--color-canvas), matching
+  // the static tags in index.html and the manifest; never pure black.
+  dark: '#080d18'
 });
 
 function schemeMediaList(doc) {

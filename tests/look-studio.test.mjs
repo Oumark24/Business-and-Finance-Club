@@ -672,7 +672,7 @@ test('browser theme-color follows the applied document look but never the previe
   });
   const cleanup = mountLookStudio({ root, storage, matchMedia: () => mediaQuery(false) });
   try {
-    assert.equal(themeMeta.getAttribute('content'), '#000000', 'the dark document look drives dark browser chrome');
+    assert.equal(themeMeta.getAttribute('content'), '#080d18', 'the dark document look drives dark browser chrome from the design canvas');
 
     const scope = window.document.querySelector('[data-look-scope]');
     scope.value = 'overview';
@@ -680,11 +680,11 @@ test('browser theme-color follows the applied document look but never the previe
     assert.equal(root.dataset.lookResolvedMode, 'dark', 'the document keeps its own resolved mode');
     assert.equal(window.document.querySelector('[data-look-preview-canvas]').dataset.lookResolvedMode, 'light',
       'the preview resolves the overview override');
-    assert.equal(themeMeta.getAttribute('content'), '#000000', 'the preview canvas must not clobber browser chrome');
+    assert.equal(themeMeta.getAttribute('content'), '#080d18', 'the preview canvas must not clobber browser chrome');
 
     scope.value = 'global';
     scope.dispatchEvent(new window.Event('change', { bubbles: true }));
-    assert.equal(themeMeta.getAttribute('content'), '#000000');
+    assert.equal(themeMeta.getAttribute('content'), '#080d18');
   } finally {
     cleanup();
     window.happyDOM.abort();
