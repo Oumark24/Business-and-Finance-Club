@@ -14,6 +14,15 @@ let vite;
 let browserWindow;
 let originalGlobals;
 let cacheDir;
+// The exact stylesheet text injected into the document, so assertions can bind
+// to the canonical token values in tokens.css instead of a second literal.
+let injectedStylesheetText = '';
+
+function canonicalScrimValue() {
+  // tokens.css owns the scrim color; the dark :root block is the default canvas.
+  const match = injectedStylesheetText.match(/^:root\s*\{[^}]*?--color-scrim:\s*([^;]+);/m);
+  return match?.[1]?.trim() ?? null;
+}
 
 function dispatchTouch(target, type, point, touches = [point]) {
   const event = new browserWindow.Event(type, { bubbles: true, cancelable: true });
@@ -72,8 +81,9 @@ before(async () => {
     logLevel: 'silent'
   });
   const style = browserWindow.document.createElement('style');
-  style.textContent = (await Promise.all(['tokens.css', 'shell.css', 'responsive.css']
+  injectedStylesheetText = (await Promise.all(['tokens.css', 'shell.css', 'responsive.css']
     .map((name) => readFile(join(projectRoot, 'src/styles', name), 'utf8')))).join('\n');
+  style.textContent = injectedStylesheetText;
   browserWindow.document.head.append(style);
   const { render } = await vite.ssrLoadModule('svelte/server');
   const { default: ProductApp } = await vite.ssrLoadModule('/src/AuthenticatedApp.svelte');
@@ -184,7 +194,9 @@ test('an inboard horizontal swipe opens a dimmed overlay while the app stays in 
   assert.ok(['', 'none'].includes(browserWindow.getComputedStyle(topbar).transform), 'opening does not push the top bar sideways');
   assert.ok(['', 'none'].includes(browserWindow.getComputedStyle(page).transform), 'the current page remains in place under the drawer');
   assert.ok(['', 'none'].includes(browserWindow.getComputedStyle(bottomNav).transform), 'the quick navigation remains in place under the drawer');
-  assert.equal(browserWindow.getComputedStyle(backdrop).backgroundColor, 'rgba(0, 0, 0, 0.6)', 'a scrim dims the app beneath the overlay');
+  const scrim = canonicalScrimValue();
+  assert.ok(scrim, 'tokens.css defines the canonical --color-scrim token');
+  assert.equal(browserWindow.getComputedStyle(backdrop).backgroundColor, scrim, 'a scrim dims the app beneath the overlay using the canonical --color-scrim token');
 
   const cancelledDrawerTouch = touch(4, 160, 120);
   dispatchTouch(nav, 'touchcancel', cancelledDrawerTouch, []);

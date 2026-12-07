@@ -583,3 +583,20 @@ Scope: page-heading system on all eight pages, shared empty-state component (12 
 - [x] Full `npm test` (serialized, complete output captured): **393 tests, 381 passed, 12 failed, zero skipped** — the 12 failure names are identical to the recorded baseline at `d04e53a`, so there are **no new failures**. The two added tests account for the 391 → 393 delta.
 - [x] A first full-suite run reported **13 failures**, but the extra failure did not reproduce in the captured full rerun above or in any isolated file rerun; the first run's output had been truncated by a `tail` pipe so its name could not be recovered. Consistent with the historically documented real-Chromium/DevTools contention flake class in `tests/mobile-savings-geometry.test.mjs`, it is recorded as transient and not a regression; no retry loop was entered.
 - [ ] Physical iOS/Android, real assistive-technology, other-engine, and live-Pages DOM checks remain unverified, as before.
+
+
+## Globe branch verification — drawer scrim test bound to the canonical token (2026-12-06)
+
+### Defect and fix (test-only)
+
+- [x] Production verified correct first: the drawer backdrop (`src/styles/responsive.css` `.nav-backdrop:not([hidden])`), dialog scrim (`components.css`), and page scrim (`pages.css`) all use `var(--color-scrim)`; `tokens.css` dark `:root` defines `--color-scrim: rgba(2, 5, 12, 0.64)`. The recorded baseline failure `an inboard horizontal swipe opens a dimmed overlay while the app stays in place` failed only on the stale hard-coded test literal `rgba(0, 0, 0, 0.6)` in `tests/nav-gestures.test.mjs`.
+- [x] Fix: the test now parses the dark `:root` `--color-scrim` declaration from the tokens.css text it already injects into the document and asserts the computed backdrop color against that token value. No production file changed; the dim-scrim behavioral assertion is intact (not deleted, commented out, or weakened) and is now immune to future token drift. A missing token makes the test fail loudly (`assert.ok(scrim, …)`).
+
+### Verification
+
+- [x] `node --test --test-concurrency=1 tests/nav-gestures.test.mjs`: **4/4 passed, zero skipped** — both previously failing nav-gestures baseline tests now pass. The second one (`choosing the already-active page inside the drawer closes it without adding history`) has no scrim dependency; its failure was a heap-pressure cascade in the shared happy-dom process caused by the stale scrim assertion's large element-diff failure output (the file's own comment warns about this failure mode), so it is recorded as cleared by the same fix rather than independently repaired.
+- [x] Combined rerun `node --test --test-concurrency=1 tests/nav-gestures.test.mjs tests/shared-scenario-overview.test.mjs`: 9/10 — only `the shared learning flow appears before the single balance hero containing both balances` (its own separate baseline item) still fails.
+- [x] `npm run verify:build`: passed (canonical Svelte entry, five application assets, `/Business-and-Finance-Club/` Pages base, no backend connectors).
+- [x] `git diff --check`: clean.
+- [x] Updated remaining-baseline list after this slice (10): the eight named `tests/design-system.test.mjs` failures; `PWA install guidance adapts to iOS Safari, Android install prompts, and standalone mode` (`tests/mobile-savings-geometry.test.mjs`); `the shared learning flow appears before the single balance hero containing both balances` (`tests/shared-scenario-overview.test.mjs`). Full-suite re-verification of the new 10-failure baseline is deferred to the next milestone run rather than run per-slice (memory-limited shared machine).
+- [ ] Physical iOS/Android, real assistive-technology, other-engine, and live-Pages DOM checks remain unverified, as before.
