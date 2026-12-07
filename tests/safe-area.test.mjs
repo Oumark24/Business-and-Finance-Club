@@ -143,7 +143,7 @@ test('sticky header and document scrolling account for the top and side insets',
   assert.equal(publicRail.get('top'), 'calc(92px + var(--safe-area-top))');
   assert.equal(publicRail.get('max-height'), 'calc(100vh - 112px - var(--safe-area-top) - var(--safe-area-bottom))');
   assert.ok(mobileHtml.some((block) => /scroll-padding-block-start:\s*calc\(78px\s*\+\s*var\(--safe-area-top\)\)/.test(block)), 'mobile anchor scrolling should preserve the existing header clearance plus the top inset');
-  assert.match(responsive, /main\.wrap\s*\{[^}]*padding-block:\s*22px\s+calc\(48px\s*\+\s*var\(--tabbar-total\)\s*\+\s*var\(--space-4\)\)/s, 'main content should reserve the tabbar and its safe-area inset');
+  assert.match(responsive, /main\.wrap\s*\{[^}]*padding-block:\s*22px\s+calc\(48px\s*\+\s*var\(--layout-mobile-bottom-space\)\s*\+\s*var\(--space-4\)\)/s, 'main content should reserve the tabbar and its safe-area inset');
 });
 
 test('mobile drawer and bottom navigation keep controls inside all relevant safe edges', () => {

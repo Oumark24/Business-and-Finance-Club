@@ -32,7 +32,7 @@
   display: inline-flex;
   grid-column: 2;
   min-width: 0;
-  min-height: 44px;
+  min-height: var(--touch-min);
   align-items: center;
   justify-self: center;
   color: var(--color-text);

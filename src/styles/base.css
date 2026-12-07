@@ -33,21 +33,20 @@ body {
 }
 
 :where(h1, h2, h3, h4, .dashboard-head h1, .admin-header h1, .section-title h2, .look-studio-head h1) {
-  font-family: var(--look-font-family, var(--font-ui));
+  font-family: var(--font-display);
 }
 
-:where(.tabular-data, .amount-value, .balance-amount, .market-price, .activity-amount, .position-row > strong, .economy-clock-stat strong, .economy-metric dd, .business-pnl-row dd, .business-history-row strong) {
-  font-family: var(--look-font-family, var(--font-ui));
+:where(.tabular-data, .amount-value, .balance-amount, .admin-metric-value, .market-price, .activity-amount, .position-row > strong, .economy-clock-stat strong, .economy-metric dd, .business-pnl-row dd, .business-history-row strong) {
+  font-family: var(--font-financial);
   font-variant-numeric: tabular-nums lining-nums;
 }
 
-:where(.admin-metric-value) {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums lining-nums;
-}
-
-:root[data-look-typography="system"] :where(h1, h2, h3, h4, .dashboard-head h1, .admin-header h1, .section-title h2, .look-studio-head h1, .tabular-data, .amount-value, .balance-amount, .market-price, .activity-amount, .position-row > strong, .economy-clock-stat strong, .economy-metric dd, .business-pnl-row dd, .business-history-row strong) {
-  font-family: var(--look-font-family, var(--font-system));
+/* Look Studio's typography option swaps the brand faces for the system stack
+   by remapping the display/financial tokens at the root, so every consumer
+   follows the setting. */
+:root[data-look-typography="system"] {
+  --font-display: var(--look-font-family, var(--font-system));
+  --font-financial: var(--look-font-family, var(--font-system));
 }
 
 #app {

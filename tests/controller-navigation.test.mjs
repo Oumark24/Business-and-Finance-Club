@@ -2161,7 +2161,8 @@ test('system appearance resolves through the OS scheme on load and syncs browser
   root = browserWindow.document.documentElement;
   assert.equal(root.dataset.lookResolvedMode, 'dark', 'a dark OS scheme resolves the night look on load');
   assert.equal(root.dataset.lookLight, 'night');
-  assert.equal(browserWindow.document.querySelector('meta[name="theme-color"]')?.getAttribute('content'), '#000000');
+  // Dark chrome follows the design canvas (#080d18), matching the static tags.
+  assert.equal(browserWindow.document.querySelector('meta[name="theme-color"]')?.getAttribute('content'), '#080d18');
 
   // Restore the shared look storage so later tests keep their fixtures.
   const restored = loadPreferences(browserWindow.localStorage);

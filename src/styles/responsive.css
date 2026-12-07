@@ -24,6 +24,9 @@
   #new-profile-button,
   #reset-demo-button {
     padding: 8px;
+    /* Compact icon buttons must keep the 44px touch floor at every width. */
+    min-width: var(--touch-min);
+    min-height: var(--touch-min);
   }
 
   .demo-persona-select {

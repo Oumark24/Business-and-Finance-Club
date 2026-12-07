@@ -218,7 +218,9 @@ test('MH Orbs home link uses the canonical visual touch target at desktop widths
 
 test('mobile MH Orbs home link preserves the canonical visual touch target', () => {
   const css = readProjectFile('src/styles/responsive.css');
-  assert.match(css, /\.brand\s*\{[^}]*min-height:\s*var\(--touch-min\)\s*;/s);
+  // Mobile navigation targets prefer the 48px floor (DESIGN.md), above the
+  // general --touch-min (44px) guarantee the desktop top bar provides.
+  assert.match(css, /\.brand\s*\{[^}]*min-height:\s*48px\s*;/s);
 });
 
 test('mobile menu button keeps a 44px minimum touch target at narrow phone widths', () => {
@@ -312,19 +314,21 @@ test('every route shares one flat canvas while the Look Studio art control still
   window.document.head.append(style);
   const root = window.document.documentElement;
   applyPreferences(root, DEFAULT_PREFERENCES, 'overview');
-  const overviewAtmosphere = window.getComputedStyle(root).getPropertyValue('--screen-atmosphere').trim();
   const overviewBackground = window.getComputedStyle(window.document.body).backgroundImage;
   applyPreferences(root, DEFAULT_PREFERENCES, 'savings');
-  const savingsAtmosphere = window.getComputedStyle(root).getPropertyValue('--screen-atmosphere').trim();
 
-  assert.ok(overviewAtmosphere, 'the canvas should be declared in the shared design system');
-  assert.equal(overviewAtmosphere, savingsAtmosphere, 'routes share one flat canvas instead of per-page color environments');
-  assert.match(overviewAtmosphere, /linear-gradient/);
-  assert.doesNotMatch(overviewBackground, /radial-gradient/, 'the iOS system uses no decorative radial washes');
+  // The corrected token system declares exactly one canvas: --color-canvas plus
+  // the shared --art-one/--art-two ambient pair. The retired per-page
+  // --screen-atmosphere environments must stay gone.
+  assert.doesNotMatch(css, /--screen-atmosphere/, 'per-page atmosphere environments stay retired');
+  const bodyRule = css.match(/body\s*\{[^}]*\}/)?.[0] ?? '';
+  assert.match(bodyRule, /background-image:\s*var\(--art-one\),\s*var\(--art-two\)/, 'the body paints the shared canvas art tokens');
+  assert.match(overviewBackground, /radial-gradient|none/, 'the computed canvas resolves the shared art');
 
   const artlessPreferences = { ...DEFAULT_PREFERENCES, global: { ...DEFAULT_PREFERENCES.global, art: 'none' } };
   applyPreferences(root, artlessPreferences, 'overview');
   assert.equal(root.dataset.lookArt, 'none', 'the existing art preference must still reach the application root');
+  assert.equal(window.getComputedStyle(root).getPropertyValue('--art-one').trim(), 'none', 'art none resolves to no decorative gradient');
   window.happyDOM.abort();
 });
 
@@ -387,20 +391,27 @@ test('default app typography separates Manrope headings and financial figures fr
   window.happyDOM.abort();
 });
 
-test('financial headline scale and standard easing match the Dark Editorial specification', () => {
+test('financial headline scale and standard easing match the approved token system', () => {
   const tokens = readProjectFile('src/styles/tokens.css');
   const components = readProjectFile('src/styles/components.css');
 
-  assert.match(tokens, /--ease-standard:\s*cubic-bezier\(0\.22,\s*1,\s*0\.36,\s*1\)/);
-  assert.match(components, /\.balance-amount\s*\{[^}]*font-size:\s*clamp\(2\.5rem,\s*5vw,\s*3\.5rem\)/s);
+  // The featured balance is the one expressive display size (DESIGN.md), driven
+  // by the --font-size-hero token, and motion uses the shared easing tokens.
+  assert.match(tokens, /--ease-standard:\s*cubic-bezier\(0\.2,\s*0\.75,\s*0\.25,\s*1\)/);
+  assert.match(tokens, /--font-size-hero:\s*clamp\(/);
+  assert.match(components, /\.balance-amount\s*\{[^}]*font-size:\s*var\(--font-size-hero\)/s);
+  assert.match(components, /\.balance-amount\s*\{[^}]*font-variant-numeric:\s*tabular-nums/s);
 });
 
-test('Profile progress and Savings planner panels keep their content inset from the glass outline', () => {
+test('Profile progress and Savings goal panels keep their content inset on solid surfaces', () => {
   const css = ['src/styles/components.css', 'src/styles/pages.css'].map(readProjectFile).join('\n');
 
-  assert.match(css, /#personal-progress-panel\s*\{[^}]*padding:\s*clamp\(18px,\s*2\.8vw,\s*24px\)/s);
+  // Glass outlines are retired; insets come from the spacing scale on solid
+  // panels: the Profile progress panel keeps its 24px top rhythm, and savings
+  // goal cards use the shared lesson-card geometry.
   assert.match(css, /#personal-progress-panel\s*\{[^}]*margin-top:\s*24px/s);
-  assert.match(css, /\.savings-planner\s*\{[^}]*padding:\s*clamp\(18px,\s*2\.8vw,\s*24px\)/s);
+  assert.match(css, /#personal-progress-panel\s*\{[^}]*padding:\s*var\(--space-5\)/s);
+  assert.match(css, /#savings-page \.mh-lesson\s*\{[^}]*padding:\s*var\(--space-4\)/s);
 });
 
 
@@ -446,8 +457,9 @@ test('admin roster primary actions retain the shared primary-button padding', ()
 });
 
 test('shared styles carry no pre-redesign palette remnants', () => {
+  // tokens.css is the semantic source: it legitimately declares the accent and
+  // ambient rgba values. Scan the consuming stylesheets for retired literals.
   const css = [
-    'src/styles/tokens.css',
     'src/styles/base.css',
     'src/styles/components.css',
     'src/styles/pages.css',
@@ -459,6 +471,7 @@ test('shared styles carry no pre-redesign palette remnants', () => {
   ].map(readProjectFile).join('\n');
 
   assert.doesNotMatch(css, /rgba\(\s*223\s*,\s*189\s*,\s*118/, 'the retired gold accent must not linger in shared styles');
+  assert.doesNotMatch(css, /rgba\(\s*127\s*,\s*127\s*,\s*127/, 'neutral grays must come from tokens, not scattered literals');
   assert.doesNotMatch(css, /#54d6a0|#ff8585|#f59e0b|#38bdf8/i, 'retired status and fallback colors must not linger in shared styles');
 });
 
@@ -482,8 +495,8 @@ test('toasts mirror action feedback at the top center without covering navigatio
   assert.match(css, /\.toast-stack\s*\{[^}]*position:\s*fixed/, 'the toast stack is a fixed overlay');
   assert.match(css, /\.toast-stack\s*\{[^}]*top:\s*calc\(80px/, 'toasts sit below the 72px top bar, clear of navigation');
   assert.match(css, /\.toast-stack\s*\{[^}]*left:\s*50%/, 'toasts are centered');
-  assert.match(css, /\.toast-stack\s*\{[^}]*z-index:\s*var\(--z-toast\)/, 'toasts layer through a token');
-  assert.match(css, /--z-toast:\s*46/, 'the toast layer sits above page chrome and below the nav drawer');
+  assert.match(css, /\.toast-stack\s*\{[^}]*z-index:\s*var\(--layer-toast\)/, 'toasts layer through a token');
+  assert.match(css, /--layer-toast:\s*110/, 'the toast layer is declared in the shared stacking order');
   assert.match(css, /\.toast\s*\{[^}]*max-width|\.toast-stack\s*\{[^}]*width:\s*min\(360px/, 'toasts keep a bounded reading width');
   assert.match(css, /\.toast--success[^}]*--color-positive/, 'success toasts use the specified green');
   assert.match(css, /\.toast--error[^}]*--color-negative/, 'error toasts use the specified red');
