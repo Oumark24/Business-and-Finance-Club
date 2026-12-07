@@ -17,7 +17,7 @@ const styles = [
 
 export const STYLE_CATALOG = Object.freeze(styles.map((style) => Object.freeze(style)));
 export const STYLE_IDS = Object.freeze(STYLE_CATALOG.map(({ id }) => id));
-export const DEFAULT_STYLE_ID = 'liquid-glass';
+export const DEFAULT_STYLE_ID = 'minimalism';
 
 export const PAGE_IDS = Object.freeze([
   'overview',
