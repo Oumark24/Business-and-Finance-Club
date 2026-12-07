@@ -761,3 +761,17 @@ This isolated follow-up is not a numbered queue task and does not change the nex
 **Why no safe implementation is isolated now:** The highest-priority gap cannot be changed or verified without touching protected files, and the target preset ID is not in the corrected design docs. The mobile shell-shift/“More” note is not a safe substitute: Globe’s responsive styles and current navigation behavior contradict that stale note. The focused inboard-swipe test currently fails only on its stale hard-coded scrim expectation (`rgba(0, 0, 0, 0.6)` vs computed canonical token `rgba(2, 5, 12, 0.64)`); this is a test-maintenance issue, not a missing production behavior, so it remains unchanged and outside Task 38.
 
 **Do not:** change the overlapping files, create a new preset ID, alter saved data/schema, change the unresolved menu-control placement, or implement from superseded documentation.
+
+
+## Globe branch-only follow-up — define the mobile menu's minimum touch target (2026-12-06)
+
+**Canonical requirement:** `DESIGN.md` → “Motion, feedback, and accessibility” requires at least 44px targets for primary controls; `DESIGN_RULEBOOK.md` rule 13 aims for at least 44 × 44 CSS-pixel touch targets. The exact Globe baseline failure is `mobile menu button keeps a 44px minimum touch target at narrow phone widths`.
+
+**Bounded implementation:** `responsive.css` already sizes `.nav-toggle` from `var(--touch-min)`, but the token was absent from `tokens.css`, leaving computed width and height empty at phone width. Define the shared `--touch-min: 44px` token. Preserve the existing menu position, swipe/drawer behavior, and other functionality; do not edit the shared design-system test file.
+
+**Acceptance checks:**
+- `tests/mobile-menu-touch-target.test.mjs` verifies the actual resolved `.nav-toggle` width and height are each at least 44px at 390px viewport width; observe the test fail before the token change and pass after.
+- The existing named mobile-menu assertion in `tests/design-system.test.mjs` passes unchanged.
+- Run `npm test`, compare its failures with the recorded 13-failure baseline in `QA_CHECKLIST.md`, run `npm run verify:build`, and run `git diff --check`.
+
+**Boundary:** This does not choose or change the unresolved location of the accessible menu control, resize the bottom tab bar, or touch Audi’s worktree or `main`.

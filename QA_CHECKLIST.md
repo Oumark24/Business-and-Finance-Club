@@ -530,3 +530,27 @@ Scope: page-heading system on all eight pages, shared empty-state component (12 
 - [x] Post-push Actions check: GitHub returned no workflow runs for `globe/mh-orbs-design-system` after the push, so no Pages deployment was triggered and live Pages verification was not applicable. No workflow was manually dispatched or changed.
 
 **Next action:** Wait for Audi’s overlapping Look Studio files to be released, inspect the existing Globe preset registry, and proceed test-first only if an existing solid-first preset is unambiguous. Otherwise ask Oumar; do not guess or create a new style ID.
+
+
+## Globe branch-only verification — mobile menu touch target (2026-12-06)
+
+### Requirement and bounded change
+
+- [x] `DESIGN.md` → “Motion, feedback, and accessibility” requires at least 44px targets for primary controls; `DESIGN_RULEBOOK.md` rule 13 aims for at least 44 × 44 CSS-pixel touch targets. No menu placement change was authorized or made.
+- [x] The narrow-phone `.nav-toggle` declarations in `src/styles/responsive.css` referenced `var(--touch-min)`, but no definition existed in `src/styles/tokens.css`; computed width and height were empty. The test was added first and failed on the empty width. The smallest fix defines `--touch-min: 44px` in the shared token file.
+- [x] Added `tests/mobile-menu-touch-target.test.mjs`; left `tests/design-system.test.mjs` unchanged.
+
+### Focused and full verification
+
+- [x] Before the token change, the new regression failed as expected: `menu width should be at least 44px; got` (1 test, 0 passed). The existing named baseline assertion also reproduced the same empty-width failure before the fix.
+- [x] After the token change, `node --test --test-concurrency=1 tests/mobile-menu-touch-target.test.mjs`: **1/1 passed**; `node --test --test-concurrency=1 --test-name-pattern='mobile menu button keeps a 44px minimum touch target' tests/design-system.test.mjs`: **1/1 passed**.
+- [x] Fresh pre-change full-suite baseline: **390 tests, 377 passed, 13 failed**; the failure names match the existing list in the Task 37 baseline entry above. This change’s fresh full suite is recorded below.
+- [ ] Physical-phone, real screen-reader/assistive-technology, and other-browser-engine checks were not performed; the touch geometry check uses happy-dom CSS computation.
+
+
+### Exact final verification delta
+
+- [x] Fresh `npm test`: **391 tests, 379 passed, 12 failed, zero skipped**. Compared with the pre-change baseline (**390 tests, 377 passed, 13 failed**), the only removed failure is `mobile menu button keeps a 44px minimum touch target at narrow phone widths`; there are **no new failures**.
+- [x] The 12 remaining baseline failures are: `mobile bottom-navigation labels retain the 12px text floor at phone widths`; `every route shares one flat canvas while the Look Studio art control still reaches the root`; `default app typography separates Manrope headings and financial figures from DM Sans body text`; `financial headline scale and standard easing match the Dark Editorial specification`; `shared route page titles preserve the specified responsive 36–48px range`; `primary buttons keep the specified vertical and horizontal padding`; `shared styles carry no pre-redesign palette remnants`; `toasts mirror action feedback at the top center without covering navigation`; `PWA install guidance adapts to iOS Safari, Android install prompts, and standalone mode`; `an inboard horizontal swipe opens a dimmed overlay while the app stays in place`; `choosing the already-active page inside the drawer closes it without adding history`; and `the shared learning flow appears before the single balance hero containing both balances`.
+- [x] `npm run verify:build`: passed the production build and artifact check (canonical Svelte entry, five application assets, `/Business-and-Finance-Club/` Pages base, and no backend connectors). It emitted the three previously recorded non-blocking Svelte accessibility warnings: two `tabpanel` sections in `BusinessPage.svelte` and one `dialog` section in `BottomSheet.svelte`.
+- [x] `git diff --check`: clean on the final documented working tree.
