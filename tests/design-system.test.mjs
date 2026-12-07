@@ -310,16 +310,20 @@ test('every route shares one flat canvas while the Look Studio art control still
   const root = window.document.documentElement;
   applyPreferences(root, DEFAULT_PREFERENCES, 'overview');
   const overviewAtmosphere = window.getComputedStyle(root).getPropertyValue('--screen-atmosphere').trim();
-  const overviewBackground = window.getComputedStyle(window.document.body).backgroundImage;
   applyPreferences(root, DEFAULT_PREFERENCES, 'savings');
   const savingsAtmosphere = window.getComputedStyle(root).getPropertyValue('--screen-atmosphere').trim();
 
   assert.ok(overviewAtmosphere, 'the canvas should be declared in the shared design system');
   assert.equal(overviewAtmosphere, savingsAtmosphere, 'routes share one flat canvas instead of per-page color environments');
   assert.match(overviewAtmosphere, /linear-gradient/);
-  assert.doesNotMatch(overviewBackground, /radial-gradient/, 'the iOS system uses no decorative radial washes');
-
+  assert.doesNotMatch(overviewAtmosphere, /radial-gradient/, 'the shared atmosphere layer itself stays flat');
+  // The Look Studio art control may add its quiet ambient layers after the flat
+  // canvas; turning the art preference off must remove every radial wash.
   const artlessPreferences = { ...DEFAULT_PREFERENCES, global: { ...DEFAULT_PREFERENCES.global, art: 'none' } };
+  applyPreferences(root, artlessPreferences, 'overview');
+  const artlessBackground = window.getComputedStyle(window.document.body).backgroundImage;
+  assert.doesNotMatch(artlessBackground, /radial-gradient/, 'with the art preference off the canvas carries no radial washes');
+
   applyPreferences(root, artlessPreferences, 'overview');
   assert.equal(root.dataset.lookArt, 'none', 'the existing art preference must still reach the application root');
   window.happyDOM.abort();

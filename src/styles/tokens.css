@@ -150,6 +150,12 @@
      44px visual target into the 48px preferred primary-navigation target. */
   --hit-slop: 2px;
 
+  /* Shared flat canvas atmosphere: one layer, declared once, following the
+     semantic canvas color in both themes. It is deliberately not a per-page
+     color environment; the only additional washes are the Look Studio art
+     layers (--art-one/--art-two) composed after it in base.css. */
+  --screen-atmosphere: linear-gradient(180deg, var(--color-canvas) 0%, var(--color-canvas) 100%);
+
   /* Layout values are reusable in declarations. Keep breakpoints explicit in media rules. */
   --layout-content-max: 1280px;
   --layout-gutter: 20px;

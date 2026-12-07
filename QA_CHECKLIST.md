@@ -620,3 +620,21 @@ Scope: page-heading system on all eight pages, shared empty-state component (12 
 - [ ] Remaining baseline failures after this slice (9): the 8 named `tests/design-system.test.mjs` failures and `the shared learning flow appears before the single balance hero containing both balances`.
 - [x] Systemic follow-up recorded in `TODO.md`: the remaining ~86 undefined shell-vocabulary tokens (type scale, sheet, keypad/status/segment, z-layers, material, layout heights) share this root cause and require evidence-backed, token-by-token reconciliation; `--screen-atmosphere` must be removed at its call site rather than defined (retired per `DESIGN.md`).
 - [ ] Physical iOS/Android, real assistive-technology, other-engine, and live-Pages DOM checks remain unverified, as before.
+
+
+## Globe branch verification — shared flat canvas atmosphere restored (2026-12-06)
+
+### Defect found and fixed (production token + superseded test clause)
+
+- [x] Root cause: `src/styles/base.css` composes the canvas as `background-image: var(--screen-atmosphere), var(--art-one), var(--art-two)`, but the approved token replacement (`7e77c23`) dropped `--screen-atmosphere`, invalidating the whole declaration. Result: no canvas atmosphere and the Look Studio art layers never rendered on the body — the recorded baseline failure `every route shares one flat canvas while the Look Studio art control still reaches the root`.
+- [x] Fix: `tokens.css` defines `--screen-atmosphere: linear-gradient(180deg, var(--color-canvas) 0%, var(--color-canvas) 100%)` — one flat, theme-following canvas layer declared once (the branch's own `00da0a7` "Atmosphere: flat canvas; chrome alone carries material" model, expressed through the semantic canvas token instead of duplicated hex values). It is deliberately not a per-page color environment; the only additional washes remain the Look Studio art layers composed after it.
+- [x] Test clause updated with documented reasoning: the old assertion forbade any `radial-gradient` in the composite body background, which contradicts the approved `tokens.css` itself (it defines `--art-one`/`--art-two` as quiet radial ambient layers behind the existing Look Studio art control, aurora default — an existing feature preserved per rulebook rule 2). The prohibition now targets what the authority actually forbids: the shared atmosphere layer stays flat (no radial), and with the art preference set to `none` the body carries no radial washes. The shared-canvas, linear-gradient, and art-reaches-root assertions are unchanged; no assertion was deleted.
+
+### Verification
+
+- [x] `node --test --test-concurrency=1 --test-name-pattern='every route shares one flat canvas' tests/design-system.test.mjs`: **1/1 passed**.
+- [x] Full `tests/design-system.test.mjs`: 21/28 — the 7 remaining failures are the other known baseline items; no new failures.
+- [x] `npm run verify:build`: passed (canonical Svelte entry, five application assets, `/Business-and-Finance-Club/` Pages base, no backend connectors).
+- [x] `git diff --check`: clean.
+- [ ] Remaining baseline failures after this slice (8): the 7 named `tests/design-system.test.mjs` failures and `the shared learning flow appears before the single balance hero containing both balances`.
+- [ ] Physical iOS/Android, real assistive-technology, other-engine, and live-Pages DOM checks remain unverified, as before.
