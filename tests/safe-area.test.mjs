@@ -136,13 +136,46 @@ test('sticky header and document scrolling account for the top and side insets',
   assert.equal(html.get('scroll-padding-block-start'), 'calc(88px + var(--safe-area-top))');
   assert.equal(html.get('scroll-padding-inline'), 'var(--safe-area-left) var(--safe-area-right)');
   assert.equal(topbar.get('padding-block-start'), 'max(var(--space-2), var(--safe-area-top))');
-  assert.equal(wrap.get('padding-inline'), 'var(--safe-area-left) var(--safe-area-right)');
+  assert.equal(wrap.get('padding-inline'), 'max(var(--page-gutter), var(--safe-area-left)) max(var(--page-gutter), var(--safe-area-right))');
   assert.equal(portalRail.get('top'), 'calc(92px + var(--safe-area-top))');
   assert.equal(portalRailHeight.get('max-height'), 'calc(100vh - 112px - var(--safe-area-top) - var(--safe-area-bottom))');
   assert.equal(publicRail.get('top'), 'calc(92px + var(--safe-area-top))');
   assert.equal(publicRail.get('max-height'), 'calc(100vh - 112px - var(--safe-area-top) - var(--safe-area-bottom))');
   assert.ok(mobileHtml.some((block) => /scroll-padding-block-start:\s*calc\(78px\s*\+\s*var\(--safe-area-top\)\)/.test(block)), 'mobile anchor scrolling should preserve the existing header clearance plus the top inset');
   assert.match(responsive, /main\.wrap\s*\{[^}]*padding-block:\s*22px\s+calc\(48px\s*\+\s*var\(--tabbar-total\)\s*\+\s*var\(--space-4\)\)/s, 'main content should reserve the tabbar and its safe-area inset');
+});
+
+test('shared page frame applies independent safe-area maxima without an extra viewport gutter', () => {
+  const shell = readProjectFile('src/styles/shell.css');
+  const wrap = declarations(firstBlock(shell, '.wrap'));
+
+  assert.equal(wrap.get('width'), 'min(100%, 1280px)', 'the frame should not add a second fixed viewport gutter');
+  assert.equal(wrap.get('margin-inline'), 'auto', 'the max-width frame should remain centered');
+  assert.equal(
+    wrap.get('padding-inline'),
+    'max(var(--page-gutter), var(--safe-area-left)) max(var(--page-gutter), var(--safe-area-right))',
+    'each side should use its larger page-gutter or device-safe-area value'
+  );
+});
+
+test('page-gutter token is 16px below 760px and 24px from 760px upward', async () => {
+  for (const { width, expected } of [
+    { width: 390, expected: '16px' },
+    { width: 759, expected: '16px' },
+    { width: 760, expected: '24px' },
+    { width: 761, expected: '24px' },
+    { width: 1024, expected: '24px' },
+  ]) {
+    const window = new Window({ url: 'https://club.test/Business-and-Finance-Club/' });
+    try {
+      await window.happyDOM.setViewport({ width, height: 844 });
+      applyAppStyles(window);
+      const gutter = window.getComputedStyle(window.document.documentElement).getPropertyValue('--page-gutter').trim();
+      assert.equal(gutter, expected, `page gutter at ${width}px should follow the canonical breakpoint; got ${gutter}`);
+    } finally {
+      await window.happyDOM.abort();
+    }
+  }
 });
 
 test('mobile drawer and bottom navigation keep controls inside all relevant safe edges', () => {

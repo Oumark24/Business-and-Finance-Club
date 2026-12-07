@@ -776,3 +776,26 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 **Focused checks:** `node --test --test-concurrency=1 tests/mobile-savings-geometry.test.mjs tests/safe-area.test.mjs`; `git diff --check`.
 
 **Do not:** add an install banner, tooltip, onboarding step, interstitial, or custom prompt capture; change PWA metadata/service-worker behavior, safe-area CSS, or navigation.
+
+
+### Task 40 — Match shared page-frame gutters to DESIGN.md §§1.4 and 4.1 (**IN PROGRESS**)
+
+**Goal:** Make the shared `.wrap` frame use the canonical 16px phone / 24px desktop page gutters while honoring larger left and right safe-area insets independently.
+
+**Scope:**
+- Set `.wrap` to the viewport/max-width frame and use `max(var(--page-gutter), var(--safe-area-left))` and `max(var(--page-gutter), var(--safe-area-right))` for its inline padding.
+- Set `--page-gutter` to 24px from 760px upward, retaining 16px below that breakpoint.
+- Add focused safe-area regressions for the shared frame and responsive gutter contract; update the simulated mobile-shell regression to expect the 16px minimum at phone width.
+- Record focused verification in `QA_CHECKLIST.md`.
+
+**Likely files:** `src/styles/shell.css`, `src/styles/tokens.css`, `tests/safe-area.test.mjs`, `tests/mobile-savings-geometry.test.mjs`, `TODO.md`, `QA_CHECKLIST.md`.
+
+**Acceptance:**
+- The shared frame uses `width: min(100%, 1280px)` with centered auto margins, without a separate fixed 20px viewport gutter.
+- Both inline paddings use the design gutter or the corresponding safe-area inset, whichever is larger.
+- The resolved page gutter is 16px below 760px and 24px at 760px and above.
+- Existing sticky-header, navigation, and mobile safe-area checks remain intact.
+
+**Focused checks:** `node --test --test-concurrency=1 tests/mobile-savings-geometry.test.mjs tests/safe-area.test.mjs`; `git diff --check`.
+
+**Do not:** change viewport metadata, PWA install behavior, navigation/history, tab-bar spacing, or other page/component layout.

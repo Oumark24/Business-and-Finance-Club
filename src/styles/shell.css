@@ -5,9 +5,9 @@
 }
 
 .wrap {
-  width: min(calc(100% - 40px), 1280px);
+  width: min(100%, 1280px);
   margin-inline: auto;
-  padding-inline: var(--safe-area-left) var(--safe-area-right);
+  padding-inline: max(var(--page-gutter), var(--safe-area-left)) max(var(--page-gutter), var(--safe-area-right));
 }
 
 .topbar {

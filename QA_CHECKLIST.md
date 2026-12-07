@@ -466,3 +466,13 @@ Scope: page-heading system on all eight pages, shared empty-state component (12 
 - [x] `npm run verify:build`: exit 0; generated PWA icons and validated the canonical Svelte entry, seven application assets, GitHub Pages base path, and no backend connectors in the public bundle. The successful build emitted non-blocking Svelte accessibility warnings for `BusinessPage.svelte` tab panels and the `BottomSheet.svelte` dialog; the snapshot used Svelte's default config because no Svelte config file is present.
 - [x] The naturally triggered Pages workflow for the same SHA, [run 47723851125](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47723851125), completed successfully.
 - [ ] No physical iOS/Android checks, real assistive-technology pass, other browser-engine check, or live-Pages DOM interaction was performed. No workflow was manually dispatched, cancelled, or retried.
+
+## Task 40 shared page-frame gutters QA (2026-12-06; focused verification)
+
+Scope: `.wrap` page-frame gutters, breakpoint token, and independent safe-area maxima, per `DESIGN.md` §§1.4 and 4.1.
+
+- [x] Focused command `node --test --test-concurrency=1 tests/mobile-savings-geometry.test.mjs tests/safe-area.test.mjs`: **51/51 passed** (41 mobile geometry + 10 safe-area tests), zero skips.
+- [x] The one-time Impeccable detector run on `src/styles/shell.css` and `src/styles/tokens.css` returned `[]`.
+- [x] `git diff --check` passed.
+- [ ] Full test/build verification against an isolated snapshot of the exact pushed Task 40 SHA is pending.
+- [ ] Physical iOS/Android checks, real assistive-technology pass, other browser-engine checks, and live-Pages DOM interaction were not performed. No workflow was manually dispatched, cancelled, or retried.

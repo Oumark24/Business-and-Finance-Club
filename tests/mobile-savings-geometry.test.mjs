@@ -2966,7 +2966,7 @@ test('mobile app shell keeps safe-area geometry without custom installation UI',
     assert.equal(iosSafeArea.viewportWidth, 390, `iOS profile uses the requested phone viewport: ${JSON.stringify(iosSafeArea)}`);
     assert.equal(iosSafeArea.documentWidth, 390, `iOS safe-area layout has no horizontal overflow: ${JSON.stringify(iosSafeArea)}`);
     assert.equal(iosSafeArea.topbarPaddingTop, '28px', `iOS shell header clears the simulated top inset: ${JSON.stringify(iosSafeArea)}`);
-    assert.deepEqual(iosSafeArea.mainPaddingInline, ['10px', '14px'], `iOS main content clears both simulated side insets: ${JSON.stringify(iosSafeArea)}`);
+    assert.deepEqual(iosSafeArea.mainPaddingInline, ['16px', '16px'], `iOS main content keeps the 16px phone gutter when it exceeds both simulated insets: ${JSON.stringify(iosSafeArea)}`);
     assert.deepEqual(iosSafeArea.drawerPadding, ['43px', '28px', '39px', '24px'], `iOS drawer content clears all simulated safe edges: ${JSON.stringify(iosSafeArea)}`);
     assert.equal(iosSafeArea.bottomNavPaddingBottom, '24px', `iOS bottom navigation uses the simulated gesture inset: ${JSON.stringify(iosSafeArea)}`);
     assert.equal(iosSafeArea.bottomNavBottom, iosSafeArea.viewportHeight, `iOS bottom navigation remains fixed to the viewport edge with its content inset: ${JSON.stringify(iosSafeArea)}`);
@@ -2980,7 +2980,7 @@ test('mobile app shell keeps safe-area geometry without custom installation UI',
     assert.equal(androidSafeArea.viewportWidth, 390, `Android profile uses the requested phone viewport: ${JSON.stringify(androidSafeArea)}`);
     assert.equal(androidSafeArea.documentWidth, 390, `Android safe-area layout has no horizontal overflow: ${JSON.stringify(androidSafeArea)}`);
     assert.equal(androidSafeArea.topbarPaddingTop, '28px', `Android shell header clears the simulated top inset: ${JSON.stringify(androidSafeArea)}`);
-    assert.deepEqual(androidSafeArea.mainPaddingInline, ['10px', '14px'], `Android main content clears both simulated side insets: ${JSON.stringify(androidSafeArea)}`);
+    assert.deepEqual(androidSafeArea.mainPaddingInline, ['16px', '16px'], `Android main content keeps the 16px phone gutter when it exceeds both simulated insets: ${JSON.stringify(androidSafeArea)}`);
     assert.deepEqual(androidSafeArea.drawerPadding, ['43px', '28px', '39px', '24px'], `Android drawer content clears all simulated safe edges: ${JSON.stringify(androidSafeArea)}`);
     assert.equal(androidSafeArea.bottomNavPaddingBottom, '24px', `Android bottom navigation uses the simulated gesture inset: ${JSON.stringify(androidSafeArea)}`);
     assert.equal(androidSafeArea.bottomNavBottom, androidSafeArea.viewportHeight, `Android bottom navigation remains fixed to the viewport edge with its content inset: ${JSON.stringify(androidSafeArea)}`);
