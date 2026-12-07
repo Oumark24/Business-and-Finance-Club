@@ -638,3 +638,11 @@ Scope: page-heading system on all eight pages, shared empty-state component (12 
 - [x] `git diff --check`: clean.
 - [ ] Remaining baseline failures after this slice (8): the 7 named `tests/design-system.test.mjs` failures and `the shared learning flow appears before the single balance hero containing both balances`.
 - [ ] Physical iOS/Android, real assistive-technology, other-engine, and live-Pages DOM checks remain unverified, as before.
+
+
+## Globe branch verification — shared page-title type token restored (2026-12-06)
+
+- [x] Defect: the shell page-heading system (`look-studio.css` ×2, `components.css`, `responsive.css`) consumes `var(--font-size-page-title)`, but the approved token replacement dropped the definition, so every shared route page title fell back to the inherited body size. The recorded baseline failure `shared route page titles preserve the specified responsive 36–48px range` asserts the token directly.
+- [x] Fix: `tokens.css` defines `--font-size-page-title: clamp(2.25rem, 4vw, 3rem)` — the identical value defined on `main` (`144e37b`, the shipped page-hierarchy polish), in this branch's own `00da0a7` token alignment, and on audi; nothing was invented.
+- [x] Verification: the named design-system assertion passes 1/1; full `tests/design-system.test.mjs` 22/28 with only the remaining known baseline failures; `npm run verify:build` passed; `git diff --check` clean.
+- [ ] Remaining baseline failures after this slice (7): 6 named `tests/design-system.test.mjs` failures and `the shared learning flow appears before the single balance hero containing both balances`.

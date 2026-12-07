@@ -95,6 +95,10 @@
   --font-size-2xl: 1.875rem;
   --font-size-display: 2.25rem;
   --font-size-hero: clamp(2.35rem, 4.5vw, 3.25rem);
+
+  /* Shared route page-title scale (36–48px at the 16px root size); the shell
+     page-heading system consumes it on every portal route. */
+  --font-size-page-title: clamp(2.25rem, 4vw, 3rem);
   --line-height-tight: 1.18;
   --line-height-body: 1.55;
   --tracking-tight: -0.025em;
