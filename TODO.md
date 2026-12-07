@@ -2,7 +2,7 @@
 
 > **Design authority (2026-12-06):** `DESIGN.md` and `src/styles/tokens.css` now define the iOS-native visual system. They supersede every earlier Liquid Glass, Dark Editorial, per-page atmosphere, and DM Sans-default instruction in this file. Brand faces remain Manrope (display/figures) and DM Sans (UI) with the SF Pro stack as fallback. Do not resurrect glass panels, radial page washes, or page-specific color environments. Look Studio may still override `--look-*` skin values, but not layout, spacing, type metrics, or status colors.
 
-> **O1: start with Task 1 and work in order.** Tasks 1–36 are DONE; the next READY task is **Task 37**. Read `PRODUCT.md` and `SCOPE.md` first. This is a fresh, code-checked queue—not a continuation of the example list numbered 1–49 from an earlier discussion. That list was illustrative only: do not claim its items are complete, create task 50, or infer history from it.
+> **O1: start with Task 1 and work in order.** Task 37 is DONE on Globe. The next highest-priority explicit production candidate is Task 38, currently BLOCKED by Audi’s Look Studio overlap and the unresolved existing solid-first preset choice (see below). Read `PRODUCT.md` and `SCOPE.md` first. This is a fresh, code-checked queue—not a continuation of the example list numbered 1–49 from an earlier discussion. That list was illustrative only: do not claim its items are complete, create task 50, or infer history from it.
 
 ## Operating rules for this run
 
@@ -746,3 +746,18 @@ This isolated follow-up is not a numbered queue task and does not change the nex
 - Test-first: the PWA dark-tag assertion was changed first and failed on the old `#080d18` value. The existing mixed PWA test then exposed its stale browser-chrome expectation; its isolated red run confirmed the exact mismatch. The updated test now expects dark browser chrome `#000000` while preserving manifest `theme_color`/`background_color` at `#080d18`.
 - `node --test tests/pwa.test.mjs tests/system-mode.test.mjs`: 13/13 passed. The targeted existing PWA assertion: 1/1 passed. `npm test`: 390 tests, 377 passed, 13 failed; those are the same 13 baseline failures listed in `QA_CHECKLIST.md` from the clean `d3d43d262e055f166077cde09af58fa6eefcb038` base (389 tests, 376 passed, 13 failed), so no failure regression. `npm run verify:build` passed; it emitted three non-blocking Svelte accessibility warnings for `tabpanel` sections in `BusinessPage.svelte` and a `dialog` section in `BottomSheet.svelte`.
 - Reference note: this queue item points to `DESIGN.md` §1.4, but the current `DESIGN.md` has no numbered §1.4 or PWA metadata values. The queue itself specifies the exact dark/light values, and the existing runtime mapping agrees; this mismatch did not block the bounded implementation.
+
+
+### Task 38 — Align fresh Look Studio defaults with the approved solid-first baseline (**BLOCKED — Globe, 2026-12-06**)
+
+**Priority and source:** This is the highest-priority explicit remaining production mismatch in `DESIGN.md` §15/§71 and `DESIGN_RULEBOOK.md` rule 4/§93: shared tokens are solid-first, but newly initialized/default runtime preferences still select Liquid Glass. Liquid Glass must remain available as an optional preset.
+
+**Goal:** Make only newly initialized/default preferences select an existing solid-first preset while preserving all 14 style IDs, the current preference key/schema, existing saved preferences, global/page override behavior, and Liquid Glass availability.
+
+**Acceptance checks after unblock:** (1) a first-run/no-saved-preferences test proves the approved solid-first default; (2) existing saved preferences load unchanged; (3) all existing style IDs remain available and the preference key/schema are unchanged; (4) page-specific overrides still merge over global preferences and reset restores inheritance; and (5) Liquid Glass remains explicitly selectable. Write the focused tests first, then make the smallest runtime change.
+
+**Blocker:** The required default is controlled by `src/features/look-studio/catalog.js`, `src/features/look-studio/store.js`, and `tests/look-studio.test.mjs`, all explicitly protected as active/overlapping on Audi. Do not inspect or edit those files until the overlap clears. The corrected design documents specify the solid-first direction but do not name which existing preset ID to select; do not guess. After the overlap clears, inspect the Globe registry and ask Oumar if no existing preset clearly matches.
+
+**Why no safe implementation is isolated now:** The highest-priority gap cannot be changed or verified without touching protected files, and the target preset ID is not in the corrected design docs. The mobile shell-shift/“More” note is not a safe substitute: Globe’s responsive styles and current navigation behavior contradict that stale note. The focused inboard-swipe test currently fails only on its stale hard-coded scrim expectation (`rgba(0, 0, 0, 0.6)` vs computed canonical token `rgba(2, 5, 12, 0.64)`); this is a test-maintenance issue, not a missing production behavior, so it remains unchanged and outside Task 38.
+
+**Do not:** change the overlapping files, create a new preset ID, alter saved data/schema, change the unresolved menu-control placement, or implement from superseded documentation.

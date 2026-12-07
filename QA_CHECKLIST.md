@@ -507,3 +507,26 @@ Scope: page-heading system on all eight pages, shared empty-state component (12 
 
 - [x] `TODO.md` cites `DESIGN.md` §1.4, but the current design document has no numbered §1.4 or PWA metadata values. The TODO entry itself specifies `#000000`/`#f2f2f7`, consistent with the existing runtime mapping, so this reference mismatch is non-blocking and was recorded rather than guessed around.
 - [ ] Physical Android/iOS browser chrome, other browser engines, and live-Pages behavior were not verified. Push/CI evidence is pending this scoped Globe commit.
+
+
+## Globe branch assessment — Task 38 blocked: solid-first Look Studio defaults (2026-12-06)
+
+### Requirement and blocker
+
+- [x] `DESIGN.md` §15/§71 and `DESIGN_RULEBOOK.md` rule 4/§93 explicitly call for fresh/default Look Studio preferences to follow the solid-first baseline while keeping Liquid Glass optional and preserving all style IDs, the storage key/schema, and saved preferences.
+- [x] Safe implementation is blocked: the relevant `catalog.js`, `store.js`, and `tests/look-studio.test.mjs` are active/overlapping on Audi and were not inspected or edited. The design docs do not name the existing solid-first preset ID; choosing one without the registry or owner confirmation would guess.
+- [x] Task 38 and its acceptance checks/blocker are recorded in `TODO.md`. No product code or test files were changed; no Audi files, `main`, or Actions were touched.
+
+### Other candidate screened
+
+- [x] The docs’ mobile shell-shift/“More” mismatch is stale on Globe: `responsive.css` has no shell-shift rule, and navigation assertions verify that the app stays in place and the bottom bar has no “More”. The exact accessible-control placement remains unresolved and was not changed.
+- [x] Focused command `node --test --test-concurrency=1 --test-name-pattern='an inboard horizontal swipe opens a dimmed overlay while the app stays in place' tests/nav-gestures.test.mjs` reaches the stationary-shell checks, then fails only because the test expects `rgba(0, 0, 0, 0.6)` while the computed canonical `--color-scrim` is `rgba(2, 5, 12, 0.64)`. The UI already uses the canonical token, so this stale test literal is not a missing product behavior and was left unchanged rather than used to sidestep the blocked design gap.
+
+### Verification and boundary
+
+- [x] `npm run verify:build`: passed, including the production artifact check for the canonical Svelte entry, five application assets, Pages base `/Business-and-Finance-Club/`, and no backend connectors in the public bundle. The build emitted three non-blocking Svelte accessibility warnings in `BusinessPage.svelte` and `BottomSheet.svelte` already noted in prior QA.
+- [x] `git diff --check`: clean after the blocker-note updates.
+- [ ] Full `npm test` was not rerun; the last recorded full-suite baseline is 13 named failures, including the stale scrim expectation. No unrelated baseline failures were changed.
+- [ ] Pages/Actions: inspect only if the authorized push naturally triggers a workflow; do not manually dispatch or alter Actions.
+
+**Next action:** Wait for Audi’s overlapping Look Studio files to be released, inspect the existing Globe preset registry, and proceed test-first only if an existing solid-first preset is unambiguous. Otherwise ask Oumar; do not guess or create a new style ID.
