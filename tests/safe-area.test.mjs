@@ -107,11 +107,10 @@ test('computed Look Studio sticky preview offsets include the top inset at mobil
   }
 });
 
-test('production entry and install fixture opt into viewport-fit=cover', () => {
-  for (const path of ['index.html', 'tests/fixtures/pwa-install-startup.html']) {
-    const html = readProjectFile(path);
-    assert.match(html, /<meta\s+name="viewport"\s+content="[^"]*viewport-fit=cover[^"]*">/i, `${path} must expose the device safe area`);
-  }
+test('production entry opts into viewport-fit=cover', () => {
+  const path = 'index.html';
+  const html = readProjectFile(path);
+  assert.match(html, /<meta\s+name="viewport"\s+content="[^"]*viewport-fit=cover[^"]*">/i, `${path} must expose the device safe area`);
 });
 
 test('safe-area design tokens define all four edges with a zero fallback', () => {

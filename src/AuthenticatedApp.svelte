@@ -2,7 +2,6 @@
   import { onMount } from 'svelte';
   import AppFooter from './components/AppFooter.svelte';
   import ConnectivityBanner from './components/ConnectivityBanner.svelte';
-  import InstallGuidance from './components/InstallGuidance.svelte';
   import MobileBottomNavigation from './components/MobileBottomNavigation.svelte';
   import SideNavigation from './components/SideNavigation.svelte';
   import TopBar from './components/TopBar.svelte';
@@ -95,7 +94,6 @@
   <TopBar />
   <main class="wrap">
     <ConnectivityBanner />
-    <InstallGuidance />
     <details class="status-box demo-banner">
       <summary><strong>Local learning simulation · browser only.</strong> Privacy and data limits</summary>
       <p>Fictional profiles, balances, prices, and activity stay in this browser. Club roster entries also stay in this browser; the roster starts blank and is separate from simulation data. Information is not shared or synced with any other device or service. Browser storage is not secure account storage, so do not enter personal or financial information.</p>

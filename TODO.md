@@ -2,7 +2,7 @@
 
 > **Design authority (2026-12-06):** `DESIGN.md` and `src/styles/tokens.css` now define the iOS-native visual system. They supersede every earlier Liquid Glass, Dark Editorial, per-page atmosphere, and DM Sans-default instruction in this file. Brand faces remain Manrope (display/figures) and DM Sans (UI) with the SF Pro stack as fallback. Do not resurrect glass panels, radial page washes, or page-specific color environments. Look Studio may still override `--look-*` skin values, but not layout, spacing, type metrics, or status colors.
 
-> **O1: start with Task 1 and work in order.** Tasks 1–37 are DONE; the next READY task is **Task 38**. Read `PRODUCT.md` and `SCOPE.md` first. This is a fresh, code-checked queue—not a continuation of the example list numbered 1–49 from an earlier discussion. That list was illustrative only: do not claim its items are complete, create task 50, or infer history from it.
+> **O1: start with Task 1 and work in order.** Tasks 1–38 are DONE; Task 39 is IN PROGRESS. Read `PRODUCT.md` and `SCOPE.md` first. This is a fresh, code-checked queue—not a continuation of the example list numbered 1–49 from an earlier discussion. That list was illustrative only: do not claim its items are complete, create task 50, or infer history from it.
 
 ## Operating rules for this run
 
@@ -31,9 +31,9 @@
 Tasks 1–12 record the original implementation work, not a guarantee that every acceptance criterion survived later strict review. The source-checked follow-up queue and dated evidence are recorded in `PROJECT_AUDIT.md`, `QA_CHECKLIST.md`, and Tasks 13–29 below.
 
 - **Confirmed present:** local fictional simulation, blank real roster, fictional life backgrounds/events, the three approved goals, NYC market indicators, balanced fixture purchases, pending loan requests, local admin aggregates, resumable profiles, and the strict persisted-onboarding gate.
-- **Completed frontend follow-ups:** Tasks 13–28 record repairs to business drafts, canonical onboarding profiles/goals/appearance, marketplace accounting, mobile drawer access, NYC context, reset failures, event previews, Admin copy, release QA, cleanup, PWA installation guidance, and safe-area coverage. Task 29's independent review found and the fix commit `58c3983` closed a silent no-op onboarding-write gap; the post-fix suite passed 336/336 and the artifact build passed. That push and later naturally triggered runs are now green (see Current CI status).
+- **Completed frontend follow-ups:** Tasks 13–28 record repairs to business drafts, canonical onboarding profiles/goals/appearance, marketplace accounting, mobile drawer access, NYC context, reset failures, event previews, Admin copy, release QA, cleanup, historical PWA installation guidance, and safe-area coverage. Task 39 removes the app-owned install UI per `DESIGN.md` while keeping browser-native controls available. Task 29's independent review found and the fix commit `58c3983` closed a silent no-op onboarding-write gap; the post-fix suite passed 336/336 and the artifact build passed. That push and later naturally triggered runs are now green (see Current CI status).
 - **Still intentionally later or blocked:** Task 9 needs Oumar’s decisions on action categories, thresholds, and reviewer roles. Real-participant identity, authentication, server authorization, cross-device state, and backend services remain outside this frontend queue. Physical iOS/Android and real assistive-technology behavior remain unverified.
-- **Current CI status (updated 2026-12-04):** CI is green again. Four consecutive naturally triggered Pages runs completed with **success**: [47411268966](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47411268966) (`b9aaa6d`), [47414873017](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47414873017) (`820f64e`, deployed), [47418384719](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47418384719) (`3804a77`, deployed), and [47420720917](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47420720917) (`cfc21a1`, deployed). The earlier Task 28 failure [47350811436](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47350811436) at `7d37c1c` stays historical with an undetermined cause; it was never retried, cancelled, or manually dispatched. As of this update the live Pages entry serves the `cfc21a1` build (`assets/index-D6jmRAqh.js`, `assets/index-BkLXic-u.css`), byte-identical to a fresh local build, and the live bundle contains the Task 27 install-guidance, Task 28 safe-area, Task 30 recovery, and Task 31 navigation markers. Never manually dispatch, cancel, or retry a workflow.
+- **Current CI status (updated 2026-12-06):** The latest Task 38 commit `4c24821` completed its naturally triggered Pages workflow, [47722070125](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47722070125), with **success**. Earlier CI history and the verified `cfc21a1` live bundle are retained below as historical evidence. Never manually dispatch, cancel, or retry a workflow.
 
 ## Queue
 
@@ -733,7 +733,7 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 
 **Do not:** change theme tokens, install UI, the manifest, service worker, Pages base, or unrelated appearance behavior.
 
-### Task 38 — Add Android-only keypad haptics (§1.7.6) (**READY — focused suite passed 75/75; isolated full verification pending**)
+### Task 38 — Add Android-only keypad haptics (§1.7.6) (**DONE — exact-SHA full suite passed 390/390; build verification passed**)
 
 **Goal:** Add the Design-required brief haptic only after a keypad input is accepted on Android, with no haptics on iOS or for rejected/non-keypad actions.
 
@@ -754,3 +754,25 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 **Focused checks:** `node --test tests/controller-navigation.test.mjs`; `git diff --check`.
 
 **Do not:** change platform detection in `src/main.js`, add vibration outside the keypad click handler, or alter keypad layout or validation.
+
+### Task 39 — Remove custom install UI (§1.7.6 #8) (**IN PROGRESS — focused mobile/safe-area checks passed 49/49; exact-SHA full verification pending**)
+
+**Goal:** Remove app-provided installation prompts and instructions while preserving standard PWA metadata, browser-owned install controls, and the existing mobile safe-area layout.
+
+**Scope:**
+- Stop mounting the custom install-guidance component in the authenticated app shell.
+- Remove the unused install-guidance component, `beforeinstallprompt` interception helper, and startup fixture.
+- Replace the install-focused browser regression with coverage that confirms iOS and Android app shells show no custom install UI, Android `beforeinstallprompt` is not intercepted, and existing iOS/Android safe-area geometry remains intact.
+- Retain safe-area coverage after removing the startup fixture, and update current README/scope/QA wording to reflect that install UI is intentionally absent.
+
+**Likely files:** `src/AuthenticatedApp.svelte`, `src/components/InstallGuidance.svelte`, `src/features/pwa/install-prompt.js`, `tests/fixtures/pwa-install-startup.html`, `tests/mobile-savings-geometry.test.mjs`, `tests/safe-area.test.mjs`, `README.md`, `SCOPE.md`, `QA_CHECKLIST.md`, `TODO.md`.
+
+**Acceptance:**
+- No custom install guide appears on iOS or Android, before or after Android dispatches `beforeinstallprompt`.
+- The app does not call `preventDefault()` on the browser's `beforeinstallprompt` event.
+- The existing viewport-fit and mobile safe-area geometry assertions remain covered for both mobile platforms.
+- Preserve the manifest, service worker, theme metadata, and browser-native install capability.
+
+**Focused checks:** `node --test --test-concurrency=1 tests/mobile-savings-geometry.test.mjs tests/safe-area.test.mjs`; `git diff --check`.
+
+**Do not:** add an install banner, tooltip, onboarding step, interstitial, or custom prompt capture; change PWA metadata/service-worker behavior, safe-area CSS, or navigation.

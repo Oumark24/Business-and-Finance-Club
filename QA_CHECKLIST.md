@@ -258,7 +258,7 @@ This later checkpoint supersedes earlier local-check-pending entries below; it d
 ### Task 27 independent review disposition (2026-12-04)
 
 - [x] Fresh read-only review of the full working-tree diff: no Critical or Important findings.
-- [ ] Deferred Minor: other Chromium platforms may emit `beforeinstallprompt`; the component uses an internal `android` mode label. The visible instructions are generic and the requested scope/test profile is Android/Chrome, so this is non-blocking. Desktop eligibility/UX was not tested and remains a future coverage item.
+- [x] Deferred Minor closed by Task 39: the install-guidance component and prompt interception were removed, leaving install availability and UI to the browser rather than app-specific platform detection.
 - [ ] Exact post-review verification, normal push, and any resulting Pages workflow status remain pending. No manual workflow action was taken.
 
 
@@ -454,3 +454,12 @@ Scope: page-heading system on all eight pages, shared empty-state component (12 
 - [x] Delivered as commit `144e37b`, pushed normally to `main`; the naturally triggered Pages workflow [47512685177](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47512685177) completed with **success** (build + full test suite + deploy). No workflow was edited, retried, cancelled, or manually dispatched.
 - [x] Live Pages entry fetched 2026-12-05: <https://oumark24.github.io/Business-and-Finance-Club/> serves `assets/index-CymCaude.js` + `assets/index-ByIUrEHt.css`, matching the local `dist` build of `144e37b` exactly.
 - [x] This evidence paragraph is a docs-only diff (no product file changed vs `144e37b`); its push will trigger a fresh CI run on identical product code.
+
+
+## Task 39 custom install UI removal QA (2026-12-06; local focused verification)
+
+- [x] The regression check passed on simulated iOS Safari and Android Chrome profiles: neither app shell renders custom install instructions/actions, and Android's dispatched `beforeinstallprompt` event remains unprevented.
+- [x] Existing viewport-fit and safe-area geometry checks remain active for both profiles, including top/side insets, drawer padding, bottom navigation, Android brand-link hit area, and no horizontal overflow.
+- [x] Focused command `node --test --test-concurrency=1 tests/mobile-savings-geometry.test.mjs tests/safe-area.test.mjs`: **49/49 passed, zero skipped** (68 seconds).
+- [ ] This is Chromium device-profile emulation with injected safe-area values, not physical-device verification. Exact pushed-SHA full-suite/build verification and Task 39's normal Pages workflow result remain pending.
+- [ ] No physical iOS/Android checks, real assistive-technology pass, other browser-engine check, or live-Pages DOM interaction was performed. No workflow was manually dispatched, cancelled, or retried.

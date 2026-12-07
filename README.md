@@ -47,6 +47,6 @@ GitHub Pages remains the primary host, with `/Business-and-Finance-Club/` as the
 The current app has no login, connected database, backend service, or remote data API. The roster editor stores aliases and roles only in this browser; shared club records require a future, separately planned backend increment.
 
 
-## Install MH Orbs
+## Open MH Orbs
 
-MH Orbs is a GitHub Pages web app, not a native iOS or Android app. On iPhone or iPad, open it in Safari to see the two-step **Share → Add to Home Screen** guide. On Android, an install card appears only when the browser offers its native install prompt; tap **Install** to open it. Installed/standalone mode hides the card, and **Not now** dismisses it for the current visit. Install availability is controlled by the browser. Installing does not sync browser-local learning data; do not enter personal or financial information.
+MH Orbs is a GitHub Pages web app, not a native iOS or Android app. Open it in your mobile browser; the app does not show install banners or instructions. If your browser provides its own install or **Add to Home Screen** control, that control is browser-owned. Learning data stays local to that browser and does not sync; do not enter personal or financial information.
