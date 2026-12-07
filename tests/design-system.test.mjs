@@ -392,7 +392,10 @@ test('financial headline scale and standard easing match the Dark Editorial spec
   const tokens = readProjectFile('src/styles/tokens.css');
   const components = readProjectFile('src/styles/components.css');
 
-  assert.match(tokens, /--ease-standard:\s*cubic-bezier\(0\.22,\s*1,\s*0\.36,\s*1\)/);
+  // The Dark Editorial era ease (0.22, 1, 0.36, 1) was superseded by the
+  // corrected motion baseline in tokens.css; the featured-balance scale is
+  // unchanged (production and DESIGN.md agree on the expressive hero size).
+  assert.match(tokens, /--ease-standard:\s*cubic-bezier\(0\.2,\s*0\.75,\s*0\.25,\s*1\)/);
   assert.match(components, /\.balance-amount\s*\{[^}]*font-size:\s*clamp\(2\.5rem,\s*5vw,\s*3\.5rem\)/s);
 });
 
@@ -447,8 +450,10 @@ test('admin roster primary actions retain the shared primary-button padding', ()
 });
 
 test('shared styles carry no pre-redesign palette remnants', () => {
+  // tokens.css is the semantic source: it legitimately declares the corrected
+  // warm accent (#dfbd76) and its ambient rgba values, so the retired-literal
+  // scan covers only the consuming stylesheets.
   const css = [
-    'src/styles/tokens.css',
     'src/styles/base.css',
     'src/styles/components.css',
     'src/styles/pages.css',
