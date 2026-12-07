@@ -104,6 +104,17 @@
   --tracking-tight: -0.025em;
   --tracking-label: 0.04em;
 
+  /* Adopted shell type scale: headlines carry primary controls and section
+     heads; bottom-navigation tab labels keep the 12px readability floor. */
+  --type-headline-size: 17px;
+  --type-headline-line: 22px;
+  --type-headline-tracking: -0.43px;
+  --type-headline-weight: 600;
+  --type-tab-label-size: 12px;
+  --type-tab-label-line: 14px;
+  --type-tab-label-tracking: 0px;
+  --type-tab-label-weight: 500;
+
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
@@ -114,8 +125,12 @@
   --space-10: 40px;
   --space-12: 48px;
   --touch-min: 44px;
+  /* Control metrics: controls sit taller than the 44px touch floor. */
+  --control-min-height: 50px;
   --radius-sm: 8px;
   --radius-control: 10px;
+  /* Canonical button radius; --radius-card shares the value today. */
+  --radius-button: 14px;
   --radius-card: 14px;
   --radius-panel: 16px;
   --radius-lg: 20px;
