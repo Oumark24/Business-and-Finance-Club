@@ -8,6 +8,8 @@ html {
   min-width: 320px;
   min-height: 100%;
   background: var(--color-canvas);
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: var(--tap-highlight);
   scrollbar-gutter: stable;
   scroll-padding-block-start: calc(88px + var(--safe-area-top));
   scroll-padding-inline: var(--safe-area-left) var(--safe-area-right);

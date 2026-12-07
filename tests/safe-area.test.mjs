@@ -120,6 +120,29 @@ test('safe-area design tokens define all four edges with a zero fallback', () =>
   }
 });
 
+test('root document disables overscroll chaining', async () => {
+  const window = new Window({ url: 'https://club.test/Business-and-Finance-Club/' });
+  try {
+    applyAppStyles(window);
+    const rootStyle = window.getComputedStyle(window.document.documentElement);
+    assert.equal(
+      rootStyle.getPropertyValue('overscroll-behavior'),
+      'none',
+      'the root document should prevent overscroll chaining'
+    );
+  } finally {
+    await window.happyDOM.abort();
+  }
+});
+
+test('root document delegates tap highlight to the transparent design token', () => {
+  const html = declarations(firstBlock(readProjectFile('src/styles/base.css'), 'html'));
+  const tokens = declarations(firstBlock(readProjectFile('src/styles/tokens.css'), ':root'));
+
+  assert.equal(html.get('-webkit-tap-highlight-color'), 'var(--tap-highlight)');
+  assert.equal(tokens.get('--tap-highlight'), 'transparent');
+});
+
 test('sticky header and document scrolling account for the top and side insets', () => {
   const base = readProjectFile('src/styles/base.css');
   const shell = readProjectFile('src/styles/shell.css');

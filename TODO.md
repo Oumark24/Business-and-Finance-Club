@@ -801,3 +801,26 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 **Focused checks:** `node --test --test-concurrency=1 tests/mobile-savings-geometry.test.mjs tests/safe-area.test.mjs`; `git diff --check`.
 
 **Do not:** change viewport metadata, PWA install behavior, navigation/history, tab-bar spacing, or other page/component layout.
+
+
+### Task 41 — Apply root-document overscroll and tap-highlight rules (§1.4) (**IN PROGRESS**)
+
+**Goal:** Complete the two missing root-document interaction declarations from `DESIGN.md` §1.4 without changing nested scrolling, viewport metadata, or other page behavior.
+
+**Scope:**
+- Add `overscroll-behavior: none` to the root `html` rule in `src/styles/base.css`.
+- Add `-webkit-tap-highlight-color: var(--tap-highlight)` to that same root rule, using the existing transparent token.
+- Add a focused regression covering the computed root overscroll value, the tap-highlight declaration, and the existing token value.
+- Record focused and exact-pushed-SHA verification in `QA_CHECKLIST.md` after the detached snapshot checks complete.
+
+**Likely files:** `src/styles/base.css`, `tests/safe-area.test.mjs`, `TODO.md`, `QA_CHECKLIST.md`.
+
+**Acceptance:**
+- The root `html` rule contains `overscroll-behavior: none` and `-webkit-tap-highlight-color: var(--tap-highlight)`.
+- `--tap-highlight` remains `transparent` in `tokens.css`.
+- Existing nested sheet scroll containment, viewport metadata, page-frame geometry, and navigation/history behavior are unchanged.
+- Focused tests verify the root declarations and pass; full-suite/build evidence is run only in a detached worktree pinned to the exact pushed code SHA.
+
+**Focused checks:** `node --test tests/safe-area.test.mjs`; `git diff --check`.
+
+**Do not:** change `index.html` viewport metadata, alter nested scroll rules, change safe-area or page-frame geometry, or broaden the separate `!important` audit.
