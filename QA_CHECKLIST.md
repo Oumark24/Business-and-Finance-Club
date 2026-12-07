@@ -529,7 +529,7 @@ Scope: page-heading system on all eight pages, shared empty-state component (12 
 - [ ] Full `npm test` was not rerun; the last recorded full-suite baseline is 13 named failures, including the stale scrim expectation. No unrelated baseline failures were changed.
 - [x] Post-push Actions check: GitHub returned no workflow runs for `globe/mh-orbs-design-system` after the push, so no Pages deployment was triggered and live Pages verification was not applicable. No workflow was manually dispatched or changed.
 
-**Next action:** Wait for Audi’s overlapping Look Studio files to be released, inspect the existing Globe preset registry, and proceed test-first only if an existing solid-first preset is unambiguous. Otherwise ask Oumar; do not guess or create a new style ID.
+**Next action:** RESOLVED 2026-12-06 — Audi released the overlap (commit `72042cb` uses the existing `minimalism` preset), and Globe implemented and verified Task 38; see “Globe branch verification — Task 38 solid-first Look Studio default” below.
 
 
 ## Globe branch-only verification — mobile menu touch target (2026-12-06)
@@ -554,3 +554,32 @@ Scope: page-heading system on all eight pages, shared empty-state component (12 
 - [x] The 12 remaining baseline failures are: `mobile bottom-navigation labels retain the 12px text floor at phone widths`; `every route shares one flat canvas while the Look Studio art control still reaches the root`; `default app typography separates Manrope headings and financial figures from DM Sans body text`; `financial headline scale and standard easing match the Dark Editorial specification`; `shared route page titles preserve the specified responsive 36–48px range`; `primary buttons keep the specified vertical and horizontal padding`; `shared styles carry no pre-redesign palette remnants`; `toasts mirror action feedback at the top center without covering navigation`; `PWA install guidance adapts to iOS Safari, Android install prompts, and standalone mode`; `an inboard horizontal swipe opens a dimmed overlay while the app stays in place`; `choosing the already-active page inside the drawer closes it without adding history`; and `the shared learning flow appears before the single balance hero containing both balances`.
 - [x] `npm run verify:build`: passed the production build and artifact check (canonical Svelte entry, five application assets, `/Business-and-Finance-Club/` Pages base, and no backend connectors). It emitted the three previously recorded non-blocking Svelte accessibility warnings: two `tabpanel` sections in `BusinessPage.svelte` and one `dialog` section in `BottomSheet.svelte`.
 - [x] `git diff --check`: clean on the final documented working tree.
+
+
+## Globe branch verification — Task 38 solid-first Look Studio default (2026-12-06)
+
+### Requirement and change
+
+- [x] `DESIGN.md` §15/§71, `DESIGN_RULEBOOK.md` rule 4, and `DESIGN_DECISIONS_60.md` C2 require fresh/default Look Studio preferences to follow the solid-first baseline while Liquid Glass stays optional. The previously recorded blocker cleared: audi commit `72042cb` shipped the same change using the existing `minimalism` preset, and Globe's own `src/features/look-studio/catalog.js` registry already contains `minimalism` (14 style IDs, unchanged order).
+- [x] Runtime change is exactly one line: `DEFAULT_STYLE_ID = 'liquid-glass'` → `'minimalism'` in `src/features/look-studio/catalog.js`. `store.js` derives `DEFAULT_PREFERENCES`, `defaultCopy()`, and normalization fallbacks from that constant, so the storage key (`mh-orbs-product-look-studio:v1`), schema version (`1`), style IDs, saved preferences, and global/page override model are untouched. No new preset ID was created; Liquid Glass remains in the catalog and in the featured-styles list.
+- [x] Audi's worktree, `main`, and the Pages workflow were not touched; all work stayed on `globe/mh-orbs-design-system`.
+
+### Test-first evidence
+
+- [x] Tests were updated/added first and observed RED against the old default: 7 default-dependent assertions in `tests/look-studio.test.mjs` (empty-storage default, storage-unavailable mount, malformed-storage mount, custom-colors apply, save-failure normalize, reset-all default, quick-looks global default) plus the renamed `Look Studio defaults to solid-first Minimalism…` assertion in `tests/design-system.test.mjs` all failed while production still selected `liquid-glass`.
+- [x] New coverage in `tests/look-studio.test.mjs`: (1) empty/no-saved-preferences selects `minimalism` with key/schema assertions; (2) existing saved Liquid Glass preferences and page overrides load unchanged with `storage.writes === []`; (3) all 14 style IDs enumerated; (5) Liquid Glass explicitly selectable and applied via the mounted controller. Acceptance check (4) — page overrides merge over global preferences, page reset restores inheritance, reset-all restores the default — remains covered by the existing deep-merge and mounted-controller tests, updated to the new default.
+- [x] `tests/design-system.test.mjs` renamed its default assertion and now expects `defaults.style === 'minimalism'` and `--look-glass-blur: 0px` (solid styles cap blur; matches `--look-style-blur-cap: 0px` in `tokens.css` and the `BLUR_BY_STYLE` fallback in `apply.js`).
+
+### Verification after the change
+
+- [x] `node --test --test-concurrency=1 tests/look-studio.test.mjs`: **29/29 passed, zero skipped**.
+- [x] `node --test --test-concurrency=1 tests/design-system.test.mjs`: 20/28 — the only failures are the 8 known baseline failures in that file.
+- [x] `node --test --test-concurrency=1 tests/onboarding-store.test.mjs tests/system-mode.test.mjs tests/page-routes.test.mjs tests/mobile-ux.test.mjs`: **37/37**.
+- [x] `node --test --test-concurrency=1 tests/portal-shell.test.mjs tests/shared-scenarios.test.mjs`: **24/24**.
+- [x] `node --test --test-concurrency=1 tests/controller-navigation.test.mjs`: **74/74**.
+- [x] `node --test --test-concurrency=1 tests/nav-gestures.test.mjs tests/shared-scenario-overview.test.mjs`: 7/10 — only the 3 known baseline failures in those files.
+- [x] `node --test --test-concurrency=1 tests/mobile-savings-geometry.test.mjs`: 40/41 — only the known `PWA install guidance adapts…` baseline failure.
+- [x] `npm run verify:build`: passed; canonical Svelte entry, five application assets, `/Business-and-Finance-Club/` Pages base, no backend connectors in the public bundle.
+- [x] Full `npm test` (serialized, complete output captured): **393 tests, 381 passed, 12 failed, zero skipped** — the 12 failure names are identical to the recorded baseline at `d04e53a`, so there are **no new failures**. The two added tests account for the 391 → 393 delta.
+- [x] A first full-suite run reported **13 failures**, but the extra failure did not reproduce in the captured full rerun above or in any isolated file rerun; the first run's output had been truncated by a `tail` pipe so its name could not be recovered. Consistent with the historically documented real-Chromium/DevTools contention flake class in `tests/mobile-savings-geometry.test.mjs`, it is recorded as transient and not a regression; no retry loop was entered.
+- [ ] Physical iOS/Android, real assistive-technology, other-engine, and live-Pages DOM checks remain unverified, as before.

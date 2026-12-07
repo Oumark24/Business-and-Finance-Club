@@ -275,7 +275,7 @@ test('semantic tokens expose approved deep-navy defaults and a layered light pal
   }
 });
 
-test('Look Studio defaults to refined liquid glass while retaining the v1 preference and override contract', () => {
+test('Look Studio defaults to solid-first Minimalism while retaining the v1 preference and override contract', () => {
   const window = new Window();
   const root = window.document.documentElement;
   const defaults = applyPreferences(root, DEFAULT_PREFERENCES, 'overview');
@@ -283,11 +283,11 @@ test('Look Studio defaults to refined liquid glass while retaining the v1 prefer
   assert.equal(PREFERENCES_STORAGE_KEY, 'mh-orbs-product-look-studio:v1');
   assert.equal(PREFERENCES_SCHEMA_VERSION, 1);
   assert.equal(DEFAULT_PREFERENCES.schemaVersion, 1);
-  assert.equal(defaults.style, 'liquid-glass');
+  assert.equal(defaults.style, 'minimalism');
   assert.equal(defaults.colors.primary, '#ffad72');
   assert.equal(defaults.colors.secondary, '#aeb9c9');
   assert.equal(defaults.colors.accent, '#ffd2a9');
-  assert.equal(root.style.getPropertyValue('--look-glass-blur'), '3px');
+  assert.equal(root.style.getPropertyValue('--look-glass-blur'), '0px', 'the solid-first default caps preview blur at zero');
   assert.equal(root.style.getPropertyValue('--look-radius'), '22px');
 
   const savedPreferences = {
