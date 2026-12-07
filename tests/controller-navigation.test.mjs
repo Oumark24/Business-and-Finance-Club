@@ -166,6 +166,7 @@ async function reloadAppWithCurrentStorage(url = baseUrl) {
     window: nextWindow,
     document: nextWindow.document,
     navigator: nextWindow.navigator,
+    Event: nextWindow.Event,
     Option: nextWindow.Option,
     localStorage: nextWindow.localStorage,
     requestAnimationFrame: nextWindow.requestAnimationFrame.bind(nextWindow),
@@ -192,6 +193,7 @@ before(async () => {
     window: browserWindow,
     document: browserWindow.document,
     navigator: browserWindow.navigator,
+    Event: browserWindow.Event,
     Option: browserWindow.Option,
     localStorage: browserWindow.localStorage,
     requestAnimationFrame: browserWindow.requestAnimationFrame.bind(browserWindow),
@@ -237,6 +239,66 @@ after(async () => {
     if (descriptor) Object.defineProperty(globalThis, key, descriptor);
     else delete globalThis[key];
   }
+});
+
+function withVibrationSpy(platform, callback) {
+  const root = browserWindow.document.documentElement;
+  const previousPlatform = root.dataset.platform;
+  const browserNavigator = browserWindow.navigator;
+  const vibrationDescriptor = Object.getOwnPropertyDescriptor(browserNavigator, 'vibrate');
+  const calls = [];
+  Object.defineProperty(browserNavigator, 'vibrate', {
+    configurable: true,
+    value: (duration) => { calls.push(duration); return true; }
+  });
+  root.dataset.platform = platform;
+  try {
+    callback(calls);
+  } finally {
+    if (previousPlatform === undefined) delete root.dataset.platform;
+    else root.dataset.platform = previousPlatform;
+    if (vibrationDescriptor) Object.defineProperty(browserNavigator, 'vibrate', vibrationDescriptor);
+    else delete browserNavigator.vibrate;
+  }
+}
+
+test('accepted Android keypad input vibrates once for eight milliseconds', () => {
+  withVibrationSpy('android', (calls) => {
+    const input = browserWindow.document.getElementById('transfer-amount');
+    browserWindow.document.querySelector('[data-keypad-target="transfer-amount"] button[data-key="1"]').click();
+
+    assert.equal(input.value, '1');
+    assert.deepEqual(calls, [8]);
+  });
+});
+
+test('rejected Android keypad input does not vibrate', () => {
+  withVibrationSpy('android', (calls) => {
+    const input = browserWindow.document.getElementById('transfer-amount');
+    input.value = '12.34';
+    browserWindow.document.querySelector('[data-keypad-target="transfer-amount"] button[data-key="5"]').click();
+
+    assert.equal(input.value, '12.34');
+    assert.deepEqual(calls, []);
+  });
+});
+
+test('accepted iOS keypad input stays silent', () => {
+  withVibrationSpy('ios', (calls) => {
+    const input = browserWindow.document.getElementById('transfer-amount');
+    browserWindow.document.querySelector('[data-keypad-target="transfer-amount"] button[data-key="1"]').click();
+
+    assert.equal(input.value, '1');
+    assert.deepEqual(calls, []);
+  });
+});
+
+test('non-keypad actions stay silent on Android', () => {
+  withVibrationSpy('android', (calls) => {
+    browserWindow.document.getElementById('transfer-button').click();
+
+    assert.deepEqual(calls, []);
+  });
 });
 
 test('normal storage hides its repeated status while the full privacy warning remains visible', () => {

@@ -2,7 +2,7 @@
 
 > **Design authority (2026-12-06):** `DESIGN.md` and `src/styles/tokens.css` now define the iOS-native visual system. They supersede every earlier Liquid Glass, Dark Editorial, per-page atmosphere, and DM Sans-default instruction in this file. Brand faces remain Manrope (display/figures) and DM Sans (UI) with the SF Pro stack as fallback. Do not resurrect glass panels, radial page washes, or page-specific color environments. Look Studio may still override `--look-*` skin values, but not layout, spacing, type metrics, or status colors.
 
-> **O1: start with Task 1 and work in order.** Tasks 1–36 are DONE; the next READY task is **Task 37**. Read `PRODUCT.md` and `SCOPE.md` first. This is a fresh, code-checked queue—not a continuation of the example list numbered 1–49 from an earlier discussion. That list was illustrative only: do not claim its items are complete, create task 50, or infer history from it.
+> **O1: start with Task 1 and work in order.** Tasks 1–37 are DONE; the next READY task is **Task 38**. Read `PRODUCT.md` and `SCOPE.md` first. This is a fresh, code-checked queue—not a continuation of the example list numbered 1–49 from an earlier discussion. That list was illustrative only: do not claim its items are complete, create task 50, or infer history from it.
 
 ## Operating rules for this run
 
@@ -715,7 +715,7 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 
 **Do not:** add external chart libraries, remote icons, or a second sheet layer.
 
-### Task 37 — Complete PWA viewport and browser-chrome metadata (**READY**)
+### Task 37 — Complete PWA viewport and browser-chrome metadata (**DONE** — commit `fedda89314b71a203baf70073215d7b19e775ced`; full suite 386/386 passed on an isolated snapshot)
 
 **Goal:** Match the entry document's viewport and initial browser-chrome metadata to `DESIGN.md` §1.4, while keeping runtime theme-color synchronization correct.
 
@@ -732,3 +732,25 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 **Focused checks:** `node --test tests/pwa.test.mjs tests/system-mode.test.mjs`; `git diff --check`.
 
 **Do not:** change theme tokens, install UI, the manifest, service worker, Pages base, or unrelated appearance behavior.
+
+### Task 38 — Add Android-only keypad haptics (§1.7.6) (**READY — focused suite passed 75/75; isolated full verification pending**)
+
+**Goal:** Add the Design-required brief haptic only after a keypad input is accepted on Android, with no haptics on iOS or for rejected/non-keypad actions.
+
+**Scope:**
+- Have `updateKeypadAmount()` report whether the key press was accepted; preserve existing amount validation and input behavior.
+- On the delegated keypad click path, call `navigator.vibrate?.(8)` only when the amount update was accepted and `document.documentElement.dataset.platform === 'android'`.
+- Rejected values and non-keypad actions do not vibrate; iOS stays silent even if a vibration API is available.
+
+**Likely files:** `app.js`, `tests/controller-navigation.test.mjs`, `TODO.md`.
+
+**Acceptance:**
+- Accepted keypad input calls vibration once with `8` on Android.
+- Rejected keypad input causes no vibration.
+- Accepted keypad input on iOS causes no vibration.
+- Non-keypad actions cause no vibration on Android.
+- Preserve existing keypad input updates; do not add vibration to navigation, scroll, validation messages, or other controls.
+
+**Focused checks:** `node --test tests/controller-navigation.test.mjs`; `git diff --check`.
+
+**Do not:** change platform detection in `src/main.js`, add vibration outside the keypad click handler, or alter keypad layout or validation.

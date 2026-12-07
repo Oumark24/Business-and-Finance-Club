@@ -2586,22 +2586,23 @@ function updateKeypadAmount(input, key) {
   let next = value;
   if (key === 'backspace') next = value.slice(0, -1);
   else if (key === 'decimal') {
-    if (value.includes('.')) return;
+    if (value.includes('.')) return false;
     next = value ? `${value}.` : '0.';
   } else if (/^\d$/.test(key)) {
     const [whole = '', fraction] = value.split('.');
-    if (fraction !== undefined && fraction.length >= 2) return;
+    if (fraction !== undefined && fraction.length >= 2) return false;
     next = fraction === undefined && whole === '0' ? key : `${value}${key}`;
-  } else return;
+  } else return false;
 
-  if (next && !/^\d+(?:\.\d{0,2})?$/.test(next)) return;
+  if (next && !/^\d+(?:\.\d{0,2})?$/.test(next)) return false;
   if (next && !next.endsWith('.')) {
     const [whole = '0', fraction = ''] = next.split('.');
     const cents = BigInt(whole || '0') * 100n + BigInt((fraction + '00').slice(0, 2));
-    if (cents > BigInt(Number.MAX_SAFE_INTEGER)) return;
+    if (cents > BigInt(Number.MAX_SAFE_INTEGER)) return false;
   }
   input.value = next;
   input.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
 }
 
 function onAmountKeypadClick(event) {
@@ -2610,7 +2611,8 @@ function onAmountKeypadClick(event) {
   if (!button || !keypad) return;
   const input = $(keypad.dataset.keypadTarget);
   if (!input) return;
-  updateKeypadAmount(input, button.dataset.key);
+  if (!updateKeypadAmount(input, button.dataset.key)) return;
+  if (document.documentElement.dataset.platform === 'android') navigator.vibrate?.(8);
 }
 
 function onTransfer(event) {
