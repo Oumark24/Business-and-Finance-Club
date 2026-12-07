@@ -600,3 +600,23 @@ Scope: page-heading system on all eight pages, shared empty-state component (12 
 - [x] `git diff --check`: clean.
 - [x] Updated remaining-baseline list after this slice (10): the eight named `tests/design-system.test.mjs` failures; `PWA install guidance adapts to iOS Safari, Android install prompts, and standalone mode` (`tests/mobile-savings-geometry.test.mjs`); `the shared learning flow appears before the single balance hero containing both balances` (`tests/shared-scenario-overview.test.mjs`). Full-suite re-verification of the new 10-failure baseline is deferred to the next milestone run rather than run per-slice (memory-limited shared machine).
 - [ ] Physical iOS/Android, real assistive-technology, other-engine, and live-Pages DOM checks remain unverified, as before.
+
+
+## Globe branch verification — shell motion vocabulary restored (2026-12-06)
+
+### Defects found and fixed (production CSS tokens)
+
+- [x] Root cause: the approved token replacement (`7e77c23`) dropped vocabulary that the adopted iOS shell CSS (`3891c38`) references, leaving **90 bare `var()` references to undefined custom properties** across `shell/components/pages/responsive/look-studio.css` and components. Every affected declaration was invalid at computed-value time.
+- [x] The recorded baseline failure `PWA install guidance adapts to iOS Safari, Android install prompts, and standalone mode` stacked two of these defects: (1) the drawer's `transition: transform var(--duration-emphasis) var(--ease-out)…` was dead, computing browser-default `ease` with no designed animation; (2) `html[data-platform="android"] .brand::after { inset: calc(var(--hit-slop) * -1) }` was dead, so the Android brand link kept a 44px hit area with no 48px preferred extension.
+- [x] Fix (tokens only, no call-site edits): `src/styles/tokens.css` defines the shell-vocabulary compatibility aliases — `--duration-instant: 80ms`, `--ease-out: var(--ease-enter)`, `--spring-press: var(--ease-emphasized)`, `--hit-slop: 2px` — each resolving to a canonical semantic token or this branch's own documented historical value (`00da0a7` iOS-first token alignment; also matched by audi's tokens.css for the three motion values, read-only reference). No values were invented: `--ease-out` computes to the same `cubic-bezier(0.16, 1, 0.3, 1)` the failing assertion expected, and 2px hit-slop on the 44px brand target realizes the rulebook's 48px preferred primary-navigation height.
+
+### Verification
+
+- [x] New `tests/motion-token-contract.test.mjs`: **3/3 passed** — alias definitions locked, token names present, and the Android brand `::after` consumption asserted.
+- [x] `node --test --test-concurrency=1 tests/mobile-savings-geometry.test.mjs` (real Chromium): **41/41 passed, zero skipped** (was 40/41). The drawer now computes `cubic-bezier(0.16, 1, 0.3, 1), cubic-bezier(0.16, 1, 0.3, 1), linear` and both Android brand hit-area assertions pass.
+- [x] `node --test --test-concurrency=1 tests/design-system.test.mjs tests/skeleton-motion-token.test.mjs`: 29 tests, 21 pass — only the same 8 known design-system baseline failures; no new failures from the token additions.
+- [x] `npm run verify:build`: passed (canonical Svelte entry, five application assets, `/Business-and-Finance-Club/` Pages base, no backend connectors).
+- [x] `git diff --check`: clean.
+- [ ] Remaining baseline failures after this slice (9): the 8 named `tests/design-system.test.mjs` failures and `the shared learning flow appears before the single balance hero containing both balances`.
+- [x] Systemic follow-up recorded in `TODO.md`: the remaining ~86 undefined shell-vocabulary tokens (type scale, sheet, keypad/status/segment, z-layers, material, layout heights) share this root cause and require evidence-backed, token-by-token reconciliation; `--screen-atmosphere` must be removed at its call site rather than defined (retired per `DESIGN.md`).
+- [ ] Physical iOS/Android, real assistive-technology, other-engine, and live-Pages DOM checks remain unverified, as before.

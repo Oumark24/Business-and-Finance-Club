@@ -138,6 +138,18 @@
   --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-exit: cubic-bezier(0.4, 0, 1, 1);
 
+  /* Compatibility aliases for the adopted iOS shell vocabulary. The shell
+     stylesheets (shell/components/pages/responsive) were authored against
+     these names; each alias resolves to the canonical semantic token rather
+     than duplicating a value. Migrate call sites before removing any alias. */
+  --duration-instant: 80ms;
+  --ease-out: var(--ease-enter);
+  --spring-press: var(--ease-emphasized);
+
+  /* Android hit-slop: the 2px vertical ::after extension turns the brand's
+     44px visual target into the 48px preferred primary-navigation target. */
+  --hit-slop: 2px;
+
   /* Layout values are reusable in declarations. Keep breakpoints explicit in media rules. */
   --layout-content-max: 1280px;
   --layout-gutter: 20px;
