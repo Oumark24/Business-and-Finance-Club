@@ -722,7 +722,7 @@ This isolated follow-up is not a numbered queue task and does not change the nex
 - Add `tests/skeleton-motion-token.test.mjs` to assert the token, its consumption, and the one-iteration system and Look Studio reduced-motion safeguards.
 - Record the clean-base comparison and exact verification in `QA_CHECKLIST.md`; the full-suite failure set was checked against detached base `d3d43d262e055f166077cde09af58fa6eefcb038`.
 
-### Task 37 — Complete PWA viewport and browser-chrome metadata (**READY**)
+### Task 37 — Complete PWA viewport and browser-chrome metadata (**DONE — Globe implementation 2026-12-06**)
 
 **Goal:** Match the entry document's viewport and initial browser-chrome metadata to `DESIGN.md` §1.4, while keeping runtime theme-color synchronization correct.
 
@@ -739,3 +739,10 @@ This isolated follow-up is not a numbered queue task and does not change the nex
 **Focused checks:** `node --test tests/pwa.test.mjs tests/system-mode.test.mjs`; `git diff --check`.
 
 **Do not:** change theme tokens, install UI, the manifest, service worker, Pages base, or unrelated appearance behavior.
+
+
+**Globe completion evidence (2026-12-06):**
+- The branch already had the required viewport, light theme-color tag, and runtime synchronization across both theme-color tags. This increment changed only the static dark tag from `#080d18` to `#000000`, plus its tests; `src/features/look-studio/system-mode.js` needed no modification.
+- Test-first: the PWA dark-tag assertion was changed first and failed on the old `#080d18` value. The existing mixed PWA test then exposed its stale browser-chrome expectation; its isolated red run confirmed the exact mismatch. The updated test now expects dark browser chrome `#000000` while preserving manifest `theme_color`/`background_color` at `#080d18`.
+- `node --test tests/pwa.test.mjs tests/system-mode.test.mjs`: 13/13 passed. The targeted existing PWA assertion: 1/1 passed. `npm test`: 390 tests, 377 passed, 13 failed; those are the same 13 baseline failures listed in `QA_CHECKLIST.md` from the clean `d3d43d262e055f166077cde09af58fa6eefcb038` base (389 tests, 376 passed, 13 failed), so no failure regression. `npm run verify:build` passed; it emitted three non-blocking Svelte accessibility warnings for `tabpanel` sections in `BusinessPage.svelte` and a `dialog` section in `BottomSheet.svelte`.
+- Reference note: this queue item points to `DESIGN.md` §1.4, but the current `DESIGN.md` has no numbered §1.4 or PWA metadata values. The queue itself specifies the exact dark/light values, and the existing runtime mapping agrees; this mismatch did not block the bounded implementation.

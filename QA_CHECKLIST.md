@@ -485,3 +485,25 @@ Scope: page-heading system on all eight pages, shared empty-state component (12 
 11. `an inboard horizontal swipe opens a dimmed overlay while the app stays in place`
 12. `choosing the already-active page inside the drawer closes it without adding history`
 13. `the shared learning flow appears before the single balance hero containing both balances`
+
+
+## Globe branch verification — Task 37: PWA viewport and browser-chrome metadata (2026-12-06)
+
+### Bounded scope
+
+- [x] `index.html`: changed only the dark media-specific theme-color value to `#000000`; the design viewport and light value `#f2f2f7` were already correct.
+- [x] `tests/pwa.test.mjs`: added the exact dark metadata expectation. Updated the existing mixed assertion in `tests/design-system.test.mjs` so browser chrome uses `#000000` while the manifest install colors remain `#080d18`.
+- [x] No runtime or theme-token changes were needed: `syncThemeColor()` already synchronizes both scheme-specific tags and returns `null` when no theme-color meta exists. The manifest, service worker, Pages base, and Audi worktree were left untouched.
+
+### Verification and known failures
+
+- [x] TDD evidence: focused PWA expectation failed against the original dark tag; the stale existing assertion was also reproduced failing in isolation before its expectation was aligned. The updated targeted assertion passes 1/1.
+- [x] `node --test tests/pwa.test.mjs tests/system-mode.test.mjs`: **13/13 passed**, including both-tag synchronization, missing-meta handling, and unrelated metadata preservation.
+- [x] Full `npm test`: **390 tests, 377 passed, 13 failed**. The clean base at `d3d43d262e055f166077cde09af58fa6eefcb038` had 389 tests, 376 passed, and the same 13 failures listed in the preceding baseline section; failure delta **0**. The added PWA regression passes.
+- [x] `npm run verify:build`: passed the production build and artifact gate. Vite used its default Svelte configuration because no Svelte config is present; it emitted three non-blocking accessibility warnings for `tabpanel` sections in `BusinessPage.svelte` and a `dialog` section in `BottomSheet.svelte`.
+- [x] Final `git diff --check`: clean after the code, tests, and documentation updates.
+
+### Documentation caveat and boundary
+
+- [x] `TODO.md` cites `DESIGN.md` §1.4, but the current design document has no numbered §1.4 or PWA metadata values. The TODO entry itself specifies `#000000`/`#f2f2f7`, consistent with the existing runtime mapping, so this reference mismatch is non-blocking and was recorded rather than guessed around.
+- [ ] Physical Android/iOS browser chrome, other browser engines, and live-Pages behavior were not verified. Push/CI evidence is pending this scoped Globe commit.

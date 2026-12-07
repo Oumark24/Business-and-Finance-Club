@@ -334,11 +334,11 @@ test('reduced-transparency users receive solid surfaces instead of refraction or
   assert.match(css, /@media\s*\(prefers-reduced-transparency:\s*reduce\)[\s\S]*?body\s*\{[^}]*background-image:\s*none\s*!important/s, 'reduced transparency must remove the page atmosphere and art layers');
 });
 
-test('PWA browser chrome and install surface use the dark canvas color', () => {
+test('PWA browser chrome uses its scheme-specific dark color while install surface retains the dark canvas', () => {
   const html = readProjectFile('index.html');
   const manifest = JSON.parse(readProjectFile('public/manifest.webmanifest'));
 
-  assert.match(html, /<meta\s+name="theme-color"\s+content="#080d18"\s+media="\(prefers-color-scheme: dark\)">/i);
+  assert.match(html, /<meta\s+name="theme-color"\s+content="#000000"\s+media="\(prefers-color-scheme: dark\)">/i);
   assert.match(html, /<meta\s+name="theme-color"\s+content="#f2f2f7"\s+media="\(prefers-color-scheme: light\)">/i);
   assert.equal(manifest.theme_color, '#080d18');
   assert.equal(manifest.background_color, '#080d18');
