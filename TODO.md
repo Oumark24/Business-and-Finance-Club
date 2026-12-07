@@ -763,7 +763,7 @@ This isolated follow-up is not a numbered queue task and does not change the nex
 **Do not:** change the overlapping files, create a new preset ID, alter saved data/schema, change the unresolved menu-control placement, or implement from superseded documentation.
 
 
-## Globe branch-only follow-up — define the mobile menu's minimum touch target (2026-12-06)
+## Globe branch-only follow-up — define the mobile menu's minimum touch target (**DONE — commit `d04e53a`, 2026-12-06**)
 
 **Canonical requirement:** `DESIGN.md` → “Motion, feedback, and accessibility” requires at least 44px targets for primary controls; `DESIGN_RULEBOOK.md` rule 13 aims for at least 44 × 44 CSS-pixel touch targets. The exact Globe baseline failure is `mobile menu button keeps a 44px minimum touch target at narrow phone widths`.
 
@@ -775,3 +775,5 @@ This isolated follow-up is not a numbered queue task and does not change the nex
 - Run `npm test`, compare its failures with the recorded 13-failure baseline in `QA_CHECKLIST.md`, run `npm run verify:build`, and run `git diff --check`.
 
 **Boundary:** This does not choose or change the unresolved location of the accessible menu control, resize the bottom tab bar, or touch Audi’s worktree or `main`.
+
+**Completion evidence (commit `d04e53a`, 2026-12-06):** `src/styles/tokens.css` defines the previously missing `--touch-min: 44px` token consumed by the narrow-phone `.nav-toggle` rules in `src/styles/responsive.css`. `tests/mobile-menu-touch-target.test.mjs` was added first and failed on the empty computed width before the token existed; it passes after. The existing named assertion in `tests/design-system.test.mjs` passes unchanged. Focused runs: `node --test --test-concurrency=1 tests/mobile-menu-touch-target.test.mjs` 1/1 and the named design-system assertion 1/1. Full `npm test`: **391 tests, 379 passed, 12 failed, zero skipped** — versus the pre-change baseline (390 tests, 377 passed, 13 failed), the only removed failure is the touch-target one and there are no new failures. `npm run verify:build` passed (with the three previously recorded non-blocking Svelte accessibility warnings), and `git diff --check` was clean. Full records: `QA_CHECKLIST.md` → “Globe branch-only verification — mobile menu touch target” and its “Exact final verification delta”.
