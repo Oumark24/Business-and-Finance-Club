@@ -21,7 +21,7 @@ body {
   margin: 0;
   color: var(--color-text);
   background-color: var(--color-canvas);
-  background-image: var(--screen-atmosphere), var(--art-one), var(--art-two);
+  background-image: var(--art-one), var(--art-two);
   background-attachment: fixed;
   background-repeat: no-repeat;
   font-family: var(--look-font-family, var(--font-ui));
@@ -33,17 +33,21 @@ body {
 }
 
 :where(h1, h2, h3, h4, .dashboard-head h1, .admin-header h1, .section-title h2, .look-studio-head h1) {
-  font-family: var(--font-display);
+  font-family: var(--look-font-family, var(--font-ui));
 }
 
-:where(.tabular-data, .amount-value, .balance-amount, .admin-metric-value, .market-price, .activity-amount, .position-row > strong, .economy-clock-stat strong, .economy-metric dd, .business-pnl-row dd, .business-history-row strong) {
-  font-family: var(--font-financial);
+:where(.tabular-data, .amount-value, .balance-amount, .market-price, .activity-amount, .position-row > strong, .economy-clock-stat strong, .economy-metric dd, .business-pnl-row dd, .business-history-row strong) {
+  font-family: var(--look-font-family, var(--font-ui));
   font-variant-numeric: tabular-nums lining-nums;
 }
 
-:root[data-look-typography="system"] {
-  --font-display: var(--look-font-family, var(--font-system));
-  --font-financial: var(--look-font-family, var(--font-system));
+:where(.admin-metric-value) {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+:root[data-look-typography="system"] :where(h1, h2, h3, h4, .dashboard-head h1, .admin-header h1, .section-title h2, .look-studio-head h1, .tabular-data, .amount-value, .balance-amount, .market-price, .activity-amount, .position-row > strong, .economy-clock-stat strong, .economy-metric dd, .business-pnl-row dd, .business-history-row strong) {
+  font-family: var(--look-font-family, var(--font-system));
 }
 
 #app {
