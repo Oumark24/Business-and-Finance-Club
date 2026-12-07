@@ -477,3 +477,11 @@ Scope: `.wrap` page-frame gutters, breakpoint token, independent safe-area maxim
 - [x] Exact-SHA verification in detached worktree `/tmp/mh-orbs-task40-verify-d5e9137`, pinned to corrected commit `d5e9137760f738b9c9d596cc314feb95278508f9`: `npm test` passed **393/393**, zero failures or skips (244.2 seconds); `npm run verify:build` passed; `git diff --check` was clean. The build emitted non-blocking Svelte accessibility warnings in `BusinessPage.svelte` tab panels and `BottomSheet.svelte` dialog.
 - [x] Correction pushed normally to `main` as `d5e9137`; its naturally triggered Pages workflow [47725923700](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47725923700) completed successfully. No workflow was manually dispatched, cancelled, retried, or edited.
 - [ ] Physical iOS/Android checks, real assistive-technology pass, other browser-engine checks, and live-Pages DOM interaction were not performed. No workflow was manually dispatched, cancelled, or retried.
+
+
+## Task 41 root-document overscroll and tap-highlight QA (2026-12-06)
+
+- [x] Focused safe-area command `node --test tests/safe-area.test.mjs`: **13/13 passed, zero skipped**.
+- [x] Exact-SHA verification ran in detached worktree `/workspace/Business-and-Finance-Club/.worktrees/verify-task41-3f9e577`, pinned to code SHA `3f9e577a8fad3b65cfb5aeaebf99316997e82267`: `npm test` passed **395/395, zero skipped**; `npm run verify:build` and artifact validation passed; `git diff --check` was clean; the verification snapshot remained clean.
+- [x] The naturally triggered Pages workflow [47729131369](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47729131369) for code SHA `3f9e577a8fad3b65cfb5aeaebf99316997e82267` completed successfully. No workflow was manually dispatched, retried, cancelled, or modified.
+- [ ] Physical iOS/Android behavior, real assistive technology, other browser engines, and live-Pages DOM interaction were not independently checked.
