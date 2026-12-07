@@ -2,7 +2,9 @@
 
 > **Design authority (2026-12-06):** `DESIGN.md` and `src/styles/tokens.css` now define the iOS-native visual system. They supersede every earlier Liquid Glass, Dark Editorial, per-page atmosphere, and DM Sans-default instruction in this file. Brand faces remain Manrope (display/figures) and DM Sans (UI) with the SF Pro stack as fallback. Do not resurrect glass panels, radial page washes, or page-specific color environments. Look Studio may still override `--look-*` skin values, but not layout, spacing, type metrics, or status colors.
 
-> **O1: start with Task 1 and work in order.** Tasks 1–36 are DONE; the next READY task is **Task 37**. Read `PRODUCT.md` and `SCOPE.md` first. This is a fresh, code-checked queue—not a continuation of the example list numbered 1–49 from an earlier discussion. That list was illustrative only: do not claim its items are complete, create task 50, or infer history from it.
+> **O1: start with Task 1 and work in order.** Tasks 1–37 are DONE on the design branch (`audi/mh-orbs-design-system`; Task 37 evidence below). This workstream now continues from the branch follow-up notes in `QA_CHECKLIST.md` (stale Dark-Era design assertions and remaining partial styling surfaces) rather than a numbered READY task. Read `PRODUCT.md` and `SCOPE.md` first. This is a fresh, code-checked queue—not a continuation of the example list numbered 1–49 from an earlier discussion. That list was illustrative only: do not claim its items are complete, create task 50, or infer history from it.
+>
+> **Branch note (2026-12-06):** design-system delivery moved to the `audi/mh-orbs-design-system` branch; the "push to origin/main" rule above is the historical single-writer-main arrangement and is superseded for this workstream by owner instruction: commit and push only to `audi/mh-orbs-design-system`.
 
 ## Operating rules for this run
 
@@ -715,7 +717,7 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 
 **Do not:** add external chart libraries, remote icons, or a second sheet layer.
 
-### Task 37 — Complete PWA viewport and browser-chrome metadata (**READY**)
+### Task 37 — Complete PWA viewport and browser-chrome metadata (**DONE** — commit `fedda89`; verified 2026-12-06)
 
 **Goal:** Match the entry document's viewport and initial browser-chrome metadata to `DESIGN.md` §1.4, while keeping runtime theme-color synchronization correct.
 
@@ -732,3 +734,5 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 **Focused checks:** `node --test tests/pwa.test.mjs tests/system-mode.test.mjs`; `git diff --check`.
 
 **Do not:** change theme tokens, install UI, the manifest, service worker, Pages base, or unrelated appearance behavior.
+
+**Evidence (commit `fedda89`, verified 2026-12-06 on `audi/mh-orbs-design-system`):** `index.html` viewport is `width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content` with two scheme-specific theme-color tags (light `#f2f2f7`, dark `#080d18`); `syncThemeColor()` updates every `meta[name="theme-color"]` for the resolved mode, preserves the return-value/missing-meta contract, and `applyResolvedMode`/`watchSystemMode` keep runtime light/dark in sync. Focused checks: `node --test tests/pwa.test.mjs tests/system-mode.test.mjs` **13/13** (pwa 7/7, system-mode 6/6), including "entry HTML uses the design viewport and scheme-specific browser chrome colors" and "syncThemeColor keeps both scheme-specific tags aligned". Follow-up alignment `f885e37` (2026-12-06): the runtime dark chrome value was still the retired `#000000` while `7e77c23` had already moved the static tag and manifest to the design canvas `#080d18`; the runtime map now matches the canvas so dark chrome never flips to pure black (look-studio 27/27, design-system chrome test green). Task 37 is complete on this branch; unrelated metadata was untouched.

@@ -454,3 +454,31 @@ Scope: page-heading system on all eight pages, shared empty-state component (12 
 - [x] Delivered as commit `144e37b`, pushed normally to `main`; the naturally triggered Pages workflow [47512685177](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47512685177) completed with **success** (build + full test suite + deploy). No workflow was edited, retried, cancelled, or manually dispatched.
 - [x] Live Pages entry fetched 2026-12-05: <https://oumark24.github.io/Business-and-Finance-Club/> serves `assets/index-CymCaude.js` + `assets/index-ByIUrEHt.css`, matching the local `dist` build of `144e37b` exactly.
 - [x] This evidence paragraph is a docs-only diff (no product file changed vs `144e37b`); its push will trigger a fresh CI run on identical product code.
+
+## Design-branch drawer audit and Task 37 reconciliation (2026-12-06; workstream B, `audi/mh-orbs-design-system`)
+
+Starting tree: clean at `a36cc57` ("feat(ui): implement approved MH Orbs design styling"), the Home/Profile styling slice; drawer CSS (`.nav-backdrop`, `body.menu-open`, `--color-scrim`, inboard swipe band) already committed at the tip; the swipe-preview rAF correction already committed in `tests/nav-gestures.test.mjs`. Docs read before editing: `DESIGN_RULEBOOK.md`, `DESIGN_DECISIONS_60.md`, `DESIGN.md`, `src/styles/tokens.css`, `TODO.md`, this checklist.
+
+### Drawer state audit (settled behavior: swipe-open overlay, stationary app, dimmed scrim, no bottom More)
+
+- [x] First audit run `node --test --test-concurrency=1 tests/nav-gestures.test.mjs`: **2/4**. Both failures shared one root cause — the swipe test still asserted the retired hard-coded scrim `rgba(0, 0, 0, 0.6)` while the committed shell correctly uses `var(--color-scrim)` (dark `rgba(2, 5, 12, 0.64)`). The assertion threw mid-test and left the drawer open, which cascaded into the same-page-close test failing its "drawer opens" step. In isolation that fourth test passes.
+- [x] Fixed in `7d32b69` (test-only): the assertion now resolves `--color-scrim` from the loaded `tokens.css` and compares the backdrop's computed background-color to the token, keeping the dimmed-overlay requirement on the token contract instead of a literal.
+- [x] Post-fix `node --test --test-concurrency=1 tests/nav-gestures.test.mjs`: **4/4** — inboard swipe opens the dimmed overlay with `topbar`/page/bottom-nav transforms `none` (stationary app), preview tracks the swipe (rAF correction verified), Escape/backdrop/page-choice/swipe-close all close with focus return, no More control, bezel/out-of-band/vertical gestures untouched.
+- [x] `tests/portal-shell.test.mjs` and `tests/page-routes.test.mjs`: green (part of a 51-test focused run; the only failures were the Dark-Era design assertions recorded below).
+
+### Task 37 (PWA viewport/browser-chrome metadata) verified DONE
+
+- [x] `node --test tests/pwa.test.mjs tests/system-mode.test.mjs`: **13/13** (pwa 7/7, system-mode 6/6), covering the `interactive-widget=resizes-content` viewport, `viewport-fit=cover`, scheme-specific tags, dual-tag runtime sync, missing-meta `null`, and OS-scheme watching. `index.html` inspected directly: light `#f2f2f7`, dark `#080d18`.
+- [x] TODO.md updated: Task 37 marked DONE with `fedda89` + verification evidence; the queue header now records that Tasks 1–37 are complete on this branch and the historical "push to origin/main" rule is superseded by branch-only pushes for this workstream.
+- [x] Follow-up mismatch found and fixed in `f885e37`: the runtime `THEME_COLOR_BY_MODE.dark` still used the retired `#000000` (from `fedda89`) while `7e77c23` had already moved the static tag and manifest to the design canvas `#080d18`, so dark chrome flipped navy→pure black on first JS resolution. Runtime dark now equals the canvas; `system-mode` 6/6, `pwa` 7/7, `look-studio` 27/27 (dark-chrome expectations updated to `#080d18`; preview-canvas isolation assertions unchanged in meaning).
+- [x] `npm run verify:build` green and `git diff --check` clean at both slices.
+
+### a36cc57 Home/Profile styling slice status
+
+- [x] Recorded as delivered: the tip commit applies the approved styling to Home/Profile with the scrim/drawer shell CSS included; no uncommitted drawer work remained in the tree at session start (verified `git status`), and the reported "unverified swipe-preview correction" is committed and passing (nav-gestures 4/4 above).
+
+### Known remaining failures (pre-existing baseline, not regressions from this session)
+
+- [ ] `tests/design-system.test.mjs` fails 9 assertions (10, 11, 15, 19, 20, 21, 22, 25, 27) and `tests/mobile-ux.test.mjs` fails 1 (reset-button touch target) — all encode the retired Dark Editorial/glass specification (glass outlines, Dark Editorial headline scale/easing, pre-redesign palette remnant scans, toast top-center placement, home-link touch-target geometry) rather than the approved `DESIGN.md`/`tokens.css` system. They are the next work item: reconcile each assertion against the approved docs, updating stale expectations and fixing real gaps separately.
+- [ ] Full `npm test` was intentionally not run this session (serialized suite is memory-heavy on this shared machine; past runs died with exit 137). Run it at the next meaningful milestone; a run that dies with 137 is recorded once as environment-limited, not retried repeatedly.
+- [ ] Physical iOS/Android devices, real assistive technology, other browser engines, and live-Pages DOM interaction remain unverified (unchanged from earlier records).
