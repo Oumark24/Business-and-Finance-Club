@@ -63,7 +63,7 @@
   }
 
   .wrap {
-    width: min(calc(100% - 28px), 560px);
+    width: min(100%, 560px);
   }
 
   .topbar-inner {

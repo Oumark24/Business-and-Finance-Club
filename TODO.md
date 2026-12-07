@@ -785,15 +785,17 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 **Scope:**
 - Set `.wrap` to the viewport/max-width frame and use `max(var(--page-gutter), var(--safe-area-left))` and `max(var(--page-gutter), var(--safe-area-right))` for its inline padding.
 - Set `--page-gutter` to 24px from 760px upward, retaining 16px below that breakpoint.
+- Keep the mobile `.wrap` capped at 560px without subtracting a second fixed gutter before the shared frame padding.
 - Add focused safe-area regressions for the shared frame and responsive gutter contract; update the simulated mobile-shell regression to expect the 16px minimum at phone width.
 - Record focused verification in `QA_CHECKLIST.md`.
 
-**Likely files:** `src/styles/shell.css`, `src/styles/tokens.css`, `tests/safe-area.test.mjs`, `tests/mobile-savings-geometry.test.mjs`, `TODO.md`, `QA_CHECKLIST.md`.
+**Likely files:** `src/styles/shell.css`, `src/styles/responsive.css`, `src/styles/tokens.css`, `tests/safe-area.test.mjs`, `tests/mobile-savings-geometry.test.mjs`, `TODO.md`, `QA_CHECKLIST.md`.
 
 **Acceptance:**
 - The shared frame uses `width: min(100%, 1280px)` with centered auto margins, without a separate fixed 20px viewport gutter.
 - Both inline paddings use the design gutter or the corresponding safe-area inset, whichever is larger.
 - The resolved page gutter is 16px below 760px and 24px at 760px and above.
+- The mobile 560px frame cap does not subtract another fixed gutter in addition to the shared frame padding.
 - Existing sticky-header, navigation, and mobile safe-area checks remain intact.
 
 **Focused checks:** `node --test --test-concurrency=1 tests/mobile-savings-geometry.test.mjs tests/safe-area.test.mjs`; `git diff --check`.

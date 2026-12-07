@@ -469,10 +469,11 @@ Scope: page-heading system on all eight pages, shared empty-state component (12 
 
 ## Task 40 shared page-frame gutters QA (2026-12-06; focused verification)
 
-Scope: `.wrap` page-frame gutters, breakpoint token, and independent safe-area maxima, per `DESIGN.md` §§1.4 and 4.1.
+Scope: `.wrap` page-frame gutters, breakpoint token, independent safe-area maxima, and the 560px mobile frame cap without a second fixed gutter, per `DESIGN.md` §§1.4 and 4.1.
 
-- [x] Focused command `node --test --test-concurrency=1 tests/mobile-savings-geometry.test.mjs tests/safe-area.test.mjs`: **51/51 passed** (41 mobile geometry + 10 safe-area tests), zero skips.
+- [x] Before the mobile-width follow-up, focused command `node --test --test-concurrency=1 tests/mobile-savings-geometry.test.mjs tests/safe-area.test.mjs`: **51/51 passed** (41 mobile geometry + 10 safe-area tests), zero skips.
+- [x] Regression-first follow-up: the new test failed on `min(calc(100% - 28px), 560px)` as expected; after removing the redundant subtraction, `node --test tests/safe-area.test.mjs` passed **11/11**, zero skips.
 - [x] The one-time Impeccable detector run on `src/styles/shell.css` and `src/styles/tokens.css` returned `[]`.
-- [x] `git diff --check` passed.
-- [ ] Full test/build verification against an isolated snapshot of the exact pushed Task 40 SHA is pending.
+- [x] `git diff --check` passed after the mobile-width follow-up.
+- [ ] The full test/build run against the earlier Task 40 SHA `39746f7` does not contain the follow-up; exact-SHA verification of the corrected pushed commit is pending.
 - [ ] Physical iOS/Android checks, real assistive-technology pass, other browser-engine checks, and live-Pages DOM interaction were not performed. No workflow was manually dispatched, cancelled, or retried.

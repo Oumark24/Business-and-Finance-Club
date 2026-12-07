@@ -158,6 +158,17 @@ test('shared page frame applies independent safe-area maxima without an extra vi
   );
 });
 
+test('mobile page frame does not subtract a second fixed gutter before its padding', () => {
+  const responsive = readProjectFile('src/styles/responsive.css');
+  const mobileWrap = declarations(firstBlock(responsive, '.wrap'));
+
+  assert.equal(
+    mobileWrap.get('width'),
+    'min(100%, 560px)',
+    'the mobile width should let the canonical 16px gutter come from frame padding only'
+  );
+});
+
 test('page-gutter token is 16px below 760px and 24px from 760px upward', async () => {
   for (const { width, expected } of [
     { width: 390, expected: '16px' },
