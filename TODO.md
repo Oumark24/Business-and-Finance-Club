@@ -2,7 +2,7 @@
 
 > **Design authority (2026-12-06):** `DESIGN.md` and `src/styles/tokens.css` now define the iOS-native visual system. They supersede every earlier Liquid Glass, Dark Editorial, per-page atmosphere, and DM Sans-default instruction in this file. Brand faces remain Manrope (display/figures) and DM Sans (UI) with the SF Pro stack as fallback. Do not resurrect glass panels, radial page washes, or page-specific color environments. Look Studio may still override `--look-*` skin values, but not layout, spacing, type metrics, or status colors.
 
-> **O1: start with Task 1 and work in order.** Tasks 1–38 are DONE; Task 39 is IN PROGRESS. Read `PRODUCT.md` and `SCOPE.md` first. This is a fresh, code-checked queue—not a continuation of the example list numbered 1–49 from an earlier discussion. That list was illustrative only: do not claim its items are complete, create task 50, or infer history from it.
+> **O1: start with Task 1 and work in order.** Tasks 1–39 are DONE; Task 40 is IN PROGRESS. Read `PRODUCT.md` and `SCOPE.md` first. This is a fresh, code-checked queue—not a continuation of the example list numbered 1–49 from an earlier discussion. That list was illustrative only: do not claim its items are complete, create task 50, or infer history from it.
 
 ## Operating rules for this run
 
@@ -33,7 +33,7 @@ Tasks 1–12 record the original implementation work, not a guarantee that every
 - **Confirmed present:** local fictional simulation, blank real roster, fictional life backgrounds/events, the three approved goals, NYC market indicators, balanced fixture purchases, pending loan requests, local admin aggregates, resumable profiles, and the strict persisted-onboarding gate.
 - **Completed frontend follow-ups:** Tasks 13–28 record repairs to business drafts, canonical onboarding profiles/goals/appearance, marketplace accounting, mobile drawer access, NYC context, reset failures, event previews, Admin copy, release QA, cleanup, historical PWA installation guidance, and safe-area coverage. Task 39 removes the app-owned install UI per `DESIGN.md` while keeping browser-native controls available. Task 29's independent review found and the fix commit `58c3983` closed a silent no-op onboarding-write gap; the post-fix suite passed 336/336 and the artifact build passed. That push and later naturally triggered runs are now green (see Current CI status).
 - **Still intentionally later or blocked:** Task 9 needs Oumar’s decisions on action categories, thresholds, and reviewer roles. Real-participant identity, authentication, server authorization, cross-device state, and backend services remain outside this frontend queue. Physical iOS/Android and real assistive-technology behavior remain unverified.
-- **Current CI status (updated 2026-12-06):** The latest Task 38 commit `4c24821` completed its naturally triggered Pages workflow, [47722070125](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47722070125), with **success**. Earlier CI history and the verified `cfc21a1` live bundle are retained below as historical evidence. Never manually dispatch, cancel, or retry a workflow.
+- **Current CI status (updated 2026-12-06):** Task 39 commit `02395b3` completed its naturally triggered Pages workflow, [47723851125](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47723851125), with **success**. Earlier CI history and the verified `cfc21a1` live bundle are retained below as historical evidence. Never manually dispatch, cancel, or retry a workflow.
 
 ## Queue
 
@@ -755,7 +755,7 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 
 **Do not:** change platform detection in `src/main.js`, add vibration outside the keypad click handler, or alter keypad layout or validation.
 
-### Task 39 — Remove custom install UI (§1.7.6 #8) (**IN PROGRESS — focused mobile/safe-area checks passed 49/49; exact-SHA full verification pending**)
+### Task 39 — Remove custom install UI (§1.7.6 #8) (**COMPLETE — exact pushed SHA 02395b3 verified: 390/390 tests, build and Pages succeeded**)
 
 **Goal:** Remove app-provided installation prompts and instructions while preserving standard PWA metadata, browser-owned install controls, and the existing mobile safe-area layout.
 
