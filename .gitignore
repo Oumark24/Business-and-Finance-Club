@@ -9,6 +9,9 @@
 node_modules/
 *.log
 
+# Local verification worktrees
+.worktrees/
+
 # Generated build and test artifacts
 dist/
 coverage/
