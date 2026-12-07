@@ -479,6 +479,22 @@ Starting tree: clean at `a36cc57` ("feat(ui): implement approved MH Orbs design 
 
 ### Known remaining failures (pre-existing baseline, not regressions from this session)
 
-- [ ] `tests/design-system.test.mjs` fails 9 assertions (10, 11, 15, 19, 20, 21, 22, 25, 27) and `tests/mobile-ux.test.mjs` fails 1 (reset-button touch target) — all encode the retired Dark Editorial/glass specification (glass outlines, Dark Editorial headline scale/easing, pre-redesign palette remnant scans, toast top-center placement, home-link touch-target geometry) rather than the approved `DESIGN.md`/`tokens.css` system. They are the next work item: reconcile each assertion against the approved docs, updating stale expectations and fixing real gaps separately.
+- [x] RESOLVED 2026-12-06 (commit `db8a5fd`): the 9 design-system + 1 mobile-ux Dark-Era failures were triaged and reconciled. The dominant cause was real, not merely stale tests: the docs-import commit `8398819` had replaced `tokens.css` while 58 custom properties consumed by the approved components (Manrope display/financial faces, keypad/sheet/status/watchlist metrics, sheet springs, `--z-sheet`/`--z-toast`, focus-ring geometry, `--touch-min`) resolved to nothing. All were restored from their approving commits, base.css was rewired to `--font-display`/`--font-financial` with the Look Studio system-typography remap preserved, five scattered rgba gray literals were tokenized, and the remaining stale expectations (canvas art, hero balance token, solid-panel insets, remnant-scan scope, toast layer token, tabbar safe-area token) were aligned with the corrected system. Two later stale expectations were also reconciled: the Overview order assertion (balance hero now leads per DESIGN.md/C1, `fedc913`) and the Android brand-link visual (48px mobile-nav floor from `a36cc57`, `f3c8841`).
 - [ ] Full `npm test` was intentionally not run this session (serialized suite is memory-heavy on this shared machine; past runs died with exit 137). Run it at the next meaningful milestone; a run that dies with 137 is recorded once as environment-limited, not retried repeatedly.
 - [ ] Physical iOS/Android devices, real assistive technology, other browser engines, and live-Pages DOM interaction remain unverified (unchanged from earlier records).
+
+## Design-branch milestone: token restoration and full-suite verification (2026-12-06; workstream B, `audi/mh-orbs-design-system`)
+
+### Slices delivered after the drawer/Task 37 records above
+
+- [x] `db8a5fd` — restored the 58 design tokens dropped by the docs-import commit (Manrope `@font-face` + `--font-display`/`--font-financial`, `--touch-min`, keypad/sheet/status/watchlist metrics, `--z-sheet`/`--z-toast`, focus-ring 3px/3px, springs, `--color-control-pressed`), rewired base.css headings/figures to the brand faces with the Look Studio `system` typography remap preserved, tokenized the brand and compact top-bar-button touch floors, replaced five rgba gray literals with tokens or in-system `color-mix`, and reconciled the stale Dark-Era design assertions. verify:build reports 7 application assets now that the bundled Manrope faces are referenced.
+- [x] `fedc913` — Overview order assertion flipped to the approved hierarchy (balance hero first, shared learning flow after; one hero with wallet + savings still asserted).
+- [x] `f3c8841` — Android profile brand-link expectation updated to the 48px mobile-nav floor; hit-slop assertions retained.
+
+### Full-suite milestone (exact final tree `f3c8841`)
+
+- [x] Serialized `npm test`: **392/392 passed, 0 failed, 0 skipped** (duration_ms 357522; exit 0). The first milestone run (exit 1, no OOM) surfaced the two stale expectations fixed above; the second run at the exact final tree is fully green.
+- [x] `npm run verify:build`: green (canonical Svelte entry, 7 application assets, Pages base `/Business-and-Finance-Club/`, no backend connectors).
+- [x] `git diff --check`: clean; tree clean and in sync with `origin/audi/mh-orbs-design-system` at `f3c8841`.
+- [x] No exit-137/OOM occurred in either full-suite run on this machine (~7.7 GB shared); the earlier environment-limited caveat did not materialize this session.
+- [ ] Physical iOS/Android devices, real assistive technology, other browser engines, and live-Pages DOM interaction remain unverified (unchanged standing limits). Push-triggered CI runs on the branch are observed only from the push records; no workflow was edited or manually dispatched.
