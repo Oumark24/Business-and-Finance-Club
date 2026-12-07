@@ -2,7 +2,7 @@
 
 > **Design authority (2026-12-06):** `DESIGN.md` and `src/styles/tokens.css` now define the iOS-native visual system. They supersede every earlier Liquid Glass, Dark Editorial, per-page atmosphere, and DM Sans-default instruction in this file. Brand faces remain Manrope (display/figures) and DM Sans (UI) with the SF Pro stack as fallback. Do not resurrect glass panels, radial page washes, or page-specific color environments. Look Studio may still override `--look-*` skin values, but not layout, spacing, type metrics, or status colors.
 
-> **O1: start with Task 1 and work in order.** Tasks 1–39 are DONE; Task 40 is IN PROGRESS. Read `PRODUCT.md` and `SCOPE.md` first. This is a fresh, code-checked queue—not a continuation of the example list numbered 1–49 from an earlier discussion. That list was illustrative only: do not claim its items are complete, create task 50, or infer history from it.
+> **O1: start with Task 1 and work in order.** Tasks 1–40 are DONE. Read `PRODUCT.md` and `SCOPE.md` first. This is a fresh, code-checked queue—not a continuation of the example list numbered 1–49 from an earlier discussion. That list was illustrative only: do not claim its items are complete, create task 50, or infer history from it.
 
 ## Operating rules for this run
 
@@ -778,7 +778,7 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 **Do not:** add an install banner, tooltip, onboarding step, interstitial, or custom prompt capture; change PWA metadata/service-worker behavior, safe-area CSS, or navigation.
 
 
-### Task 40 — Match shared page-frame gutters to DESIGN.md §§1.4 and 4.1 (**IN PROGRESS**)
+### Task 40 — Match shared page-frame gutters to DESIGN.md §§1.4 and 4.1 (**DONE**)
 
 **Goal:** Make the shared `.wrap` frame use the canonical 16px phone / 24px desktop page gutters while honoring larger left and right safe-area insets independently.
 
