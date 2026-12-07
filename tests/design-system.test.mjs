@@ -248,45 +248,30 @@ function declarationsForSelectorList(css, selector) {
   return new Map([...css.slice(open + 1, close).matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim()]));
 }
 
-test('semantic tokens expose the iOS light palette at :root and the iOS dark palette behind the theme attribute', () => {
+test('semantic tokens expose approved deep-navy defaults and a layered light palette', () => {
   const css = readProjectFile('src/styles/tokens.css');
-  const light = declarationsFor(css, ':root');
-  const dark = declarationsForSelectorList(css, ':root[data-theme="dark"]');
+  const dark = declarationsFor(css, ':root');
+  const light = declarationsForSelectorList(css, ':root[data-look-light="day"]');
 
-  const lightSpecified = new Map([
-    ['--color-canvas', '#f2f2f7'],
-    ['--color-surface-solid', '#ffffff'],
-    ['--color-text', '#0b0b0f'],
-    ['--color-text-muted', '#54545c'],
-    ['--color-accent', '#a34e17'],
-    ['--color-on-accent', '#ffffff'],
-    ['--color-positive', '#1b7a45'],
-    ['--color-warning', '#7a5200'],
-    ['--color-negative', '#b3261e'],
-    ['--color-info', '#0b5fbf'],
-    ['--color-border', 'rgba(60,60,67,0.12)']
-  ]);
+  assert.equal(dark.get('--color-canvas'), '#080d18', 'dark canvas should use deep navy rather than pure black');
+  assert.equal(dark.get('--color-surface-solid'), '#111a2c', 'dark panels should use the approved solid surface');
+  assert.equal(dark.get('--look-style-panel-fill'), 'var(--color-surface-solid)', 'the default Look Studio panel material should be solid-first');
+  assert.equal(dark.get('--glass-fallback-surface'), 'var(--color-surface-solid)', 'optional glass should retain its opaque fallback');
+  assert.equal(dark.get('--surface'), 'var(--color-surface-solid)', 'the legacy surface alias should resolve to the solid surface');
 
-  const darkSpecified = new Map([
-    ['--color-canvas', '#000000'],
-    ['--color-surface-solid', '#1c1c1e'],
-    ['--color-text', '#ffffff'],
-    ['--color-text-muted', '#aeaeb2'],
-    ['--color-accent', '#ffb27a'],
-    ['--color-on-accent', '#1a1206'],
-    ['--color-positive', '#4cd97b'],
-    ['--color-warning', '#ffd166'],
-    ['--color-negative', '#ff6b60'],
-    ['--color-info', '#64b5f6'],
-    ['--color-border', 'rgba(255,255,255,0.14)']
-  ]);
+  assert.equal(light.get('--color-canvas'), '#eef3f8', 'light canvas should use the approved neutral palette');
+  assert.equal(light.get('--color-surface-solid'), '#ffffff', 'light solid surface should remain white');
+  assert.equal(light.get('--color-surface-raised'), '#f5f8fc', 'light raised surfaces should be visibly layered');
 
-  for (const [token, expected] of lightSpecified) {
-    assert.equal(light.get(token)?.replace(/\s+/g, '').toLowerCase(), expected, `light ${token} should match the iOS token contract`);
-  }
-  assert.equal(dark.size > 20, true, 'the dark theme override should declare the full semantic palette');
-  for (const [token, expected] of darkSpecified) {
-    assert.equal(dark.get(token)?.replace(/\s+/g, '').toLowerCase(), expected, `dark ${token} should match the iOS token contract`);
+  const legacyAliases = [
+    '--canvas', '--surface', '--surface-quiet', '--surface-muted', '--control-bg', '--topbar-bg',
+    '--ink', '--muted', '--faint', '--line', '--line-strong', '--gold', '--gold-bright',
+    '--accent-fill', '--accent-ink', '--accent-soft', '--accent-line', '--ring', '--blue',
+    '--green', '--red', '--shadow', '--rail', '--rail-hover', '--rail-text', '--rail-muted',
+    '--warning-soft', '--danger-soft', '--success-soft', '--art-one', '--art-two'
+  ];
+  for (const alias of legacyAliases) {
+    assert.ok(dark.get(alias)?.includes('var('), `${alias} should remain a semantic compatibility alias`);
   }
 });
 
@@ -353,9 +338,10 @@ test('PWA browser chrome and install surface use the dark canvas color', () => {
   const html = readProjectFile('index.html');
   const manifest = JSON.parse(readProjectFile('public/manifest.webmanifest'));
 
-  assert.match(html, /<meta\s+name="theme-color"\s+content="#000000"/i);
-  assert.equal(manifest.theme_color, '#000000');
-  assert.equal(manifest.background_color, '#000000');
+  assert.match(html, /<meta\s+name="theme-color"\s+content="#080d18"\s+media="\(prefers-color-scheme: dark\)">/i);
+  assert.match(html, /<meta\s+name="theme-color"\s+content="#f2f2f7"\s+media="\(prefers-color-scheme: light\)">/i);
+  assert.equal(manifest.theme_color, '#080d18');
+  assert.equal(manifest.background_color, '#080d18');
 });
 
 test('first-run onboarding keeps essential copy on a readable low-blur surface', () => {
