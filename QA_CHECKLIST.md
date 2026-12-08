@@ -551,3 +551,56 @@ Starting tree: clean at `a36cc57` ("feat(ui): implement approved MH Orbs design 
 
 - The docs-only push `7275307` failed CI with 401/402: `connectToPage aborts a target-list request that exceeds its readiness deadline` expected `TimeoutError`, got `AssertionError`. Same tree passed 402/402 locally, and the three prior pushes' runs passed, so this was not a product regression. Root cause (pre-existing since `8b0ae1e`): when the `AbortSignal.timeout` abort fires a hair before the wall clock crosses the fixed deadline, the catch takes the retry branch, the loop then exits on its condition, and the trailing deadline assert reported the expiry as `AssertionError`. Fixed by remembering the last retryable error and rethrowing it when the deadline expires; focused suite 41/41.
 - Follow-up run 47982383505 (push `a33ce66`): the deadline fix held (no `connectToPage` failures), but `guidedSetupFitsMobileAndHonorsReducedMotion` then failed on its emulation sanity check — CI Chromium reported `innerWidth` 328 (scrollbar allowance) while `clientWidth`/`screenWidth`/`visualWidth` were exactly the requested 320 and the same tree passed 402/402 locally. Hardened the assertions to pin the layout viewport via `clientWidth`, keep `innerWidth` as a floor plus diagnostic payload, and measure page/wizard/recovery overflow against the actual laid-out width. Focused file 41/41 locally; the two CI failures were measurement-environment flakes, not product regressions (product code unchanged since the green `ea25b11` run 47980544226).
+
+## Approved implementation round (2026-12-08, branch `vibe/mh-orbs-approved-impl`)
+
+Scope: owner-approved Tasks 1–6 of the implementation brief (Task 9 approval system explicitly DEFERRED — draft-only behavior preserved, no queue, no thresholds, no auto-execution). Branch cut from `origin/main` `ad5efb3`; not merged to `main` pending owner approval.
+
+### Commits on the branch
+
+- `94fbef7` docs: sync stale Liquid-Glass-default claims; record owner decisions (X stays; Task 9 deferred).
+- `2f9fafd` tokens: `--hit-slop`, `--duration-skeleton-shimmer`; new `tests/css-token-integrity.test.mjs` (fails on any consumed-but-undefined CSS variable across all 9 stylesheets).
+- `d69e2d4` nav: Task 4 (X icon: Lucide X, 18px, muted 72% gold on navy, hover/active/focus states, aria-label "Close navigation" kept) + Task 5 (menu toggle: control-family surface, hairline border, gold glyph, intentional press states).
+- `9ff5bbb` home: Task 1 hybrid IA — Cash flow page (`src/pages/CashFlowPage.svelte`) extracted from Overview with every element id and app.js contract preserved; native `<details>` disclosures replace the Overview DOM surgery; routing/nav/Look Studio scope registered; dynamic cards re-anchored (cash cushion → Cash flow page; learning goals + city market stay on Home).
+- `755a725` privacy: Task 2 — banner collapsed by default, hairline footnote treatment, muted text, no accent box; all copy stays in the DOM. Also pins the test-runner heap at 4 GB (the new page's SSR DOM made the heaviest happy-dom file flaky at the 2 GB default in tight environments).
+
+### Automated evidence at `755a725`
+
+- [x] `npm test`: **404/404 pass** (exit 0, ~299 s, serialized). Baseline at `ad5efb3` was 402/402; +2 from the new token-integrity test.
+- [x] `npm run verify:build`: green — 7 application assets, Pages base `/Business-and-Finance-Club/`, no backend connectors in the public bundle; dist contains `data-portal-page="cash-flow"` and `data-portal-target="cash-flow"`.
+- [x] Focused suites re-run during development: portal-shell, page-routes, shared-scenario-overview, overview-section-navigation, controller-navigation (78/78), design-system, nav-gestures, portal-shell.
+- [ ] Not done here: CI run (branch not pushed/merged yet), owner device testing (below).
+
+### OWNER — Pixel 9a real-device testing checklist (PENDING; do not tick until you run it)
+
+Automated tests do not replace this pass. Run after the branch is merged and the Pages workflow deploys. One pass in system dark mode and one in light mode.
+
+1. Navigation drawer
+  - [ ] Menu button (top-left) opens the drawer.
+  - [ ] X inside the drawer closes it; muted gold on navy, visible but quiet; comfortable tap target.
+  - [ ] Backdrop tap closes; Escape closes (hardware keyboard only).
+  - [ ] Choosing a destination navigates and closes the drawer; re-selecting the current page closes it.
+2. Swipe gestures
+  - [ ] Swipe from the left-edge band opens the drawer; swipe left inside closes it.
+  - [ ] Swiping mid-page does not open it; gestures do not fight vertical scrolling on Home.
+3. New Cash flow destination
+  - [ ] Drawer lists Cash flow under Money; Home section-nav button "Monthly cash flow" routes there; third preview card "Open Cash flow" routes there.
+  - [ ] Borough/job/home setup saves; Advance one month posts paycheck + bills; career training and housing buy/sell work.
+  - [ ] Browser back returns without breaking state.
+4. Home after the move
+  - [ ] Balance hero, recent activity, three previews, shared scenarios, budget stress, wallet actions all present and ordered sensibly.
+  - [ ] Budget stress and wallet actions disclosures open/close; +/− marker toggles; sliders update the estimate.
+  - [ ] Household cash cushion card appears on the Cash flow page and follows wallet/savings changes.
+5. Privacy banner
+  - [ ] Collapsed by default; reads as a quiet footnote; expands in place; all privacy text readable.
+6. Forms
+  - [ ] Practice transfer with recipient + keypad amount; wallet↔savings move (decimal key works); shared scenario picker + save.
+  - [ ] Tap every field once; no keyboard overlap.
+7. Themes / Look Studio
+  - [ ] Dark and light both consistent on Home, Cash flow, Look Studio; no low-contrast surfaces introduced.
+  - [ ] Look Studio: style preset + density changes reach the Cash flow page; scope picker lists Cash flow.
+8. Responsive / safe areas
+  - [ ] Bottom nav never overlaps content; portrait and landscape both usable; browser chrome collapse does not clip the top bar.
+  - [ ] One step of system font scaling: note any clipped labels.
+9. Reduced motion (optional)
+  - [ ] System "Remove animations" on: drawer opens/closes without partial-animation glitches.
