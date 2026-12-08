@@ -14,24 +14,26 @@
 
 }
 
-@media (max-width: 1350px) {
-  .user-email,
-  .top-right > .pill,
-  .avatar {
-    display: none;
-  }
+/* The shared page frame caps at 1280px, so the top bar's side column can
+   never fit the full persona controls without overlapping the centered
+   brand. The compact persona controls are therefore the base desktop
+   layout rather than a breakpoint below 1350px. */
+.user-email,
+.top-right > .pill,
+.avatar {
+  display: none;
+}
 
-  #new-profile-button,
-  #reset-demo-button {
-    padding: 8px;
-    /* Compact icon buttons must keep the 44px touch floor at every width. */
-    min-width: var(--touch-min);
-    min-height: var(--touch-min);
-  }
+#new-profile-button,
+#reset-demo-button {
+  padding: 8px;
+  /* Compact icon buttons must keep the 44px touch floor at every width. */
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+}
 
-  .demo-persona-select {
-    width: 178px;
-  }
+.demo-persona-select {
+  width: 178px;
 }
 
 @media (min-width: 761px) and (max-width: 1240px) {
