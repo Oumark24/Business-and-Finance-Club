@@ -31,7 +31,13 @@ First implementation slice (start here; do not expand scope):
 - Do not copy Globe's pure-black `#000000` browser theme color over main's deep navy `#080d18` without an owner decision.
 - The collapsed privacy notice and Task 9 policy-dependent financial actions remain `BLOCKED — OWNER DECISION`; do not implement them before owner decisions.
 
-After the navigation slice, request/review coordinator and Audi feedback before widening scope. Next safe slice is a docs-only reconciliation of false Liquid Glass-default statements in `DESIGN.md`, `DESIGN_RULEBOOK.md`, `PRODUCT.md`, and relevant CSS comments, after confirming each current claim. Then compare individual Globe token/component improvements; do not merge or copy the branch wholesale.
+After the navigation slice, request/review coordinator and Audi feedback before widening scope. Next safe slice is a docs-only reconciliation of stale design/runtime claims, after checking each against exact current source.
+
+- Include `DESIGN_DECISIONS_60.md` lines 708 and 711. After rechecking main, mark their claims that Liquid Glass is the current default and needs future runtime alignment as historical/superseded: `catalog.js` sets `DEFAULT_STYLE_ID` to `minimalism`, `DEFAULT_PREFERENCES` uses that constant, and Liquid Glass remains selectable. Correct the documentation, not runtime behavior.
+- Include `DESIGN_RULEBOOK.md` line 93 as a historical lead, not implementation truth; correct its stale present-tense claims and any verified duplicates in `DESIGN.md`, `PRODUCT.md`, other design docs, or relevant CSS comments. At exact main `ad5efb3`, `responsive.css` sets a fixed drawer width of `min(84vw, 320px)` and a fixed full-viewport scrim rather than shifting the shell; `MobileBottomNavigation.svelte` has Home/Savings/Invest/Activity only (no More); `TopBar.svelte` has a 44px accessible opener in the left grid column, displayed at the mobile breakpoint; `SideNavigation.svelte` currently has an X glyph plus “Close navigation”; and `app.js` opens from a 40–64px band.
+- Keep current code distinct from the approved future target: remove the X glyph but retain an explicit text control labeled “Close menu”, keep the top-left opener and stationary overlay/scrim, and move swipe activation to about 45% from the left. The ~45% target is not implemented yet; do not describe it as current behavior. Make no product-code/runtime changes in this documentation-only slice.
+
+Then compare individual Globe token/component improvements; do not merge or copy the branch wholesale.
 
 Verification and reporting:
 - Historical evidence is SHA-specific: main has 402/402 tests and build success at `ea25b112b71321d073b1d74a41f2e71ca57006a5`; Globe has 396/396 tests and build success at `fab3dad18a5636061c3f5ac6427e106d7e18d9c8`. These are not tests on `ad5efb3` or your candidate. Run baseline build/tests at the exact base and again at each exact candidate SHA; record commands/results/commit.
