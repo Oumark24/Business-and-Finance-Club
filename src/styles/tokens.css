@@ -33,11 +33,12 @@
 }
 
 /* Solid-first token baseline only; it does not select the Look Studio preset.
-   The current runtime DEFAULT_STYLE_ID and DEFAULT_PREFERENCES still select
-   "liquid-glass". Liquid Glass remains an optional preset; this CSS-only file
-   does not change runtime selection or saved preferences. Look Studio style
-   selectors may deliberately replace material tokens. Opaque fallback values
-   are defined here; verify that components/styles actually apply them. */
+   The runtime default is solid-first Minimalism: catalog.js sets
+   DEFAULT_STYLE_ID = 'minimalism' and DEFAULT_PREFERENCES follows it (aligned
+   by commit 72042cb). Liquid Glass remains an optional selectable preset.
+   Look Studio style selectors may deliberately replace material tokens.
+   Opaque fallback values are defined here; verify that components/styles
+   actually apply them. */
 :root {
   color-scheme: dark;
   --color-canvas: #080d18;

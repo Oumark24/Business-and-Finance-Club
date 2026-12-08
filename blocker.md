@@ -1,23 +1,21 @@
 # Blockers and owner decisions
 
-Last updated: 2026-12-05
+Last updated: 2026-12-08
 
-## 1. Approved visual direction is missing (owner decision needed)
+## 1. Approved visual direction (RESOLVED 2026-12-08)
 
-**Status:** Proceeding on a documented assumption.
+**Status:** Resolved by the owner.
 
-The assignment requires following the "actually approved design direction" and asking
-before making a significant unapproved decision. No approved design-direction artifact
-(mockup, brand book, written direction, or signed-off reference) exists in the
-repository or in the exported session history.
-
-**Assumption used:** a refined evolution of the current dark navy + brass
-"Liquid Glass" identity — stronger typography, spacing, surface consistency, and
-mobile ergonomics. No new brand, palette replacement, route redesign, or feature
-removal. All Look Studio styles, controls, and saved looks are untouched.
-
-**Owner action:** confirm this direction, or supply the intended approved direction and
-the affected pages can be restyled.
+The owner approved the design direction in the 2026-12-08 implementation brief:
+Modern Editorial Fintech + Dark Luxury Fintech + Contemporary Product / Soft
+Minimalism; dark-first, solid-first surfaces, selective glass, purposeful
+gradients, expressive but readable typography, and the established navy/gold
+palette. The earlier "refined evolution of the current dark navy + brass
+identity" assumption was confirmed as the working direction, with the owner
+approving six implementation areas: Home hybrid IA (option C), privacy-banner
+de-emphasis, navigation X-icon and toggle refinement, token-integrity work,
+docs truth-sync, and a real-device testing checklist. Task 9 remains deferred
+(see item 6).
 
 ## 2. Look Studio / Admin baseline screenshots (tooling issue — resolved for QA)
 
@@ -62,8 +60,16 @@ expanded above every page.
 always-expanded banner (a one-line revert in `src/AuthenticatedApp.svelte` plus the
 `.demo-banner` block in `src/styles/components.css`).
 
-## 6. Pre-existing owner blocker (unchanged)
+## 6. Task 9 approval queue — DEFERRED by owner (2026-12-08)
 
-Task 9 (consequential admin approval queue) remains blocked on the three owner policy
-decisions recorded on 2026-12-02 (approval categories, thresholds, reviewers). This UI
-work does not touch or unblock it.
+**Status:** Explicitly deferred by the owner; do not implement.
+
+The owner has postponed the approval-system feature until after the current
+design work. Requirements while deferred: keep the existing safe draft-only
+behavior (business plans stay untradable drafts, loan requests stay pending
+with the uncalled `approveLoan` configuration point in `src/sim/banking.js`);
+no approval queue, no admin approval workflows, no new thresholds or
+permissions, and no automatic execution of pending actions. The owner will
+revisit the approval policy after the design work and before any new feature
+work. The three policy questions recorded on 2026-12-02 (approval categories,
+thresholds, reviewers) remain the agenda for that discussion.

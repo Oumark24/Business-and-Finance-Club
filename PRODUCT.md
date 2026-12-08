@@ -39,7 +39,7 @@ Students may analyze their own data. Class-wide analytics are admin-only and may
 - Keep NYC as the setting; neighborhood interests are not exact addresses. Use realistic fiction and clearly fictional, internally consistent rules—not live prices or actual financial advice.
 - Ordinary peer trades should not wait for admin approval. Reserve approval for exceptional or consequential actions such as business launches, loans, and high-value assets or investment moves; exact thresholds and workflow rules are still open.
 - Prefer a free AI approach with no recurring paid API usage. AI/provider choice is future work; deterministic guidance must remain a usable fallback. On-device AI is not required.
-- Keep the current customizable liquid-glass design direction and one open-source icon family. Preserve mobile usability, accessibility, and the GitHub Pages base path.
+- Keep the current customizable design direction: solid-first surfaces by default, with Liquid Glass and 13 other style presets available in Look Studio, and one open-source icon family. Preserve mobile usability, accessibility, and the GitHub Pages base path.
 - Work incrementally on `main`, one task and one meaningful commit at a time. O1 is the sole writer for the current sequential implementation phase; do not launch concurrent writers. A roughly ten-agent workflow is a later design discussion, not part of this scope.
 
 ## Product principles
