@@ -3667,6 +3667,7 @@ function initialize() {
     setMobileNav(true);
   });
   const navNav = $('portal-nav');
+  navNav.querySelector('[data-nav-close]')?.addEventListener('click', () => setMobileNav(false, { restoreFocus: true }));
   let swipeTouchId = null;
   let swipeStartX = 0;
   let swipeStartY = 0;
@@ -3814,7 +3815,9 @@ function initialize() {
     if (nav.dataset.open !== 'true') return;
     if (event.key === 'Escape') { setMobileNav(false, { restoreFocus: true }); return; }
     if (event.key !== 'Tab') return;
-    const focusable = [...nav.querySelectorAll('button[data-portal-target]:not([hidden]):not(:disabled)')];
+    const focusable = [...nav.querySelectorAll(
+      'button[data-nav-close]:not([hidden]):not(:disabled), button[data-portal-target]:not([hidden]):not(:disabled)'
+    )];
     const first = focusable[0]; const last = focusable.at(-1);
     if (!first || !last) return;
     if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }

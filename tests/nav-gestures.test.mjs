@@ -158,6 +158,42 @@ test('the header menu button opens the drawer for keyboard and screen-reader use
   assert.ok(document.activeElement === opener, 'a page choice returns focus to the opener, not the body');
 });
 
+test('the drawer has a visible close button that participates in focus cycling and restores focus', async () => {
+  const document = browserWindow.document;
+  const nav = document.getElementById('portal-nav');
+  const opener = document.getElementById('nav-toggle');
+  assert.ok(nav && opener);
+
+  try {
+    opener.click();
+    await new Promise((resolve) => browserWindow.setTimeout(resolve, 0));
+    assert.equal(nav.dataset.open, 'true', 'the drawer opens before its close control is used');
+
+    const closeButton = nav.querySelector('button[data-nav-close]');
+    assert.ok(closeButton, 'the open drawer contains a dedicated close button');
+    assert.equal(closeButton.getAttribute('aria-label'), 'Close navigation');
+    assert.notEqual(browserWindow.getComputedStyle(closeButton).display, 'none', 'the close button is visible on phones');
+
+    const routes = [...nav.querySelectorAll('button[data-portal-target]:not([hidden]):not(:disabled)')];
+    const lastRoute = routes.at(-1);
+    closeButton.focus();
+    const backwardsTab = new browserWindow.KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true });
+    document.dispatchEvent(backwardsTab);
+    assert.equal(backwardsTab.defaultPrevented, true, 'the drawer focus loop includes the close button');
+    assert.ok(document.activeElement === lastRoute, 'Shift+Tab from close wraps to the last visible destination');
+
+    closeButton.click();
+    assert.equal(nav.dataset.open, 'false', 'activating the close button closes the drawer');
+    assert.equal(opener.getAttribute('aria-expanded'), 'false');
+    assert.ok(document.activeElement === opener, 'closing returns focus to the button that opened the drawer');
+  } finally {
+    if (nav.dataset.open === 'true') {
+      opener.click();
+      await new Promise((resolve) => browserWindow.setTimeout(resolve, 0));
+    }
+  }
+});
+
 test('an inboard horizontal swipe opens a dimmed overlay while the app stays in place', async () => {
   const document = browserWindow.document;
   const nav = document.getElementById('portal-nav');

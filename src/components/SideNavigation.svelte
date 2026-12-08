@@ -3,6 +3,9 @@
 </script>
 
 <nav class="portal-nav" id="portal-nav" aria-label="App navigation" data-open="false">
+  <button class="nav-close" type="button" data-nav-close aria-label="Close navigation">
+    <span aria-hidden="true">×</span><span>Close navigation</span>
+  </button>
   <div class="nav-group">
     <span class="nav-group-label">Money</span>
     <button class="nav-tab" type="button" data-portal-target="overview" aria-current="page">

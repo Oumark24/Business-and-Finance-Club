@@ -183,6 +183,10 @@ main.wrap {
   scrollbar-width: thin;
 }
 
+.nav-close {
+  display: none;
+}
+
 .nav-group {
   display: grid;
   gap: 4px;
