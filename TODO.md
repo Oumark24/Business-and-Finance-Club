@@ -824,3 +824,14 @@ The exact focused command was rerun after adding a deferred `localStorage` provi
 **Focused checks:** `node --test tests/safe-area.test.mjs`; `git diff --check`.
 
 **Do not:** change `index.html` viewport metadata, alter nested scroll rules, change safe-area or page-frame geometry, or broaden the separate `!important` audit.
+
+## Post-selection main hardening (2026-12-08; selected Audi design on `main`)
+
+Oumar selected the Audi design (`e95c285`); it was promoted to `main` (`f997670`, close control `b072b18`). This session hardened `main` toward Pages release, preserving the Audi system as visual authority.
+
+- [x] GitHub Pages publishing repaired (session-side repo setting): Pages `build_type` was `legacy` publishing raw branch source (live URL stuck on "Opening MH Orbs…"); switched to `build_type=workflow` so `.github/workflows/static.yml` deploys the built `dist/`. Push-triggered runs for this session's commits all succeeded (see QA_CHECKLIST.md).
+- [x] `b913da6` — restored `--numeric-features` (`"tnum" 1, "lnum" 1`) and `--onboarding-progress-height: 4px`, which the merge dropped while `OverviewPage.svelte` and `OnboardingWelcome.svelte` consume them.
+- [x] `91809ff` — desktop topbar overlap: `.top-right` (656px) overflowed its ~592px grid column and overlapped the centered brand at every width >1350px; moved the compact persona rules (hide email/pill/avatar, 44px icon buttons, 178px select) from the `max-width: 1350px` media block to base. Verified no overlap at 1440/1920.
+- [x] `ea25b11` — dashboard-context accent separator: the gold `·` was its own flex item, wrapping alone onto its own line at tablet widths and trailing the club label at line end on desktop; grouped with `#portal-summary` in a `.dashboard-context-tail` unit so the dot always introduces the summary.
+- [x] Drawer/swipe behavior verified on `main` with CDP touch events at 390×844: open swipe from the inboard band (touchstart 40–64px) opens the dimmed overlay with the page stationary; leftward swipe inside the drawer closes it; a swipe starting at x=10 (outside the band) intentionally does nothing to stay clear of browser/system back-gesture edges; opener button, close button, Escape, backdrop tap, and focus trap all work. The fixed gold 4×44px cue at `left: 48px` (`responsive.css` `.app-shell::before`) marks that inboard band's center by design — it is an affordance, not a rendering artifact.
+- [ ] Physical iOS/Android devices, real assistive technology, and other browser engines remain unverified.

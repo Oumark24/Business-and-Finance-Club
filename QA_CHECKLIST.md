@@ -528,3 +528,21 @@ Starting tree: clean at `a36cc57` ("feat(ui): implement approved MH Orbs design 
 - [x] `git diff --check`: clean; tree clean and in sync with `origin/audi/mh-orbs-design-system` at `f3c8841`.
 - [x] No exit-137/OOM occurred in either full-suite run on this machine (~7.7 GB shared); the earlier environment-limited caveat did not materialize this session.
 - [ ] Physical iOS/Android devices, real assistive technology, other browser engines, and live-Pages DOM interaction remain unverified (unchanged standing limits). Push-triggered CI runs on the branch are observed only from the push records; no workflow was edited or manually dispatched.
+
+## Selected-design main hardening (2026-12-08; `main` after Audi promotion)
+
+### Fixed this session
+
+- [x] `b913da6` — `--numeric-features` and `--onboarding-progress-height` restored to `src/styles/tokens.css` (undefined after `f997670`; consumed by OverviewPage.svelte:885 and OnboardingWelcome.svelte:1011). Focused design-system/portal-shell/page-routes suites 42/42 after fix.
+- [x] `91809ff` — desktop topbar: `.top-right` compact persona rules moved to base so the 656px control stack no longer overlaps the centered brand above 1350px; CDP probe showed brand/control bounding boxes clear at 1440 and 1920.
+- [x] `ea25b11` — `.dashboard-context` separator grouped with `#portal-summary`; CDP geometry check confirms the separator shares the summary's line at 390/768/1440 and no horizontal overflow; focused design-system/mobile-ux/overview-section-navigation/nav-gestures suites 44/44.
+- [x] GitHub Pages: repo Pages setting switched from `build_type=legacy` (published raw source; live site stuck at "Opening MH Orbs…") to `build_type=workflow`. Workflow runs: `b913da6` → run 47978241751 success; `91809ff` → run 47979567566 success; `ea25b11` → run 47980544226 success. Live URL rechecked after deployment: `https://oumark24.github.io/Business-and-Finance-Club/` serves the hashed built entry (`assets/index-*.js`, 200), CSS/manifest/sw 200, all under the `/Business-and-Finance-Club/` base path.
+- [x] Visual audit (headless Chromium CDP, 28 screenshots at 390/412/768/1440 across 7 routes): zero document horizontal overflow; drawer overlay, scrim `rgba(2,5,12,0.64)`, stationary page, 48px close control with aria-label confirmed at 390.
+- [x] Swipe gestures verified with dispatched touch events: open band 40–64px with the gold cue at 48px marking its center (intentional affordance per `responsive.css` comment); close swipe, Escape, backdrop, opener, and focus trap all behave as settled.
+
+### Full-suite milestone (exact final tree `ea25b11`)
+
+- [x] Serialized `npm test`: **402/402 passed, 0 failed, 0 skipped** (duration_ms 327159; exit 0). No exit-137/OOM this session; the run was slowed by unrelated desktop load but completed.
+- [x] `npm run verify:build`: green — canonical Svelte entry, 7 application assets, Pages base `/Business-and-Finance-Club/`, no backend connectors.
+- [x] `git status` clean and in sync with `origin/main` at `ea25b11`.
+- [ ] Physical iOS/Android devices, real assistive technology, other browser engines, and live-Pages DOM interaction beyond the spot checks above remain unverified.
