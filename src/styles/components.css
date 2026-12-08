@@ -338,59 +338,81 @@ input[type="color"].control {
   font-size: var(--font-size-sm);
 }
 
+/* Privacy disclosure: intentionally minimal (owner decision) — a quiet
+   footnote line that expands in place; never styled like a warning,
+   advertisement, or promotional card. All copy stays in the DOM when
+   collapsed so screen readers and tests can still reach it. */
 .demo-banner {
-  margin: 0 0 18px;
+  margin: 0 0 12px;
   padding: 0;
-  overflow: clip;
-  border-left: 4px solid var(--color-accent);
-  border-radius: 0 12px 12px 0;
-  line-height: 1.55;
+  border: 0;
+  border-top: 1px solid var(--color-border);
+  border-radius: 0;
+  background: transparent;
+  line-height: 1.5;
 }
 
 .demo-banner > summary {
   display: flex;
-  min-height: 46px;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
+  min-height: 32px;
+  align-items: baseline;
+  gap: 8px;
+  padding: 7px 2px;
   cursor: pointer;
-  font-size: var(--font-size-sm);
   list-style: none;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
 }
 
 .demo-banner > summary::-webkit-details-marker {
   display: none;
 }
 
+.demo-banner > summary:hover {
+  color: var(--color-text);
+}
+
+.demo-banner > summary:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
 .demo-banner > summary::after {
-  display: inline-grid;
-  width: 24px;
-  height: 24px;
-  flex: 0 0 24px;
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  align-self: center;
   margin-left: auto;
-  place-items: center;
-  border: 1px solid var(--color-accent-line);
-  border-radius: 50%;
-  color: var(--color-text-accent);
-  content: "+";
-  font-size: 15px;
-  line-height: 1;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .demo-banner > summary::after {
+    transition: transform var(--duration-quick) var(--ease-standard);
+  }
 }
 
 .demo-banner[open] > summary::after {
-  content: "\2212";
+  transform: rotate(45deg);
 }
 
 .demo-banner > p {
-  max-width: 82ch;
+  max-width: 78ch;
   margin: 0;
-  padding: 0 16px 14px;
+  padding: 2px 2px 10px;
   color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-xs);
   line-height: 1.55;
 }
 
-.demo-banner strong,
+.demo-banner strong {
+  color: var(--color-text);
+}
+
 .demo-admin-warning strong {
   color: var(--color-text-accent);
 }

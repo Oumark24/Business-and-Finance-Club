@@ -95,7 +95,7 @@
   <TopBar />
   <main class="wrap">
     <ConnectivityBanner />
-    <details class="status-box demo-banner">
+    <details class="demo-banner">
       <summary><strong>Local learning simulation · browser only.</strong> Privacy and data limits</summary>
       <p>Fictional profiles, balances, prices, and activity stay in this browser. Club roster entries also stay in this browser; the roster starts blank and is separate from simulation data. Information is not shared or synced with any other device or service. Browser storage is not secure account storage, so do not enter personal or financial information.</p>
     </details>
