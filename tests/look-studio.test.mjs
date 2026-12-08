@@ -5,6 +5,7 @@ import { Window } from 'happy-dom';
 import { STYLE_CATALOG } from '../src/features/look-studio/catalog.js';
 import {
   DEFAULT_PREFERENCES,
+  PREFERENCES_SCHEMA_VERSION,
   PREFERENCES_STORAGE_KEY,
   applyPreset,
   duplicatePreset,
@@ -88,14 +89,54 @@ test('STYLE_CATALOG exposes the exact 14 named styles with unique ids', () => {
   assert.equal(new Set(STYLE_CATALOG.map(({ id }) => id)).size, 14);
 });
 
-test('empty storage starts with Liquid Glass and keeps color mode independent', () => {
+test('empty storage starts with solid-first Minimalism and keeps color mode independent', () => {
   const preferences = loadPreferences(memoryStorage());
   assert.deepEqual(preferences, DEFAULT_PREFERENCES);
-  assert.equal(preferences.global.style, 'liquid-glass');
+  assert.equal(preferences.global.style, 'minimalism');
   assert.equal(preferences.global.mode, 'dark');
   assert.equal(preferences.global.art, 'aurora');
+  assert.equal(preferences.schemaVersion, PREFERENCES_SCHEMA_VERSION);
+  assert.equal(PREFERENCES_STORAGE_KEY, 'mh-orbs-product-look-studio:v1');
   assert.deepEqual(preferences.pageOverrides, {});
   assert.deepEqual(preferences.presets, []);
+});
+
+test('existing Liquid Glass preferences and page overrides remain effective after the new default', () => {
+  const stored = {
+    schemaVersion: 1,
+    global: {
+      style: 'liquid-glass',
+      mode: 'light',
+      colors: { primary: '#123456', accent: '#abcdef' }
+    },
+    pageOverrides: { overview: { style: 'liquid-glass', colors: { accent: '#fedcba' } } },
+    presets: []
+  };
+  const storage = memoryStorage({ [PREFERENCES_STORAGE_KEY]: JSON.stringify(stored) });
+
+  const preferences = loadPreferences(storage);
+  assert.equal(preferences.global.style, 'liquid-glass');
+  assert.equal(preferences.global.colors.primary, '#123456');
+  assert.equal(resolvePagePreferences(preferences, 'overview').style, 'liquid-glass');
+  assert.equal(resolvePagePreferences(preferences, 'overview').colors.accent, '#fedcba');
+  assert.deepEqual(storage.writes, []);
+});
+
+test('onboarding appearance seeds a new preference without replacing an existing Look Studio choice', () => {
+  const defaults = loadPreferences(memoryStorage());
+  const seeded = lookPreferencesForOnboarding(defaults, { accent: 'violet', mode: 'light' });
+  assert.equal(seeded.global.style, 'minimalism');
+  assert.equal(seeded.global.mode, 'light');
+  assert.equal(seeded.global.colors.primary, '#b9a8ec');
+
+  const existing = {
+    ...defaults,
+    global: { ...defaults.global, style: 'liquid-glass', mode: 'dark' }
+  };
+  const unchangedStyle = lookPreferencesForOnboarding(existing, { accent: 'mint', mode: 'light' });
+  assert.equal(unchangedStyle.global.style, 'liquid-glass');
+  assert.equal(unchangedStyle.global.mode, 'light');
+  assert.equal(unchangedStyle.global.colors.primary, '#8ed0cb');
 });
 
 test('corrupt JSON and unsupported schema versions fall back to safe defaults', () => {
@@ -147,7 +188,7 @@ test('mount warns when browser storage is unavailable and keeps safe defaults ac
     matchMedia: () => mediaQuery(false)
   });
 
-  assert.equal(root.dataset.lookStyle, 'liquid-glass');
+  assert.equal(root.dataset.lookStyle, 'minimalism');
   assert.match(window.document.getElementById('look-message').textContent, /storage is unavailable/i);
   assert.match(window.document.getElementById('look-message').className, /error/);
 
@@ -171,7 +212,7 @@ test('mount warns when stored preferences are malformed or unsupported and uses 
       matchMedia: () => mediaQuery(false)
     });
 
-    assert.equal(root.dataset.lookStyle, 'liquid-glass');
+    assert.equal(root.dataset.lookStyle, 'minimalism');
     assert.match(window.document.getElementById('look-message').textContent, /could not be read/i);
 
     cleanup();
@@ -267,7 +308,7 @@ test('custom colors receive an automatically chosen text color with WCAG AA cont
     const foreground = root.style.getPropertyValue(`--look-color-on-${token}`);
     assert.ok(contrastRatio(background, foreground) >= 4.5, `${token} foreground must meet 4.5:1 contrast`);
   }
-  assert.equal(root.dataset.lookStyle, 'liquid-glass');
+  assert.equal(root.dataset.lookStyle, 'minimalism');
   assert.equal(root.dataset.lookMode, 'dark');
   window.happyDOM.abort();
 });
@@ -277,7 +318,7 @@ test('savePreferences reports storage failure without throwing away normalized s
   const result = savePreferences(DEFAULT_PREFERENCES, storage);
   assert.equal(result.ok, false);
   assert.equal(result.error, 'storage-unavailable');
-  assert.equal(result.preferences.global.style, 'liquid-glass');
+  assert.equal(result.preferences.global.style, 'minimalism');
 });
 
 test('saving a preset trims its name and stores an immutable settings snapshot', () => {
@@ -421,7 +462,7 @@ test('mounted preset actions apply, duplicate, remove, reset, and reject stale i
 
   window.document.querySelector('[data-look-reset-all]').click();
   preferences = loadPreferences(storage);
-  assert.equal(preferences.global.style, 'liquid-glass');
+  assert.equal(preferences.global.style, 'minimalism');
   assert.equal(preferences.global.mode, 'dark');
   assert.deepEqual(preferences.pageOverrides, {});
   assert.equal(preferences.presets.length, 1);
@@ -571,16 +612,16 @@ test('quick looks persist globally, preserve page overrides, update markers, and
   const media = mediaQuery(true);
   const cleanup = mountLookStudio({ root, storage, matchMedia: () => media });
 
-  assert.equal(root.dataset.lookStyle, 'liquid-glass');
+  assert.equal(root.dataset.lookStyle, 'minimalism');
   const scope = window.document.querySelector('[data-look-scope]');
   scope.value = 'overview';
   scope.dispatchEvent(new window.Event('change', { bubbles: true }));
   window.document.querySelector('[data-look-setting="style"]').click();
 
   const saved = loadPreferences(storage);
-  assert.equal(saved.global.style, 'liquid-glass');
+  assert.equal(saved.global.style, 'minimalism');
   assert.equal(saved.pageOverrides.overview.style, 'cyberpunk');
-  assert.equal(root.dataset.lookStyle, 'liquid-glass', 'the current Look Studio page keeps its own resolved appearance');
+  assert.equal(root.dataset.lookStyle, 'minimalism', 'the current Look Studio page keeps its own resolved appearance');
   assert.equal(window.document.querySelector('[data-look-preview-canvas]').dataset.lookStyle, 'cyberpunk');
   assert.equal(window.document.querySelector('[data-look-setting="style"]').getAttribute('aria-pressed'), 'true');
 
@@ -631,7 +672,7 @@ test('browser theme-color follows the applied document look but never the previe
   });
   const cleanup = mountLookStudio({ root, storage, matchMedia: () => mediaQuery(false) });
   try {
-    assert.equal(themeMeta.getAttribute('content'), '#000000', 'the dark document look drives dark browser chrome');
+    assert.equal(themeMeta.getAttribute('content'), '#080d18', 'the dark document look drives dark browser chrome from the design canvas');
 
     const scope = window.document.querySelector('[data-look-scope]');
     scope.value = 'overview';
@@ -639,11 +680,11 @@ test('browser theme-color follows the applied document look but never the previe
     assert.equal(root.dataset.lookResolvedMode, 'dark', 'the document keeps its own resolved mode');
     assert.equal(window.document.querySelector('[data-look-preview-canvas]').dataset.lookResolvedMode, 'light',
       'the preview resolves the overview override');
-    assert.equal(themeMeta.getAttribute('content'), '#000000', 'the preview canvas must not clobber browser chrome');
+    assert.equal(themeMeta.getAttribute('content'), '#080d18', 'the preview canvas must not clobber browser chrome');
 
     scope.value = 'global';
     scope.dispatchEvent(new window.Event('change', { bubbles: true }));
-    assert.equal(themeMeta.getAttribute('content'), '#000000');
+    assert.equal(themeMeta.getAttribute('content'), '#080d18');
   } finally {
     cleanup();
     window.happyDOM.abort();

@@ -23,7 +23,7 @@ body {
   margin: 0;
   color: var(--color-text);
   background-color: var(--color-canvas);
-  background-image: var(--screen-atmosphere), var(--art-one), var(--art-two);
+  background-image: var(--art-one), var(--art-two);
   background-attachment: fixed;
   background-repeat: no-repeat;
   font-family: var(--look-font-family, var(--font-ui));
@@ -43,6 +43,9 @@ body {
   font-variant-numeric: tabular-nums lining-nums;
 }
 
+/* Look Studio's typography option swaps the brand faces for the system stack
+   by remapping the display/financial tokens at the root, so every consumer
+   follows the setting. */
 :root[data-look-typography="system"] {
   --font-display: var(--look-font-family, var(--font-system));
   --font-financial: var(--look-font-family, var(--font-system));

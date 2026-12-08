@@ -1,6 +1,6 @@
 # MH Orbs Sequential Build Queue
 
-> **Design authority (2026-12-06):** `DESIGN.md` and `src/styles/tokens.css` now define the iOS-native visual system. They supersede every earlier Liquid Glass, Dark Editorial, per-page atmosphere, and DM Sans-default instruction in this file. Brand faces remain Manrope (display/figures) and DM Sans (UI) with the SF Pro stack as fallback. Do not resurrect glass panels, radial page washes, or page-specific color environments. Look Studio may still override `--look-*` skin values, but not layout, spacing, type metrics, or status colors.
+> **Design authority (2026-12-06):** `DESIGN_RULEBOOK.md` is the highest-level visual authority; `DESIGN_DECISIONS_60.md` records owner answers; `DESIGN.md` provides implementation guidance; and `src/styles/tokens.css` is the shared token source. Use solid-first surfaces by default; Liquid Glass remains an optional Look Studio style. Treat earlier visual directions as superseded, and preserve layout, functionality, accessibility, and existing data behavior.
 
 > **O1: start with Task 1 and work in order.** Tasks 1–41 are DONE. Read `PRODUCT.md` and `SCOPE.md` first. This is a fresh, code-checked queue—not a continuation of the example list numbered 1–49 from an earlier discussion. That list was illustrative only: do not claim its items are complete, create task 50, or infer history from it.
 

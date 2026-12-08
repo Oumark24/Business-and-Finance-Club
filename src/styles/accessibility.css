@@ -67,6 +67,10 @@ html {
   transition-duration: 0.01ms !important;
 }
 
+:root[data-look-motion="reduced"] .look-tab-panel:not([hidden]) {
+  animation: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -141,6 +145,12 @@ html {
   }
 
   :where(a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 3px solid Highlight;
     outline-color: Highlight;
+  }
+
+  :is(.look-choice[aria-pressed="true"], .look-tab[aria-selected="true"], .admin-tab[aria-selected="true"], .nav-tab[aria-current="page"], .mobile-nav-tab[aria-current="page"]) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }

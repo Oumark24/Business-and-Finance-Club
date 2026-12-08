@@ -485,3 +485,46 @@ Scope: `.wrap` page-frame gutters, breakpoint token, independent safe-area maxim
 - [x] Exact-SHA verification ran in detached worktree `/workspace/Business-and-Finance-Club/.worktrees/verify-task41-3f9e577`, pinned to code SHA `3f9e577a8fad3b65cfb5aeaebf99316997e82267`: `npm test` passed **395/395, zero skipped**; `npm run verify:build` and artifact validation passed; `git diff --check` was clean; the verification snapshot remained clean.
 - [x] The naturally triggered Pages workflow [47729131369](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/47729131369) for code SHA `3f9e577a8fad3b65cfb5aeaebf99316997e82267` completed successfully. No workflow was manually dispatched, retried, cancelled, or modified.
 - [ ] Physical iOS/Android behavior, real assistive technology, other browser engines, and live-Pages DOM interaction were not independently checked.
+## Design-branch drawer audit and Task 37 reconciliation (2026-12-06; workstream B, `audi/mh-orbs-design-system`)
+
+Starting tree: clean at `a36cc57` ("feat(ui): implement approved MH Orbs design styling"), the Home/Profile styling slice; drawer CSS (`.nav-backdrop`, `body.menu-open`, `--color-scrim`, inboard swipe band) already committed at the tip; the swipe-preview rAF correction already committed in `tests/nav-gestures.test.mjs`. Docs read before editing: `DESIGN_RULEBOOK.md`, `DESIGN_DECISIONS_60.md`, `DESIGN.md`, `src/styles/tokens.css`, `TODO.md`, this checklist.
+
+### Drawer state audit (settled behavior: swipe-open overlay, stationary app, dimmed scrim, no bottom More)
+
+- [x] First audit run `node --test --test-concurrency=1 tests/nav-gestures.test.mjs`: **2/4**. Both failures shared one root cause — the swipe test still asserted the retired hard-coded scrim `rgba(0, 0, 0, 0.6)` while the committed shell correctly uses `var(--color-scrim)` (dark `rgba(2, 5, 12, 0.64)`). The assertion threw mid-test and left the drawer open, which cascaded into the same-page-close test failing its "drawer opens" step. In isolation that fourth test passes.
+- [x] Fixed in `7d32b69` (test-only): the assertion now resolves `--color-scrim` from the loaded `tokens.css` and compares the backdrop's computed background-color to the token, keeping the dimmed-overlay requirement on the token contract instead of a literal.
+- [x] Post-fix `node --test --test-concurrency=1 tests/nav-gestures.test.mjs`: **4/4** — inboard swipe opens the dimmed overlay with `topbar`/page/bottom-nav transforms `none` (stationary app), preview tracks the swipe (rAF correction verified), Escape/backdrop/page-choice/swipe-close all close with focus return, no More control, bezel/out-of-band/vertical gestures untouched.
+- [x] `tests/portal-shell.test.mjs` and `tests/page-routes.test.mjs`: green (part of a 51-test focused run; the only failures were the Dark-Era design assertions recorded below).
+
+### Task 37 (PWA viewport/browser-chrome metadata) verified DONE
+
+- [x] `node --test tests/pwa.test.mjs tests/system-mode.test.mjs`: **13/13** (pwa 7/7, system-mode 6/6), covering the `interactive-widget=resizes-content` viewport, `viewport-fit=cover`, scheme-specific tags, dual-tag runtime sync, missing-meta `null`, and OS-scheme watching. `index.html` inspected directly: light `#f2f2f7`, dark `#080d18`.
+- [x] TODO.md updated: Task 37 marked DONE with `fedda89` + verification evidence; the queue header now records that Tasks 1–37 are complete on this branch and the historical "push to origin/main" rule is superseded by branch-only pushes for this workstream.
+- [x] Follow-up mismatch found and fixed in `f885e37`: the runtime `THEME_COLOR_BY_MODE.dark` still used the retired `#000000` (from `fedda89`) while `7e77c23` had already moved the static tag and manifest to the design canvas `#080d18`, so dark chrome flipped navy→pure black on first JS resolution. Runtime dark now equals the canvas; `system-mode` 6/6, `pwa` 7/7, `look-studio` 27/27 (dark-chrome expectations updated to `#080d18`; preview-canvas isolation assertions unchanged in meaning).
+- [x] `npm run verify:build` green and `git diff --check` clean at both slices.
+
+### a36cc57 Home/Profile styling slice status
+
+- [x] Recorded as delivered: the tip commit applies the approved styling to Home/Profile with the scrim/drawer shell CSS included; no uncommitted drawer work remained in the tree at session start (verified `git status`), and the reported "unverified swipe-preview correction" is committed and passing (nav-gestures 4/4 above).
+
+### Known remaining failures (pre-existing baseline, not regressions from this session)
+
+- [x] RESOLVED 2026-12-06 (commit `db8a5fd`): the 9 design-system + 1 mobile-ux Dark-Era failures were triaged and reconciled. The dominant cause was real, not merely stale tests: the docs-import commit `8398819` had replaced `tokens.css` while 58 custom properties consumed by the approved components (Manrope display/financial faces, keypad/sheet/status/watchlist metrics, sheet springs, `--z-sheet`/`--z-toast`, focus-ring geometry, `--touch-min`) resolved to nothing. All were restored from their approving commits, base.css was rewired to `--font-display`/`--font-financial` with the Look Studio system-typography remap preserved, five scattered rgba gray literals were tokenized, and the remaining stale expectations (canvas art, hero balance token, solid-panel insets, remnant-scan scope, toast layer token, tabbar safe-area token) were aligned with the corrected system. Two later stale expectations were also reconciled: the Overview order assertion (balance hero now leads per DESIGN.md/C1, `fedc913`) and the Android brand-link visual (48px mobile-nav floor from `a36cc57`, `f3c8841`).
+- [ ] Full `npm test` was intentionally not run this session (serialized suite is memory-heavy on this shared machine; past runs died with exit 137). Run it at the next meaningful milestone; a run that dies with 137 is recorded once as environment-limited, not retried repeatedly.
+- [ ] Physical iOS/Android devices, real assistive technology, other browser engines, and live-Pages DOM interaction remain unverified (unchanged from earlier records).
+
+## Design-branch milestone: token restoration and full-suite verification (2026-12-06; workstream B, `audi/mh-orbs-design-system`)
+
+### Slices delivered after the drawer/Task 37 records above
+
+- [x] `db8a5fd` — restored the 58 design tokens dropped by the docs-import commit (Manrope `@font-face` + `--font-display`/`--font-financial`, `--touch-min`, keypad/sheet/status/watchlist metrics, `--z-sheet`/`--z-toast`, focus-ring 3px/3px, springs, `--color-control-pressed`), rewired base.css headings/figures to the brand faces with the Look Studio `system` typography remap preserved, tokenized the brand and compact top-bar-button touch floors, replaced five rgba gray literals with tokens or in-system `color-mix`, and reconciled the stale Dark-Era design assertions. verify:build reports 7 application assets now that the bundled Manrope faces are referenced.
+- [x] `fedc913` — Overview order assertion flipped to the approved hierarchy (balance hero first, shared learning flow after; one hero with wallet + savings still asserted).
+- [x] `f3c8841` — Android profile brand-link expectation updated to the 48px mobile-nav floor; hit-slop assertions retained.
+
+### Full-suite milestone (exact final tree `f3c8841`)
+
+- [x] Serialized `npm test`: **392/392 passed, 0 failed, 0 skipped** (duration_ms 357522; exit 0). The first milestone run (exit 1, no OOM) surfaced the two stale expectations fixed above; the second run at the exact final tree is fully green.
+- [x] `npm run verify:build`: green (canonical Svelte entry, 7 application assets, Pages base `/Business-and-Finance-Club/`, no backend connectors).
+- [x] `git diff --check`: clean; tree clean and in sync with `origin/audi/mh-orbs-design-system` at `f3c8841`.
+- [x] No exit-137/OOM occurred in either full-suite run on this machine (~7.7 GB shared); the earlier environment-limited caveat did not materialize this session.
+- [ ] Physical iOS/Android devices, real assistive technology, other browser engines, and live-Pages DOM interaction remain unverified (unchanged standing limits). Push-triggered CI runs on the branch are observed only from the push records; no workflow was edited or manually dispatched.

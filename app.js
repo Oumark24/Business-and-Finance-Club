@@ -1269,9 +1269,87 @@ function onPublicRosterRemove(event) {
   setMessage('public-roster-message', 'Removed from this browser-local roster only.', 'success');
 }
 
+function getRecentActivityEntries(limit = 12) {
+  const activity = Array.isArray(state.member?.activity) ? state.member.activity : [];
+  return activity
+    .map((entry, index) => ({ entry, index, timestamp: Date.parse(entry?.created_at) }))
+    .filter(({ entry }) => entry && typeof entry === 'object')
+    .sort((left, right) => {
+      const leftHasDate = Number.isFinite(left.timestamp);
+      const rightHasDate = Number.isFinite(right.timestamp);
+      if (leftHasDate && rightHasDate && left.timestamp !== right.timestamp) return right.timestamp - left.timestamp;
+      if (leftHasDate !== rightHasDate) return leftHasDate ? -1 : 1;
+      return left.index - right.index;
+    })
+    .slice(0, limit)
+    .map(({ entry }) => entry);
+}
+
+function renderOverviewActivityPreview() {
+  const container = $('overview-recent-activity-list');
+  if (!container) return;
+  const entries = getRecentActivityEntries(3);
+
+  if (!entries.length) {
+    const empty = document.createElement('div');
+    empty.className = 'overview-recent-activity__empty';
+    const copy = document.createElement('p');
+    copy.textContent = 'No local activity yet. Advance a game month or move practice Orbs to start a browser-only activity list.';
+    const openActivity = document.createElement('button');
+    openActivity.className = 'btn btn-link';
+    openActivity.type = 'button';
+    openActivity.dataset.portalTarget = 'activity';
+    openActivity.textContent = 'Open Activity';
+    empty.append(copy, openActivity);
+    container.replaceChildren(empty);
+    return;
+  }
+
+  const list = document.createElement('ul');
+  list.className = 'overview-recent-activity__items';
+  for (const entry of entries) {
+    const item = document.createElement('li');
+    item.className = 'overview-recent-activity__item';
+    const description = document.createElement('div');
+    description.className = 'overview-recent-activity__description';
+    const title = document.createElement('span');
+    title.className = 'overview-recent-activity__title';
+    title.textContent = typeof entry.memo === 'string' && entry.memo.trim() ? entry.memo : 'Local practice activity';
+    const date = new Date(entry.created_at);
+    const detail = document.createElement('span');
+    detail.className = 'overview-recent-activity__detail';
+    detail.textContent = Number.isNaN(date.getTime())
+      ? 'Fictional activity · date unavailable'
+      : `Fictional activity · ${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`;
+    description.append(title, detail);
+
+    const amount = Number.isSafeInteger(entry.amount_cents) ? entry.amount_cents : 0;
+    const value = document.createElement('span');
+    value.className = 'overview-recent-activity__amount tnum';
+    value.dataset.direction = amount >= 0 ? 'in' : 'out';
+    value.textContent = entry.kind === 'move'
+      ? formatOrbs(Math.abs(amount))
+      : `${amount > 0 ? '+' : amount < 0 ? '−' : ''}${formatOrbs(Math.abs(amount))}`;
+    item.append(description, value);
+    list.append(item);
+  }
+
+  const content = document.createElement('div');
+  content.className = 'overview-recent-activity__content';
+  content.append(list);
+  const openActivity = document.createElement('button');
+  openActivity.className = 'btn btn-link overview-recent-activity__all';
+  openActivity.type = 'button';
+  openActivity.dataset.portalTarget = 'activity';
+  openActivity.textContent = 'View all activity';
+  content.append(openActivity);
+  container.replaceChildren(content);
+}
+
 function renderActivity() {
+  renderOverviewActivityPreview();
   const list = $('activity-list');
-  const entries = [...state.member.activity].sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, 12);
+  const entries = getRecentActivityEntries(12);
   if (!entries.length) {
     list.replaceChildren(createMoneyEmptyState(
       'No local activity yet',
@@ -1574,6 +1652,34 @@ function renderPositions() {
     row.append(detail, value); fragment.append(row);
   }
   list.replaceChildren(fragment);
+}
+
+function renderOverviewAreaPreviews() {
+  const savingsValue = $('overview-savings-preview-value');
+  const investmentValue = $('overview-investing-preview-value');
+  if (!savingsValue || !investmentValue) return;
+
+  const savingsCents = Number.isSafeInteger(state.member.savings_cents) ? state.member.savings_cents : 0;
+  savingsValue.textContent = formatOrbs(savingsCents);
+
+  const investmentNote = $('overview-investing-preview-note');
+  try {
+    const totals = calculatePortfolioTotalsCents(
+      state.positions,
+      state.market.quotes,
+      state.member.realized_investment_pl_cents
+    );
+    investmentValue.textContent = formatOrbs(totals.currentValueCents);
+    if (investmentNote) {
+      const positionCount = state.positions.length;
+      investmentNote.textContent = positionCount
+        ? `${positionCount} fictional local ${positionCount === 1 ? 'position' : 'positions'} · classroom prices`
+        : 'No practice shares yet. Browse invented companies in the classroom market.';
+    }
+  } catch {
+    investmentValue.textContent = 'Not available';
+    if (investmentNote) investmentNote.textContent = 'This browser-local portfolio is outside the supported sample range.';
+  }
 }
 
 function renderTrades() {
@@ -2240,6 +2346,7 @@ function renderAll() {
   renderMarket();
   updateTradeEstimate();
   renderPositions();
+  renderOverviewAreaPreviews();
   renderTrades();
   renderProposals();
   renderSavingsGoals();

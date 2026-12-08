@@ -11,7 +11,10 @@ const readProjectFile = (p) => readFileSync(fileURLToPath(new URL(`../${p}`, imp
 test('mobile simulation reset button cannot shrink below a 44px touch target', () => {
   const responsive = readProjectFile('src/styles/responsive.css');
   const resetRule = responsive.match(/#reset-demo-button\s*\{([^}]*)\}/)?.[1] ?? '';
-  assert.match(resetRule, /(?:^|[;\s])min-width\s*:\s*44px\s*;/);
+  // The floor comes from the --touch-min token (44px), like the rest of the
+  // design system's touch-target guarantees.
+  assert.match(resetRule, /(?:^|[;\s])min-width\s*:\s*var\(--touch-min\)\s*;/);
+  assert.match(resetRule, /(?:^|[;\s])min-height\s*:\s*var\(--touch-min\)\s*;/);
 });
 
 test('budget stress sliders retain a 44px minimum touch target', () => {

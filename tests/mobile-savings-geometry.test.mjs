@@ -2984,7 +2984,9 @@ test('mobile app shell keeps safe-area geometry without custom installation UI',
     assert.deepEqual(androidSafeArea.drawerPadding, ['43px', '28px', '39px', '24px'], `Android drawer content clears all simulated safe edges: ${JSON.stringify(androidSafeArea)}`);
     assert.equal(androidSafeArea.bottomNavPaddingBottom, '24px', `Android bottom navigation uses the simulated gesture inset: ${JSON.stringify(androidSafeArea)}`);
     assert.equal(androidSafeArea.bottomNavBottom, androidSafeArea.viewportHeight, `Android bottom navigation remains fixed to the viewport edge with its content inset: ${JSON.stringify(androidSafeArea)}`);
-    assert.equal(androidSafeArea.brandVisualHeight, 44, `Android brand link retains its 44px visual target: ${JSON.stringify(androidSafeArea)}`);
+    // a36cc57 raised the mobile brand to the 48px mobile-nav floor (DESIGN.md);
+    // the ::after hit slop still extends the target beyond the visual box.
+    assert.equal(androidSafeArea.brandVisualHeight, 48, `Android brand link retains its 48px visual target: ${JSON.stringify(androidSafeArea)}`);
     assert.equal(androidSafeArea.brandHitAreaTop, true, `Android brand link extends its hit area above the visual target: ${JSON.stringify(androidSafeArea)}`);
     assert.equal(androidSafeArea.brandHitAreaBottom, true, `Android brand link extends its hit area below the visual target: ${JSON.stringify(androidSafeArea)}`);
     await assertNoCustomInstallGuidance('Android before the browser offers an install event');

@@ -218,7 +218,9 @@ test('MH Orbs home link uses the canonical visual touch target at desktop widths
 
 test('mobile MH Orbs home link preserves the canonical visual touch target', () => {
   const css = readProjectFile('src/styles/responsive.css');
-  assert.match(css, /\.brand\s*\{[^}]*min-height:\s*var\(--touch-min\)\s*;/s);
+  // Mobile navigation targets prefer the 48px floor (DESIGN.md), above the
+  // general --touch-min (44px) guarantee the desktop top bar provides.
+  assert.match(css, /\.brand\s*\{[^}]*min-height:\s*48px\s*;/s);
 });
 
 test('mobile menu button keeps a 44px minimum touch target at narrow phone widths', () => {
@@ -248,61 +250,49 @@ function declarationsForSelectorList(css, selector) {
   return new Map([...css.slice(open + 1, close).matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim()]));
 }
 
-test('semantic tokens expose the iOS light palette at :root and the iOS dark palette behind the theme attribute', () => {
+test('semantic tokens expose approved deep-navy defaults and a layered light palette', () => {
   const css = readProjectFile('src/styles/tokens.css');
-  const light = declarationsFor(css, ':root');
-  const dark = declarationsForSelectorList(css, ':root[data-theme="dark"]');
+  const dark = declarationsFor(css, ':root');
+  const light = declarationsForSelectorList(css, ':root[data-look-light="day"]');
 
-  const lightSpecified = new Map([
-    ['--color-canvas', '#f2f2f7'],
-    ['--color-surface-solid', '#ffffff'],
-    ['--color-text', '#0b0b0f'],
-    ['--color-text-muted', '#54545c'],
-    ['--color-accent', '#a34e17'],
-    ['--color-on-accent', '#ffffff'],
-    ['--color-positive', '#1b7a45'],
-    ['--color-warning', '#7a5200'],
-    ['--color-negative', '#b3261e'],
-    ['--color-info', '#0b5fbf'],
-    ['--color-border', 'rgba(60,60,67,0.12)']
-  ]);
+  assert.equal(dark.get('--color-canvas'), '#080d18', 'dark canvas should use deep navy rather than pure black');
+  assert.equal(dark.get('--color-surface-solid'), '#111a2c', 'dark panels should use the approved solid surface');
+  assert.equal(dark.get('--look-style-panel-fill'), 'var(--color-surface-solid)', 'the default Look Studio panel material should be solid-first');
+  assert.equal(dark.get('--glass-fallback-surface'), 'var(--color-surface-solid)', 'optional glass should retain its opaque fallback');
+  assert.equal(dark.get('--surface'), 'var(--color-surface-solid)', 'the legacy surface alias should resolve to the solid surface');
 
-  const darkSpecified = new Map([
-    ['--color-canvas', '#000000'],
-    ['--color-surface-solid', '#1c1c1e'],
-    ['--color-text', '#ffffff'],
-    ['--color-text-muted', '#aeaeb2'],
-    ['--color-accent', '#ffb27a'],
-    ['--color-on-accent', '#1a1206'],
-    ['--color-positive', '#4cd97b'],
-    ['--color-warning', '#ffd166'],
-    ['--color-negative', '#ff6b60'],
-    ['--color-info', '#64b5f6'],
-    ['--color-border', 'rgba(255,255,255,0.14)']
-  ]);
+  assert.equal(light.get('--color-canvas'), '#eef3f8', 'light canvas should use the approved neutral palette');
+  assert.equal(light.get('--color-surface-solid'), '#ffffff', 'light solid surface should remain white');
+  assert.equal(light.get('--color-surface-raised'), '#f5f8fc', 'light raised surfaces should be visibly layered');
 
-  for (const [token, expected] of lightSpecified) {
-    assert.equal(light.get(token)?.replace(/\s+/g, '').toLowerCase(), expected, `light ${token} should match the iOS token contract`);
-  }
-  assert.equal(dark.size > 20, true, 'the dark theme override should declare the full semantic palette');
-  for (const [token, expected] of darkSpecified) {
-    assert.equal(dark.get(token)?.replace(/\s+/g, '').toLowerCase(), expected, `dark ${token} should match the iOS token contract`);
+  const legacyAliases = [
+    '--canvas', '--surface', '--surface-quiet', '--surface-muted', '--control-bg', '--topbar-bg',
+    '--ink', '--muted', '--faint', '--line', '--line-strong', '--gold', '--gold-bright',
+    '--accent-fill', '--accent-ink', '--accent-soft', '--accent-line', '--ring', '--blue',
+    '--green', '--red', '--shadow', '--rail', '--rail-hover', '--rail-text', '--rail-muted',
+    '--warning-soft', '--danger-soft', '--success-soft', '--art-one', '--art-two'
+  ];
+  for (const alias of legacyAliases) {
+    assert.ok(dark.get(alias)?.includes('var('), `${alias} should remain a semantic compatibility alias`);
   }
 });
 
-test('Look Studio defaults to refined liquid glass while retaining the v1 preference and override contract', () => {
+test('Look Studio defaults to solid-first Minimalism while retaining the v1 preference and override contract', () => {
   const window = new Window();
   const root = window.document.documentElement;
+  const minimalism = declarationsFor(readProjectFile('src/styles/look-studio.css'), ':root[data-look-style="minimalism"]');
   const defaults = applyPreferences(root, DEFAULT_PREFERENCES, 'overview');
 
   assert.equal(PREFERENCES_STORAGE_KEY, 'mh-orbs-product-look-studio:v1');
   assert.equal(PREFERENCES_SCHEMA_VERSION, 1);
   assert.equal(DEFAULT_PREFERENCES.schemaVersion, 1);
-  assert.equal(defaults.style, 'liquid-glass');
+  assert.equal(defaults.style, 'minimalism');
   assert.equal(defaults.colors.primary, '#ffad72');
   assert.equal(defaults.colors.secondary, '#aeb9c9');
   assert.equal(defaults.colors.accent, '#ffd2a9');
-  assert.equal(root.style.getPropertyValue('--look-glass-blur'), '3px');
+  assert.equal(root.style.getPropertyValue('--look-glass-blur'), '0px');
+  assert.equal(minimalism.get('--look-style-panel-fill'), 'var(--color-surface-solid)');
+  assert.equal(minimalism.get('--look-style-blur-cap'), '0px');
   assert.equal(root.style.getPropertyValue('--look-radius'), '22px');
 
   const savedPreferences = {
@@ -324,19 +314,21 @@ test('every route shares one flat canvas while the Look Studio art control still
   window.document.head.append(style);
   const root = window.document.documentElement;
   applyPreferences(root, DEFAULT_PREFERENCES, 'overview');
-  const overviewAtmosphere = window.getComputedStyle(root).getPropertyValue('--screen-atmosphere').trim();
   const overviewBackground = window.getComputedStyle(window.document.body).backgroundImage;
   applyPreferences(root, DEFAULT_PREFERENCES, 'savings');
-  const savingsAtmosphere = window.getComputedStyle(root).getPropertyValue('--screen-atmosphere').trim();
 
-  assert.ok(overviewAtmosphere, 'the canvas should be declared in the shared design system');
-  assert.equal(overviewAtmosphere, savingsAtmosphere, 'routes share one flat canvas instead of per-page color environments');
-  assert.match(overviewAtmosphere, /linear-gradient/);
-  assert.doesNotMatch(overviewBackground, /radial-gradient/, 'the iOS system uses no decorative radial washes');
+  // The corrected token system declares exactly one canvas: --color-canvas plus
+  // the shared --art-one/--art-two ambient pair. The retired per-page
+  // --screen-atmosphere environments must stay gone.
+  assert.doesNotMatch(css, /--screen-atmosphere/, 'per-page atmosphere environments stay retired');
+  const bodyRule = css.match(/body\s*\{[^}]*\}/)?.[0] ?? '';
+  assert.match(bodyRule, /background-image:\s*var\(--art-one\),\s*var\(--art-two\)/, 'the body paints the shared canvas art tokens');
+  assert.match(overviewBackground, /radial-gradient|none/, 'the computed canvas resolves the shared art');
 
   const artlessPreferences = { ...DEFAULT_PREFERENCES, global: { ...DEFAULT_PREFERENCES.global, art: 'none' } };
   applyPreferences(root, artlessPreferences, 'overview');
   assert.equal(root.dataset.lookArt, 'none', 'the existing art preference must still reach the application root');
+  assert.equal(window.getComputedStyle(root).getPropertyValue('--art-one').trim(), 'none', 'art none resolves to no decorative gradient');
   window.happyDOM.abort();
 });
 
@@ -353,9 +345,10 @@ test('PWA browser chrome and install surface use the dark canvas color', () => {
   const html = readProjectFile('index.html');
   const manifest = JSON.parse(readProjectFile('public/manifest.webmanifest'));
 
-  assert.match(html, /<meta\s+name="theme-color"\s+content="#000000"/i);
-  assert.equal(manifest.theme_color, '#000000');
-  assert.equal(manifest.background_color, '#000000');
+  assert.match(html, /<meta\s+name="theme-color"\s+content="#080d18"\s+media="\(prefers-color-scheme: dark\)">/i);
+  assert.match(html, /<meta\s+name="theme-color"\s+content="#f2f2f7"\s+media="\(prefers-color-scheme: light\)">/i);
+  assert.equal(manifest.theme_color, '#080d18');
+  assert.equal(manifest.background_color, '#080d18');
 });
 
 test('first-run onboarding keeps essential copy on a readable low-blur surface', () => {
@@ -398,20 +391,27 @@ test('default app typography separates Manrope headings and financial figures fr
   window.happyDOM.abort();
 });
 
-test('financial headline scale and standard easing match the Dark Editorial specification', () => {
+test('financial headline scale and standard easing match the approved token system', () => {
   const tokens = readProjectFile('src/styles/tokens.css');
   const components = readProjectFile('src/styles/components.css');
 
-  assert.match(tokens, /--ease-standard:\s*cubic-bezier\(0\.22,\s*1,\s*0\.36,\s*1\)/);
-  assert.match(components, /\.balance-amount\s*\{[^}]*font-size:\s*clamp\(2\.5rem,\s*5vw,\s*3\.5rem\)/s);
+  // The featured balance is the one expressive display size (DESIGN.md), driven
+  // by the --font-size-hero token, and motion uses the shared easing tokens.
+  assert.match(tokens, /--ease-standard:\s*cubic-bezier\(0\.2,\s*0\.75,\s*0\.25,\s*1\)/);
+  assert.match(tokens, /--font-size-hero:\s*clamp\(/);
+  assert.match(components, /\.balance-amount\s*\{[^}]*font-size:\s*var\(--font-size-hero\)/s);
+  assert.match(components, /\.balance-amount\s*\{[^}]*font-variant-numeric:\s*tabular-nums/s);
 });
 
-test('Profile progress and Savings planner panels keep their content inset from the glass outline', () => {
+test('Profile progress and Savings goal panels keep their content inset on solid surfaces', () => {
   const css = ['src/styles/components.css', 'src/styles/pages.css'].map(readProjectFile).join('\n');
 
-  assert.match(css, /#personal-progress-panel\s*\{[^}]*padding:\s*clamp\(18px,\s*2\.8vw,\s*24px\)/s);
+  // Glass outlines are retired; insets come from the spacing scale on solid
+  // panels: the Profile progress panel keeps its 24px top rhythm, and savings
+  // goal cards use the shared lesson-card geometry.
   assert.match(css, /#personal-progress-panel\s*\{[^}]*margin-top:\s*24px/s);
-  assert.match(css, /\.savings-planner\s*\{[^}]*padding:\s*clamp\(18px,\s*2\.8vw,\s*24px\)/s);
+  assert.match(css, /#personal-progress-panel\s*\{[^}]*padding:\s*var\(--space-5\)/s);
+  assert.match(css, /#savings-page \.mh-lesson\s*\{[^}]*padding:\s*var\(--space-4\)/s);
 });
 
 
@@ -457,8 +457,9 @@ test('admin roster primary actions retain the shared primary-button padding', ()
 });
 
 test('shared styles carry no pre-redesign palette remnants', () => {
+  // tokens.css is the semantic source: it legitimately declares the accent and
+  // ambient rgba values. Scan the consuming stylesheets for retired literals.
   const css = [
-    'src/styles/tokens.css',
     'src/styles/base.css',
     'src/styles/components.css',
     'src/styles/pages.css',
@@ -470,6 +471,7 @@ test('shared styles carry no pre-redesign palette remnants', () => {
   ].map(readProjectFile).join('\n');
 
   assert.doesNotMatch(css, /rgba\(\s*223\s*,\s*189\s*,\s*118/, 'the retired gold accent must not linger in shared styles');
+  assert.doesNotMatch(css, /rgba\(\s*127\s*,\s*127\s*,\s*127/, 'neutral grays must come from tokens, not scattered literals');
   assert.doesNotMatch(css, /#54d6a0|#ff8585|#f59e0b|#38bdf8/i, 'retired status and fallback colors must not linger in shared styles');
 });
 
@@ -493,8 +495,8 @@ test('toasts mirror action feedback at the top center without covering navigatio
   assert.match(css, /\.toast-stack\s*\{[^}]*position:\s*fixed/, 'the toast stack is a fixed overlay');
   assert.match(css, /\.toast-stack\s*\{[^}]*top:\s*calc\(80px/, 'toasts sit below the 72px top bar, clear of navigation');
   assert.match(css, /\.toast-stack\s*\{[^}]*left:\s*50%/, 'toasts are centered');
-  assert.match(css, /\.toast-stack\s*\{[^}]*z-index:\s*var\(--z-toast\)/, 'toasts layer through a token');
-  assert.match(css, /--z-toast:\s*46/, 'the toast layer sits above page chrome and below the nav drawer');
+  assert.match(css, /\.toast-stack\s*\{[^}]*z-index:\s*var\(--layer-toast\)/, 'toasts layer through a token');
+  assert.match(css, /--layer-toast:\s*110/, 'the toast layer is declared in the shared stacking order');
   assert.match(css, /\.toast\s*\{[^}]*max-width|\.toast-stack\s*\{[^}]*width:\s*min\(360px/, 'toasts keep a bounded reading width');
   assert.match(css, /\.toast--success[^}]*--color-positive/, 'success toasts use the specified green');
   assert.match(css, /\.toast--error[^}]*--color-negative/, 'error toasts use the specified red');
@@ -509,4 +511,27 @@ test('onboarding choices and sidebar navigation expose full interactive states',
   assert.match(onboarding, /\.onboarding-option:has\(input:checked\)\s*\{[^}]*--color-accent/, 'selected choices highlight with the accent');
   assert.match(onboarding, /\.onboarding-option:has\(input:focus-visible\)\s*\{[^}]*--color-focus-ring/, 'keyboard focus on choices is visible');
   assert.match(css, /\.nav-tab\[aria-current="page"\]::before\s*\{[^}]*background:\s*var\(--color-accent\)/, 'the sidebar active tab keeps a copper indicator');
+});
+
+test('accessibility media variants preserve focus, opaque fallbacks, and selected state', () => {
+  const motion = readProjectFile('src/styles/motion.css');
+  const accessibility = readProjectFile('src/styles/accessibility.css');
+  const lookStudio = readProjectFile('src/styles/look-studio.css');
+
+  assert.match(motion, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?html\s*\{[^}]*scroll-behavior:\s*auto/s, 'system reduced motion should disable smooth scrolling');
+  assert.match(accessibility, /:root\[data-look-motion="reduced"\][\s\S]*?animation(?:-name)?\s*:\s*none\s*!important/i, 'Look Studio reduced motion should remove nonessential animation');
+  assert.match(lookStudio, /@media\s*\(prefers-reduced-motion:\s*no-preference\)[\s\S]*?\.look-tab:active/, 'Look Studio press motion should be opt-in to motion preference');
+
+  assert.match(accessibility, /@media\s*\(prefers-reduced-transparency:\s*reduce\)[\s\S]*?background-image:\s*none\s*!important/s, 'reduced transparency should remove atmospheric images');
+  assert.match(lookStudio, /prefers-reduced-transparency:\s*reduce[\s\S]*?\.look-preview-art[\s\S]*?background-image:\s*none\s*!important/s, 'reduced transparency should remove Look Studio preview art');
+  assert.match(lookStudio, /prefers-reduced-transparency:\s*reduce[\s\S]*?\.look-preview-art::before[\s\S]*?display:\s*none\s*!important/s, 'reduced transparency should remove decorative preview art');
+  assert.match(accessibility, /prefers-reduced-transparency:\s*reduce[\s\S]*?backdrop-filter:\s*none\s*!important/s, 'reduced transparency should remove blur');
+
+  assert.match(accessibility, /@media\s*\(prefers-contrast:\s*more\)[\s\S]*?--color-border-strong:\s*rgba\([^;]+0\.58\)/s, 'increased contrast should strengthen dark-theme borders');
+  assert.match(accessibility, /prefers-contrast:\s*more[\s\S]*?--color-text-muted:\s*#d2d9e5/s, 'increased contrast should strengthen dark-theme muted text');
+  assert.match(accessibility, /prefers-contrast:\s*more[\s\S]*?--color-border-strong:\s*rgba\([^;]+0\.56\)/s, 'increased contrast should strengthen light-theme borders');
+
+  assert.match(accessibility, /@media\s*\(forced-colors:\s*active\)[\s\S]*?focus-visible[\s\S]*?outline:\s*3px\s+solid\s+Highlight/s, 'forced colors should retain a visible keyboard focus ring');
+  assert.match(accessibility, /forced-colors:\s*active[\s\S]*?\[aria-current="page"\][\s\S]*?border[^;]*Highlight/s, 'forced colors should preserve current navigation state');
+  assert.match(accessibility, /forced-colors:\s*active[\s\S]*?\[aria-selected="true"\][\s\S]*?border[^;]*Highlight/s, 'forced colors should preserve selected control state');
 });

@@ -526,6 +526,116 @@ test('Overview shortcuts provide direct access to the wallet actions section', (
   assert.ok(target, 'the wallet actions shortcut resolves to a heading');
 });
 
+test('Home prioritizes balance, active-profile activity and finance previews before detailed tools', () => {
+  const overview = browserWindow.document.querySelector('[data-portal-page="overview"]');
+  const orderedSelectors = [
+    '.mh-balance',
+    '#overview-recent-activity',
+    '#overview-area-previews',
+    '#shared-scenario-card',
+    '#economy-title',
+    '#budget-stress-title',
+    '#wallet-actions-title'
+  ];
+  const orderedNodes = orderedSelectors.map((selector) => overview.querySelector(selector));
+
+  assert.ok(orderedNodes.every(Boolean), 'the balance, previews, and all existing tool sections remain on Home');
+  assert.ok(orderedNodes[0].querySelector('#overview-budget-track'), 'balance keeps its monthly progress indicator');
+  for (let index = 1; index < orderedNodes.length; index += 1) {
+    assert.ok(
+      orderedNodes[index - 1].compareDocumentPosition(orderedNodes[index]) & browserWindow.Node.DOCUMENT_POSITION_FOLLOWING,
+      `${orderedSelectors[index - 1]} should precede ${orderedSelectors[index]}`
+    );
+  }
+  assert.ok(overview.querySelector('#shared-scenario-form'), 'shared scenario controls remain intact');
+
+  const savings = overview.querySelector('#overview-area-previews [data-portal-target="savings"]');
+  const investing = overview.querySelector('#overview-area-previews [data-portal-target="investing"]');
+  assert.ok(savings, 'Home exposes a direct Savings route control');
+  assert.ok(investing, 'Home exposes a direct Investing route control');
+
+  savings.click();
+  assert.equal(browserWindow.document.querySelector('[data-portal-page="savings"]').hidden, false);
+  browserWindow.document.querySelector('[data-portal-target="overview"]').click();
+  investing.click();
+  assert.equal(browserWindow.document.querySelector('[data-portal-page="investing"]').hidden, false);
+  browserWindow.document.querySelector('[data-portal-target="overview"]').click();
+});
+
+test('Home activity preview follows the active profile, sorts newest first, and has a useful empty state', () => {
+  const initialDemo = storedDemo();
+  const activeId = initialDemo.active_member_id;
+  const otherId = initialDemo.members.find((member) => member.id !== activeId)?.id;
+  const unsafeMemo = '<img src=x onerror=window.__homePreviewXss=1>';
+  assert.ok(otherId, 'the demo includes a second profile for isolation coverage');
+
+  updateStoredDemo((demo) => {
+    demo.members.find((member) => member.id === activeId).activity = [
+      { id: 'home-newest', kind: 'paycheck', memo: 'Newest active entry', amount_cents: 12000, created_at: '2026-12-05T12:00:00.000Z' },
+      { id: 'home-unsafe', kind: 'move', memo: unsafeMemo, amount_cents: 2500, created_at: '2026-12-04T12:00:00.000Z' },
+      { id: 'home-middle', kind: 'rent', memo: 'Middle active entry', amount_cents: -6000, created_at: '2026-12-03T12:00:00.000Z' },
+      { id: 'home-oldest', kind: 'food', memo: 'Old active entry', amount_cents: -1000, created_at: '2026-12-02T12:00:00.000Z' }
+    ];
+    demo.members.find((member) => member.id === otherId).activity = [
+      { id: 'other-only', kind: 'opening', memo: 'Inactive profile only', amount_cents: 5000, created_at: '2026-12-05T13:00:00.000Z' }
+    ];
+  });
+
+  const list = browserWindow.document.getElementById('overview-recent-activity-list');
+  assert.ok(list, 'Home renders a dedicated list for the active profile’s recent activity');
+  const titles = () => [...list.querySelectorAll('.overview-recent-activity__title')].map((node) => node.textContent);
+  assert.deepEqual(titles(), ['Newest active entry', unsafeMemo, 'Middle active entry']);
+  assert.equal(list.querySelector('img'), null, 'profile-provided memo is rendered as text, never executable markup');
+  assert.equal(browserWindow.__homePreviewXss, undefined);
+
+  const persona = browserWindow.document.getElementById('demo-persona-select');
+  persona.value = otherId;
+  persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  assert.equal(storedDemo().active_member_id, otherId);
+  assert.deepEqual(titles(), ['Inactive profile only'], 'switching profiles replaces the preview instead of mixing activity');
+
+  updateStoredDemo((demo) => { demo.members.find((member) => member.id === otherId).activity = []; });
+  const emptyState = list.querySelector('.overview-recent-activity__empty');
+  assert.ok(emptyState, 'an empty profile receives an explicit next step');
+  assert.match(emptyState.textContent, /No local activity yet/i);
+  assert.match(emptyState.textContent, /Advance a game month/i);
+  const openActivity = emptyState.querySelector('[data-portal-target="activity"]');
+  assert.ok(openActivity, 'the empty state links to the full Activity page');
+  openActivity.click();
+  assert.equal(browserWindow.document.querySelector('[data-portal-page="activity"]').hidden, false);
+});
+
+test('Home Savings and Investing previews reflect the active profile local balances', () => {
+  updateStoredDemo((demo) => {
+    const student = demo.members.find((member) => member.id === demo.active_member_id);
+    student.savings_cents = 12345;
+    student.positions = [{ symbol: 'ORB', shares: 2, cost_basis_cents: 2400, updated_at: '2026-12-01T00:00:00.000Z' }];
+  });
+
+  assert.equal(
+    browserWindow.document.getElementById('overview-savings-preview-value').textContent,
+    formatOrbsForTest(12345),
+    'Savings preview reads the active profile’s local savings balance'
+  );
+  assert.equal(
+    browserWindow.document.getElementById('overview-investing-preview-value').textContent,
+    formatOrbsForTest(2400),
+    'Investing preview reads the active profile’s fictional classroom portfolio value'
+  );
+  assert.match(browserWindow.document.getElementById('overview-investing-preview-note').textContent, /1 fictional local position/);
+
+  const persona = browserWindow.document.getElementById('demo-persona-select');
+  persona.value = 'sample-jordan';
+  persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  assert.equal(
+    browserWindow.document.getElementById('overview-savings-preview-value').textContent,
+    formatOrbsForTest(12000),
+    'switching profile replaces the Savings preview with that profile’s local balance'
+  );
+  assert.equal(browserWindow.document.getElementById('overview-investing-preview-value').textContent, formatOrbsForTest(0));
+  assert.match(browserWindow.document.getElementById('overview-investing-preview-note').textContent, /No practice shares yet/);
+});
+
 test('copying the simulation key announces success in its own polite status', async () => {
   const status = browserWindow.document.getElementById('copy-id-status');
   assert.ok(status, 'the profile has a dedicated copy-result status');
@@ -2113,7 +2223,8 @@ test('system appearance resolves through the OS scheme on load and syncs browser
   root = browserWindow.document.documentElement;
   assert.equal(root.dataset.lookResolvedMode, 'dark', 'a dark OS scheme resolves the night look on load');
   assert.equal(root.dataset.lookLight, 'night');
-  assert.equal(browserWindow.document.querySelector('meta[name="theme-color"]')?.getAttribute('content'), '#000000');
+  // Dark chrome follows the design canvas (#080d18), matching the static tags.
+  assert.equal(browserWindow.document.querySelector('meta[name="theme-color"]')?.getAttribute('content'), '#080d18');
 
   // Restore the shared look storage so later tests keep their fixtures.
   const restored = loadPreferences(browserWindow.localStorage);
