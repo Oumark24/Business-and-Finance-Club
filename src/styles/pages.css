@@ -1585,6 +1585,10 @@
   --overview-feature-color: var(--color-feature-investing);
 }
 
+#overview-page .overview-area-preview--cash-flow {
+  --overview-feature-color: var(--color-accent);
+}
+
 #overview-page .overview-area-preview {
   display: grid;
   min-width: 0;
@@ -1681,12 +1685,15 @@
 }
 
 #overview-page .economy-metric dd,
-#overview-page .property-facts dd {
+#cash-flow-page .economy-metric dd,
+#overview-page .property-facts dd,
+#cash-flow-page .property-facts dd {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
-#overview-page input[inputmode="decimal"] {
+#overview-page input[inputmode="decimal"],
+#cash-flow-page input[inputmode="decimal"] {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }

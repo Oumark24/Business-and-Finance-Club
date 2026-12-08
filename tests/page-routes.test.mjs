@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as routes from '../src/lib/page-routes.js';
 
-const validPages = ['overview', 'savings', 'investing', 'business', 'activity', 'profile', 'admin', 'look-studio'];
+const validPages = ['overview', 'cash-flow', 'savings', 'investing', 'business', 'activity', 'profile', 'admin', 'look-studio'];
 
 test('pageFromUrl accepts each known portal page from a refreshed project-site URL', () => {
   for (const page of validPages) {

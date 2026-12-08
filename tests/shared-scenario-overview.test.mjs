@@ -72,22 +72,27 @@ test('all shared scenarios have accessible picker buttons and a clear initial se
 
 test('shared scenarios lead the Overview content and section-jump navigation', () => {
   const sharedScenarios = renderedDocument.getElementById('shared-scenario-card');
-  const monthlyCashFlow = renderedDocument.getElementById('economy-title')?.closest('section');
-  const budgetStress = renderedDocument.getElementById('budget-stress-title')?.closest('section');
+  const cashFlowPage = renderedDocument.getElementById('cash-flow-page');
+  const budgetStress = renderedDocument.getElementById('budget-stress-title')?.closest('details.overview-collapse');
   const sectionNavigation = renderedDocument.querySelector('.overview-section-nav');
 
   assert.ok(sharedScenarios, 'the shared learning flow is present');
-  assert.ok(monthlyCashFlow, 'the monthly cash-flow tool is present');
+  assert.ok(cashFlowPage, 'the monthly cash-flow tool has its own destination page');
+  assert.ok(cashFlowPage.querySelector('#economy-setup-panel'), 'the cash-flow page hosts the life setup');
+  assert.ok(cashFlowPage.querySelector('#economy-advance-button'), 'the cash-flow page hosts the month clock');
   assert.ok(budgetStress, 'the budget stress tool is present');
   const following = renderedDocument.defaultView.Node.DOCUMENT_POSITION_FOLLOWING;
-  assert.ok(sharedScenarios.compareDocumentPosition(monthlyCashFlow) & following);
   assert.ok(sharedScenarios.compareDocumentPosition(budgetStress) & following);
-  assert.deepEqual([...sectionNavigation.querySelectorAll('a')].map((link) => link.getAttribute('href')), [
+  const navLinks = [...sectionNavigation.querySelectorAll('a')].map((link) => link.getAttribute('href'));
+  const navButtons = [...sectionNavigation.querySelectorAll('button[data-portal-target]')].map((button) => button.dataset.portalTarget);
+  assert.deepEqual(navLinks, [
     '#shared-scenario-title',
-    '#economy-title',
     '#budget-stress-title',
     '#wallet-actions-title'
   ]);
+  assert.deepEqual(navButtons, ['cash-flow']);
+  assert.equal(renderedDocument.querySelectorAll('[data-portal-page="cash-flow"]').length, 1,
+    'the cash-flow page is mounted exactly once');
 });
 
 test('the single balance hero containing both balances leads the shared learning flow', () => {

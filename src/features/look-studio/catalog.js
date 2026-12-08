@@ -21,6 +21,7 @@ export const DEFAULT_STYLE_ID = 'minimalism';
 
 export const PAGE_IDS = Object.freeze([
   'overview',
+  'cash-flow',
   'savings',
   'investing',
   'business',

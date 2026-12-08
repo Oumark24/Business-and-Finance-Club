@@ -8,6 +8,7 @@
   import ActivityPage from './pages/ActivityPage.svelte';
   import AdminPage from './pages/AdminPage.svelte';
   import BusinessPage from './pages/BusinessPage.svelte';
+  import CashFlowPage from './pages/CashFlowPage.svelte';
   import InvestingPage from './pages/InvestingPage.svelte';
   import LookStudioPage from './pages/LookStudioPage.svelte';
   import OverviewPage from './pages/OverviewPage.svelte';
@@ -110,6 +111,7 @@
       <button class="nav-backdrop" id="nav-backdrop" type="button" aria-label="Close navigation" aria-hidden="true" tabindex="-1" hidden></button>
       <MobileBottomNavigation />
       <OverviewPage />
+      <CashFlowPage />
       <SavingsPage />
       <InvestingPage />
       <BusinessPage />

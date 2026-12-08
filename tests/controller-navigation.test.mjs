@@ -533,13 +533,12 @@ test('Home prioritizes balance, active-profile activity and finance previews bef
     '#overview-recent-activity',
     '#overview-area-previews',
     '#shared-scenario-card',
-    '#economy-title',
     '#budget-stress-title',
     '#wallet-actions-title'
   ];
   const orderedNodes = orderedSelectors.map((selector) => overview.querySelector(selector));
 
-  assert.ok(orderedNodes.every(Boolean), 'the balance, previews, and all existing tool sections remain on Home');
+  assert.ok(orderedNodes.every(Boolean), 'the balance, previews, and remaining tool sections stay on Home');
   assert.ok(orderedNodes[0].querySelector('#overview-budget-track'), 'balance keeps its monthly progress indicator');
   for (let index = 1; index < orderedNodes.length; index += 1) {
     assert.ok(
@@ -548,6 +547,23 @@ test('Home prioritizes balance, active-profile activity and finance previews bef
     );
   }
   assert.ok(overview.querySelector('#shared-scenario-form'), 'shared scenario controls remain intact');
+
+  // Monthly cash flow moved to its focused destination but stays reachable.
+  const cashFlowPage = browserWindow.document.querySelector('[data-portal-page="cash-flow"]');
+  assert.ok(cashFlowPage, 'the Cash flow destination page is mounted');
+  assert.equal(cashFlowPage.hidden, true, 'the Cash flow page stays hidden until routed to');
+  assert.ok(cashFlowPage.querySelector('#economy-setup-panel'), 'the cash-flow setup tool remains reachable');
+  assert.ok(cashFlowPage.querySelector('#economy-advance-button'), 'the month clock remains reachable');
+  assert.ok(cashFlowPage.querySelector('#career-title'), 'career planning remains reachable');
+  assert.ok(cashFlowPage.querySelector('#property-title'), 'housing planning remains reachable');
+  assert.ok(overview.querySelector('nav[aria-label="Overview sections"] button[data-portal-target="cash-flow"]'),
+    'Home routes to the Cash flow destination');
+  const cashFlowButton = overview.querySelector('nav[aria-label="Overview sections"] button[data-portal-target="cash-flow"]');
+  cashFlowButton.click();
+  assert.equal(cashFlowPage.hidden, false, 'the Cash flow page opens from the Home shortcut');
+  assert.equal(browserWindow.document.querySelector('[data-portal-page="overview"]').hidden, true);
+  browserWindow.document.querySelector('[data-portal-target="overview"]').click();
+  assert.equal(cashFlowPage.hidden, true);
 
   const savings = overview.querySelector('#overview-area-previews [data-portal-target="savings"]');
   const investing = overview.querySelector('#overview-area-previews [data-portal-target="investing"]');

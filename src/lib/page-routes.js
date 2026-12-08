@@ -1,6 +1,7 @@
 const DEFAULT_PAGE = 'overview';
 const ROUTE_PAGE_IDS = new Set([
   'overview',
+  'cash-flow',
   'savings',
   'investing',
   'business',

@@ -652,7 +652,7 @@ function hasCompletedOnboarding(memberId) {
 }
 
 function showPortalPage(page = 'overview', { source } = {}) {
-  const valid = new Set(['overview', 'savings', 'investing', 'business', 'activity', 'profile', 'admin', 'look-studio']);
+  const valid = new Set(['overview', 'cash-flow', 'savings', 'investing', 'business', 'activity', 'profile', 'admin', 'look-studio']);
   const requested = valid.has(page) ? page : 'overview';
   const unlocked = requested === 'overview' || hasCompletedOnboarding(state.member?.id);
   const target = !unlocked || (requested === 'admin' && state.member?.role !== 'admin') ? 'overview' : requested;
@@ -672,7 +672,7 @@ function showPortalPage(page = 'overview', { source } = {}) {
   // the body. No-op when the drawer was already closed.
   setMobileNav(false, { restoreFocus: true });
   if (previousPage !== target && (source === 'navigation' || source === 'history')) {
-    const pageLabel = ({ overview: 'Home', savings: 'Savings', investing: 'Investing', business: 'Business', activity: 'Activity', profile: 'Profile', admin: 'Admin', 'look-studio': 'Look Studio' })[target];
+    const pageLabel = ({ overview: 'Home', 'cash-flow': 'Cash flow', savings: 'Savings', investing: 'Investing', business: 'Business', activity: 'Activity', profile: 'Profile', admin: 'Admin', 'look-studio': 'Look Studio' })[target];
     const status = $('portal-status');
     if (status) status.textContent = `${pageLabel ?? 'Page'} page opened.`;
   }
@@ -2038,8 +2038,9 @@ function renderAdminInsights() {
 }
 
 function renderCashCushion() {
-  const overview = $('overview-page');
-  let card = overview.querySelector('.cash-cushion-card');
+  const cashFlowPage = $('cash-flow-page');
+  if (!cashFlowPage) return;
+  let card = cashFlowPage.querySelector('.cash-cushion-card');
   if (!card) {
     card = document.createElement('section');
     card.className = 'panel economy-card cash-cushion-card';
@@ -2094,9 +2095,7 @@ function renderCashCushion() {
     note.textContent = 'This read-only estimate adds non-negative wallet cash to savings not reserved for funded goals, then compares it with the current fictional household bills. It excludes future paychecks, business cash, and investments; no Orbs are moved.';
 
     card.append(heading, metrics, progressLabel, progress, note);
-    const economySection = overview.querySelector('#economy-title')
-      ?.closest('details.overview-collapse, .economy-card');
-    economySection?.after(card);
+    cashFlowPage.querySelector('.economy-card')?.after(card);
   }
 
   const economy = normalizeEconomyProfile(state.member.economy);
@@ -2183,7 +2182,7 @@ function renderLearningGoals() {
     note.className = 'economy-policy-note';
     note.textContent = `${LEARNING_GOALS_NOTES.scope} Sliders in the stress test below are temporary and change nothing on their own.`;
     card.append(heading, list, note);
-    overview.querySelector('.cash-cushion-card')?.after(card);
+    overview.querySelector('.shared-scenario-card')?.after(card);
   }
 
   const economy = normalizeEconomyProfile(state.member.economy);

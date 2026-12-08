@@ -13,6 +13,7 @@
   const tabs = ['style', 'color', 'details', 'saved'];
   const scopes = [
     ['overview', 'Overview'],
+    ['cash-flow', 'Cash flow'],
     ['savings', 'Savings'],
     ['investing', 'Investing'],
     ['business', 'Business'],

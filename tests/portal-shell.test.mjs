@@ -9,7 +9,7 @@ import { createServer } from 'vite';
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url));
 const controllerPath = fileURLToPath(new URL('../app.js', import.meta.url));
-const portalPages = ['overview', 'savings', 'investing', 'business', 'activity', 'profile', 'admin', 'look-studio'];
+const portalPages = ['overview', 'cash-flow', 'savings', 'investing', 'business', 'activity', 'profile', 'admin', 'look-studio'];
 let vite;
 let cacheDir;
 let html;
@@ -36,7 +36,7 @@ after(async () => {
   if (cacheDir) await rm(cacheDir, { recursive: true, force: true });
 });
 
-test('server-rendered shell keeps every controller ID and all eight product routes', () => {
+test('server-rendered shell keeps every controller ID and all nine product routes', () => {
   const ids = [...new Set([...controller.matchAll(/\$\(\s*['"]([^'"]+)['"]\s*\)/g)].map((match) => match[1]))];
   const missing = ids.filter((id) => !html.includes(`id="${id}"`));
   assert.deepEqual(missing, [], `the shell is missing controller targets: ${missing.join(', ')}`);

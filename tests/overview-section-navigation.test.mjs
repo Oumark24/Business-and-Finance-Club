@@ -22,7 +22,6 @@ test('Home leads with balance and previews while retaining named in-page tool li
       '#overview-area-previews',
       'nav[aria-label="Overview sections"]',
       '#shared-scenario-card',
-      '#economy-title',
       '#budget-stress-title',
       '#wallet-actions-title'
     ];
@@ -37,11 +36,21 @@ test('Home leads with balance and previews while retaining named in-page tool li
     }
 
     const links = [...nav.querySelectorAll('a[href^="#"]')];
-    assert.deepEqual(links.map((link) => link.textContent.trim()), ['Shared scenarios', 'Monthly cash flow', 'Budget stress test', 'Wallet actions']);
-    assert.deepEqual(links.map((link) => link.getAttribute('href')), ['#shared-scenario-title', '#economy-title', '#budget-stress-title', '#wallet-actions-title']);
+    assert.deepEqual(links.map((link) => link.textContent.trim()), ['Shared scenarios', 'Budget stress test', 'Wallet actions']);
+    assert.deepEqual(links.map((link) => link.getAttribute('href')), ['#shared-scenario-title', '#budget-stress-title', '#wallet-actions-title']);
     for (const link of links) {
       assert.ok(window.document.getElementById(link.getAttribute('href').slice(1)), `${link.textContent.trim()} points to a real section heading`);
     }
+
+    // Monthly cash flow moved to its focused destination (approved Task 1).
+    const cashFlowButton = nav.querySelector('button[data-portal-target="cash-flow"]');
+    assert.ok(cashFlowButton, 'the section navigation routes to the Cash flow page');
+    assert.equal(cashFlowButton.textContent.trim(), 'Monthly cash flow');
+    const cashFlowPage = window.document.querySelector('[data-portal-page="cash-flow"]');
+    assert.ok(cashFlowPage, 'the Cash flow destination page is mounted');
+    assert.ok(cashFlowPage.querySelector('#economy-setup-panel'), 'the Cash flow page keeps the life-setup tool');
+    assert.ok(cashFlowPage.querySelector('#career-title'), 'the Cash flow page keeps career planning');
+    assert.ok(cashFlowPage.querySelector('#property-title'), 'the Cash flow page keeps housing planning');
 
     assert.ok(overview.querySelector('#overview-area-previews [data-portal-target="savings"]'), 'Savings preview remains a direct route control');
     assert.ok(overview.querySelector('#overview-area-previews [data-portal-target="investing"]'), 'Investing preview remains a direct route control');

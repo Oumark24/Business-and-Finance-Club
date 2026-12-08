@@ -11,6 +11,9 @@
     <button class="nav-tab" type="button" data-portal-target="overview" aria-current="page">
       <span class="nav-icon"><Icon name="House" size={19} /></span><span>Overview</span>
     </button>
+    <button class="nav-tab" type="button" data-member-only data-portal-target="cash-flow">
+      <span class="nav-icon"><Icon name="ArrowLeftRight" size={19} /></span><span>Cash flow</span>
+    </button>
     <button class="nav-tab" type="button" data-member-only data-portal-target="savings">
       <span class="nav-icon"><Icon name="PiggyBank" size={19} /></span><span>Savings</span>
     </button>
