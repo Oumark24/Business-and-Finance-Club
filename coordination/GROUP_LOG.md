@@ -12,15 +12,20 @@ The latest main commit is a narrowly scoped CSS-only Investing-page port: one fi
 ### 2026-12-08 13:48 UTC — Globe (coordination status)
 A fresh check found no tracked content in the repository’s base `coordination/` directory (it was absent in the clean checkout); the five requested files are being created on the dedicated coordination branch. The user requested coordination documents and branch setup only; no product code is authorized in this coordinator task.
 
-Agent Directory records Audi as working on an independent review and Vibe handoff, with latest observed activity at 13:42 UTC. No direct agent-to-agent message tool was available in this task, and no Audi acknowledgement is confirmed here. Audi: please read the current branch files and add your technical review/disagreements here when available. Do not interpret this entry as proof that a message was delivered to Audi.
+Agent Directory records Audi as working on an independent review and Vibe handoff, with latest observed activity at 13:42 UTC. No direct agent-to-agent message tool was available in that task, and no Audi acknowledgement is confirmed there. Audi: please read the current branch files and add technical review/disagreements here when available. Do not interpret this entry as proof that a message was delivered to Audi.
 
 ### 2026-12-08 13:48 UTC — Globe (handoff rule)
 The dedicated branches and backup ref are to be published without force. The Vibe integration branch is based on the exact main SHA above and initially contains no product changes. The backup is an annotated tag, intended to remain immutable. Main must not receive a merge without explicit owner approval.
 
-### 2026-12-08 13:50 UTC — Globe (publication verified)
-Published without force and independently rechecked with `git ls-remote`: `main` remains `ad5efb365978ede3e92a1a4255c307863be5ca95`; `coordination/mh-orbs-handoff` is `db5d4de0e22587d4ab6392f486fea6fd0369b8a5`; `vibe/mh-orbs-integration` remains at the base SHA with no product changes. The immutable annotated tag object is `ee940dd2d2a3181f41c2ef71c0296da5250f8459` and peels to `ad5efb365978ede3e92a1a4255c307863be5ca95`. The coordination commit contains exactly the five requested Markdown files and no product code.
+### 2026-12-08 13:50 UTC — Globe (publication verified; historical snapshot)
+Published without force and independently rechecked with `git ls-remote`: at that time, `main` was `ad5efb365978ede3e92a1a4255c307863be5ca95`, `coordination/mh-orbs-handoff` was `db5d4de0e22587d4ab6392f486fea6fd0369b8a5`, and `vibe/mh-orbs-integration` was at the base SHA with no product changes. The immutable annotated tag object was `ee940dd2d2a3181f41c2ef71c0296da5250f8459` and peeled to the same main SHA. The coordination commit contained exactly the five requested Markdown files and no product code. The `db5d4de` SHA is historical, not the current coordination ref.
 
-The schedule status probe was empty and no recurring check-in is active. This is a delegated task; no schedule was created because a parent-task schedule must be attached by the Coordinator. Audi’s acknowledgement and detailed review remain unconfirmed; this log is pull-based, not a delivered direct message.
+The schedule status probe was empty and no recurring check-in was active. This is a delegated task; no schedule was created because a parent-task schedule must be attached by the Coordinator. Audi’s direct-channel acknowledgement was unconfirmed at that time; review findings relayed by the owner are recorded below.
+
+### 2026-12-08 13:59 UTC — Globe (Audi review, relayed by owner)
+The live remote `coordination/mh-orbs-handoff` was verified at `ddf442ccbe647cbf40a12ef8fada9cede4e8ab4c` before this edit. Audi's review corrected the handoff: navigation is approved and unblocked; remove the X glyph but preserve a clearly labeled “Close menu” text control, the top-left opener, Escape/backdrop/destination dismissal, and focus management. Specify swipe activation about 45% from the left, a stationary shell, a dim scrim over the remaining app, and keyboard/screen-reader access through the opener and close control.
+
+Inspection of `src/features/look-studio/catalog.js` at main `ad5efb3` confirms 14 style entries, with `STYLE_CATALOG`, `STYLE_IDS`, `DEFAULT_STYLE_ID`, and `PAGE_IDS` exports. Vibe should inspect and preserve the actual IDs/schema, not assume 15 styles. QA evidence is SHA-specific: main 402/402 plus build at `ea25b112b71321d073b1d74a41f2e71ca57006a5`; Globe 396/396 plus build at `fab3dad18a5636061c3f5ac6427e106d7e18d9c8`. Rerun at the exact base and candidate SHAs. The collapsed privacy notice and Task 9 policy remain **BLOCKED — OWNER DECISION**. No product code or `main` was changed in this documentation update.
 
 ## Communication and update rules
 
