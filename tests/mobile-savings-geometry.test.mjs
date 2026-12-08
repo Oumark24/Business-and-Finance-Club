@@ -2697,9 +2697,14 @@ test('guided onboarding enforces profile-scoped required setup', { timeout: 1800
             nav: Boolean(document.querySelector('.mobile-bottom-nav'))
           };
         })()`);
-        assert.equal(firstStage.width, scenario.width, `device emulation should expose the requested ${scenario.width}px viewport: ${JSON.stringify(firstStage)}`);
-        assert.ok(firstStage.documentWidth <= scenario.width, `the ${scenario.width}px setup has no horizontal page overflow: ${JSON.stringify(firstStage)}`);
-        assert.ok(firstStage.wizardWidth <= scenario.width, `the ${scenario.width}px wizard has no horizontal overflow`);
+        // The page is laid out against the client (layout) viewport, so pin
+        // the emulated width there. window.innerWidth can additionally carry
+        // a small scrollbar allowance on some headless environments, so it is
+        // reported for diagnostics but only checked as a floor.
+        assert.equal(firstStage.clientWidth, scenario.width, `device emulation should expose the requested ${scenario.width}px layout viewport: ${JSON.stringify(firstStage)}`);
+        assert.ok(firstStage.width >= firstStage.clientWidth, `device emulation exposes a window of at least the requested ${scenario.width}px: ${JSON.stringify(firstStage)}`);
+        assert.ok(firstStage.documentWidth <= firstStage.clientWidth, `the ${scenario.width}px setup has no horizontal page overflow: ${JSON.stringify(firstStage)}`);
+        assert.ok(firstStage.wizardWidth <= firstStage.clientWidth, `the ${scenario.width}px wizard has no horizontal overflow`);
         assert.equal(firstStage.nav, true, 'the app navigation remains mounted beside setup');
         assert.ok(firstStage.buttons.length >= 1 && firstStage.buttons.every((item) => item.name), `visible setup actions have accessible names: ${JSON.stringify(firstStage.buttons)}`);
         assert.ok(firstStage.buttons.every((item) => item.height >= 44), `setup actions remain 44px touch targets: ${JSON.stringify(firstStage.buttons)}`);
@@ -2722,7 +2727,7 @@ test('guided onboarding enforces profile-scoped required setup', { timeout: 1800
             }))
           };
         })()`);
-        assert.ok(recoveryLayout.documentWidth <= scenario.width,
+        assert.ok(recoveryLayout.documentWidth <= firstStage.clientWidth,
           `the ${scenario.width}px setup keeps recovery options free of page overflow: ${JSON.stringify(recoveryLayout)}`);
         assert.ok(recoveryLayout.dialogScrollWidth <= recoveryLayout.dialogClientWidth + 1,
           `open recovery options add no horizontal dialog scroll: ${JSON.stringify(recoveryLayout)}`);
