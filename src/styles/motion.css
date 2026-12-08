@@ -71,7 +71,7 @@
   background: linear-gradient(90deg, rgba(255, 255, 255, 0.05) 25%, rgba(255, 255, 255, 0.13) 50%, rgba(255, 255, 255, 0.05) 75%) 0 0 / 200% 100%;
   -webkit-mask: linear-gradient(#000, #000) 0 0 / 100% 14px no-repeat, linear-gradient(#000, #000) 0 50% / 72% 14px no-repeat, linear-gradient(#000, #000) 0 100% / 88% 14px no-repeat;
   mask: linear-gradient(#000, #000) 0 0 / 100% 14px no-repeat, linear-gradient(#000, #000) 0 50% / 72% 14px no-repeat, linear-gradient(#000, #000) 0 100% / 88% 14px no-repeat;
-  animation: shimmer 1.4s linear infinite;
+  animation: shimmer var(--duration-skeleton-shimmer) linear infinite;
 }
 
 /* ---- Touch targets (44px minimum, per DESIGN.md) ---- */

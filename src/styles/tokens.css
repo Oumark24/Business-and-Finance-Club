@@ -165,6 +165,9 @@
   /* Component metrics consumed by the shared control, row, keypad, sheet,
      status, and watchlist families. */
   --touch-min: 44px;
+  /* Android-only hit-area extension per edge: the brand's 48px mobile visual
+     target (a36cc57) keeps a larger hit area via its ::after. */
+  --hit-slop: 4px;
   --control-min-height: 50px;
   --row-height: 56px;
   --radius-button: 14px;
@@ -207,6 +210,7 @@
   --duration-emphasis: 240ms;
   --duration-expressive: 260ms;
   --duration-sheet: 420ms;
+  --duration-skeleton-shimmer: 1.4s;
   --ease-standard: cubic-bezier(0.2, 0.75, 0.25, 1);
   --ease-emphasized: cubic-bezier(0.2, 0.8, 0.25, 1);
   --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);

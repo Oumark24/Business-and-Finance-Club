@@ -42,7 +42,7 @@
 html[data-platform="android"] .brand::after {
   content: "";
   position: absolute;
-  inset: -4px;
+  inset: calc(-1 * var(--hit-slop));
 }
 
 .brand-title {
