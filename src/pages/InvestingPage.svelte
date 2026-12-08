@@ -69,3 +69,51 @@
     <div class="status-box market-disclaimer" id="market-disclaimer">This finance-learning simulation uses fictional assets and prices. Trades update only this browser’s simulation data; there is no live market, brokerage, bank connection, cash, or real-money transaction.</div>
   </section>
 </section>
+
+<style>
+  /* Globe's larger Investing hierarchy, kept local to this page. */
+  #investing-page .page-heading h1 {
+    font-size: var(--font-size-page-title, clamp(2.25rem, 4vw, 3rem));
+  }
+
+  #investing-page #trade-button {
+    font-size: var(--type-headline-size, 17px);
+    font-weight: var(--weight-semibold, 600);
+    line-height: var(--type-headline-line, 22px);
+  }
+
+  /* Watchlist rows are inserted by the local investing controller, so these
+     narrowly page-scoped global selectors reach only those dynamic elements. */
+  :global(#investing-page .mh-watch) {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+    gap: var(--space-2, 8px);
+  }
+
+  :global(#investing-page .mh-watch__identity) {
+    width: 100%;
+  }
+
+  :global(#investing-page .mh-watch__ticker),
+  :global(#investing-page .mh-watch__name),
+  :global(#investing-page .mh-watch__change) {
+    font-size: var(--font-size-base, 1rem);
+    font-weight: var(--type-body-weight, 400);
+    line-height: var(--line-height-body, 1.55);
+  }
+
+  :global(#investing-page .mh-watch__scrubber) {
+    width: 100%;
+  }
+
+  :global(#investing-page .mh-watch__sparkline) {
+    width: var(--watchlist-sparkline-width, 64px);
+    height: var(--watchlist-sparkline-height, 24px);
+  }
+
+  :global(#investing-page .mh-watch__change) {
+    width: 100%;
+    height: auto;
+    min-height: var(--status-pill-height, 24px);
+  }
+</style>
