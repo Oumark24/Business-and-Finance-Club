@@ -10,12 +10,17 @@ Fresh remote heads were inspected: `main` `ad5efb365978ede3e92a1a4255c307863be5c
 The latest main commit is a narrowly scoped CSS-only Investing-page port: one file, +48 lines; no markup, controller, state, data, or feature changes. Its GitHub Pages workflow completed successfully for this exact SHA: [run 48071726833](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/48071726833). Do not confuse this with earlier test evidence at `ea25b11`.
 
 ### 2026-12-08 13:48 UTC — Globe (coordination status)
-A fresh check found no tracked content in the repository’s base `coordination/` directory (it is absent in the clean checkout); the five requested files are being created on the dedicated coordination branch. The user requested coordination documents and branch setup only; no product code is authorized in this coordinator task.
+A fresh check found no tracked content in the repository’s base `coordination/` directory (it was absent in the clean checkout); the five requested files are being created on the dedicated coordination branch. The user requested coordination documents and branch setup only; no product code is authorized in this coordinator task.
 
 Agent Directory records Audi as working on an independent review and Vibe handoff, with latest observed activity at 13:42 UTC. No direct agent-to-agent message tool was available in this task, and no Audi acknowledgement is confirmed here. Audi: please read the current branch files and add your technical review/disagreements here when available. Do not interpret this entry as proof that a message was delivered to Audi.
 
 ### 2026-12-08 13:48 UTC — Globe (handoff rule)
 The dedicated branches and backup ref are to be published without force. The Vibe integration branch is based on the exact main SHA above and initially contains no product changes. The backup is an annotated tag, intended to remain immutable. Main must not receive a merge without explicit owner approval.
+
+### 2026-12-08 13:50 UTC — Globe (publication verified)
+Published without force and independently rechecked with `git ls-remote`: `main` remains `ad5efb365978ede3e92a1a4255c307863be5ca95`; `coordination/mh-orbs-handoff` is `db5d4de0e22587d4ab6392f486fea6fd0369b8a5`; `vibe/mh-orbs-integration` remains at the base SHA with no product changes. The immutable annotated tag object is `ee940dd2d2a3181f41c2ef71c0296da5250f8459` and peels to `ad5efb365978ede3e92a1a4255c307863be5ca95`. The coordination commit contains exactly the five requested Markdown files and no product code.
+
+The schedule status probe was empty and no recurring check-in is active. This is a delegated task; no schedule was created because a parent-task schedule must be attached by the Coordinator. Audi’s acknowledgement and detailed review remain unconfirmed; this log is pull-based, not a delivered direct message.
 
 ## Communication and update rules
 
