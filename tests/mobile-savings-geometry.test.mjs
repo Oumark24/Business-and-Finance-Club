@@ -511,6 +511,11 @@ async function connectToPage(browserEndpoint, timeoutMs = 5000) {
   const { port } = new URL(browserEndpoint);
   const deadline = Date.now() + timeoutMs;
   let pageTarget;
+  // Remember the last retryable failure: when the deadline expires, that error
+  // (usually the request TimeoutError) is the honest rejection. The trailing
+  // deadline assert below must not mask it just because the abort fired a
+  // hair before the wall clock crossed the deadline.
+  let lastDeadlineError;
   while (Date.now() < deadline) {
     const remainingMs = Math.max(1, deadline - Date.now());
     const requestTimeoutMs = Math.min(remainingMs, DEVTOOLS_TARGET_REQUEST_TIMEOUT_MS);
@@ -524,6 +529,7 @@ async function connectToPage(browserEndpoint, timeoutMs = 5000) {
     } catch (error) {
       const retryable = error.name === 'TimeoutError' || isTransientDevToolsNetworkError(error);
       if (!retryable || Date.now() >= deadline) throw error;
+      lastDeadlineError = error;
       await delay(Math.min(50, deadline - Date.now()));
       continue;
     }
@@ -531,7 +537,10 @@ async function connectToPage(browserEndpoint, timeoutMs = 5000) {
     if (pageTarget?.webSocketDebuggerUrl) break;
     if (Date.now() < deadline) await delay(50);
   }
-  assert.ok(pageTarget?.webSocketDebuggerUrl, `Chromium opened a page target within ${timeoutMs}ms`);
+  if (!pageTarget?.webSocketDebuggerUrl) {
+    if (lastDeadlineError) throw lastDeadlineError;
+    assert.ok(false, `Chromium opened a page target within ${timeoutMs}ms`);
+  }
 
   const socketOpenTimeoutMessage = `Chromium DevTools WebSocket did not open within ${timeoutMs}ms readiness deadline`;
   if (Date.now() >= deadline) throw new Error(socketOpenTimeoutMessage);

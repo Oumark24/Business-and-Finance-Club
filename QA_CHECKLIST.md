@@ -546,3 +546,7 @@ Starting tree: clean at `a36cc57` ("feat(ui): implement approved MH Orbs design 
 - [x] `npm run verify:build`: green — canonical Svelte entry, 7 application assets, Pages base `/Business-and-Finance-Club/`, no backend connectors.
 - [x] `git status` clean and in sync with `origin/main` at `ea25b11`.
 - [ ] Physical iOS/Android devices, real assistive technology, other browser engines, and live-Pages DOM interaction beyond the spot checks above remain unverified.
+
+### CI note (2026-12-08, run 47981387620)
+
+- The docs-only push `7275307` failed CI with 401/402: `connectToPage aborts a target-list request that exceeds its readiness deadline` expected `TimeoutError`, got `AssertionError`. Same tree passed 402/402 locally, and the three prior pushes' runs passed, so this was not a product regression. Root cause (pre-existing since `8b0ae1e`): when the `AbortSignal.timeout` abort fires a hair before the wall clock crosses the fixed deadline, the catch takes the retry branch, the loop then exits on its condition, and the trailing deadline assert reported the expiry as `AssertionError`. Fixed by remembering the last retryable error and rethrowing it when the deadline expires; focused suite 41/41.
