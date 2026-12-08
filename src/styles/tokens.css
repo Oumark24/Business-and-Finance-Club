@@ -108,6 +108,8 @@
   /* Brand faces: Manrope carries display type and financial figures; DM Sans carries UI text. */
   --font-display: "Manrope", "DM Sans", -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", system-ui, sans-serif;
   --font-financial: "Manrope", "DM Sans", ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+  /* Financial figures keep tabular, lining numerals so columns align. */
+  --numeric-features: "tnum" 1, "lnum" 1;
   --font-size-2xs: 11px;
   --font-size-page-title: clamp(2.25rem, 4vw, 3rem);
   --type-title-2-size: 22px;
@@ -182,6 +184,7 @@
   --watchlist-sparkline-width: 64px;
   --watchlist-sparkline-height: 24px;
   --watchlist-line-width: 1.5px;
+  --onboarding-progress-height: 4px;
 
   --shadow-panel: 0 18px 44px rgba(0, 0, 0, 0.28);
   --shadow-raised: 0 10px 26px rgba(0, 0, 0, 0.24);
