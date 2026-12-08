@@ -458,6 +458,16 @@ input[type="color"].control {
   font-weight: 700;
 }
 
+/* Separator + summary travel as one unit so the accent dot never wraps
+ * alone onto its own line or trails the club label at line end. */
+.dashboard-context-tail {
+  min-width: 0;
+}
+
+.dashboard-context-tail .dashboard-context-separator {
+  margin-right: 9px;
+}
+
 .dashboard-context-separator {
   color: var(--color-text-accent);
   font-weight: 800;

@@ -293,7 +293,7 @@ let currentBudget = null;
     <div class="page-heading-copy">
       <p class="page-kicker">Home · local learning simulation</p>
       <h1 tabindex="-1">Welcome, <span id="member-name">Student</span></h1>
-      <p class="dashboard-context"><strong id="club-label">Business &amp; Finance Club · learning simulation</strong><span class="dashboard-context-separator" aria-hidden="true">·</span><span id="portal-summary">Fictional data for this browser only.</span></p>
+      <p class="dashboard-context"><strong id="club-label">Business &amp; Finance Club · learning simulation</strong><span class="dashboard-context-tail"><span class="dashboard-context-separator" aria-hidden="true">·</span><span id="portal-summary">Fictional data for this browser only.</span></span></p>
     </div>
     <span class="pill" id="role-pill">Member · local</span>
   </div>
