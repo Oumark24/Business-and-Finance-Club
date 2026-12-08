@@ -4,7 +4,7 @@
 
 <nav class="portal-nav" id="portal-nav" aria-label="App navigation" data-open="false">
   <button class="nav-close" type="button" data-nav-close aria-label="Close navigation">
-    <span aria-hidden="true">×</span><span>Close navigation</span>
+    <Icon name="X" size={18} strokeWidth={2} />
   </button>
   <div class="nav-group">
     <span class="nav-group-label">Money</span>
