@@ -24,6 +24,9 @@ function declarations(block) {
   return new Map([...block.matchAll(/([\w-]+)\s*:\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim()]));
 }
 
+const EXPECTED_VISIBLE_TOPBAR_CLEARANCE = 'calc(56px + max(4px, 24px) + 8px)';
+const EXPECTED_HIDDEN_TOPBAR_CLEARANCE = 'max(4px, 24px)';
+
 function applyAppStyles(window) {
   const mainJs = readProjectFile('src/main.js');
   const stylesheetNames = [...mainJs.matchAll(/import\s+['"]\.\/styles\/([^'"]+\.css)['"]/g)].map(([, name]) => name);
@@ -42,22 +45,16 @@ function applyLookStudioComponentStyles(window) {
   window.document.head.append(style);
 }
 
-test('computed document scroll padding preserves the mobile or desktop header clearance plus top inset', async () => {
-  for (const { width, expected } of [
-    { width: 390, expected: 'calc(78px + 24px)' },
-    { width: 760, expected: 'calc(78px + 24px)' },
-    { width: 761, expected: 'calc(88px + 24px)' },
-    { width: 820, expected: 'calc(88px + 24px)' },
-    { width: 1024, expected: 'calc(88px + 24px)' },
-  ]) {
+test('computed document scroll padding uses the shared compact-header clearance at every width', async () => {
+  for (const width of [390, 760, 761, 820, 1024]) {
     const window = new Window({ url: 'https://club.test/Business-and-Finance-Club/' });
     try {
       await window.happyDOM.setViewport({ width, height: 844 });
       applyAppStyles(window);
       const style = window.getComputedStyle(window.document.documentElement);
-      assert.equal(style.scrollPaddingBlockStart, expected, `anchor and focus scrolling at ${width}px should retain its header clearance plus the 24px inset`);
+      assert.equal(style.scrollPaddingBlockStart, EXPECTED_VISIBLE_TOPBAR_CLEARANCE, `anchor and focus scrolling at ${width}px should use the shared safe-area-aware header clearance`);
       assert.ok(
-        style.scrollPaddingTop === '' || style.scrollPaddingTop === expected,
+        style.scrollPaddingTop === '' || style.scrollPaddingTop === EXPECTED_VISIBLE_TOPBAR_CLEARANCE,
         `physical top padding at ${width}px must not conflict with the logical block-start value; got ${style.scrollPaddingTop}`,
       );
     } finally {
@@ -66,12 +63,8 @@ test('computed document scroll padding preserves the mobile or desktop header cl
   }
 });
 
-test('computed Overview sticky section navigation clears the sticky topbar and top inset at mobile, tablet, and desktop widths', async () => {
-  for (const { width, expected } of [
-    { width: 390, expected: 'calc(74px + 24px)' },
-    { width: 820, expected: 'calc(80px + 24px)' },
-    { width: 1024, expected: 'calc(80px + 24px)' },
-  ]) {
+test('computed Overview sticky section navigation uses the shared dynamic scroll clearance at mobile, tablet, and desktop widths', async () => {
+  for (const width of [390, 820, 1024]) {
     const window = new Window({ url: 'https://club.test/Business-and-Finance-Club/' });
     try {
       await window.happyDOM.setViewport({ width, height: 844 });
@@ -81,26 +74,40 @@ test('computed Overview sticky section navigation clears the sticky topbar and t
       const nav = window.document.querySelector('.overview-section-nav');
       const style = window.getComputedStyle(nav);
       assert.equal(style.position, 'sticky', 'Overview navigation should remain sticky');
-      assert.equal(style.top, expected, `Overview navigation at ${width}px should sit below the safe-area-aware topbar; got ${style.top}`);
+      assert.equal(style.top, EXPECTED_VISIBLE_TOPBAR_CLEARANCE, `Overview navigation at ${width}px should follow the visible topbar clearance; got ${style.top}`);
+      window.document.documentElement.classList.add('topbar-hidden');
+      const hiddenClearance = window.getComputedStyle(window.document.documentElement).getPropertyValue('--topbar-scroll-clearance').trim();
+      assert.equal(hiddenClearance, EXPECTED_HIDDEN_TOPBAR_CLEARANCE, `Overview navigation at ${width}px should use the reduced shared clearance when the topbar hides`);
     } finally {
       await window.happyDOM.abort();
     }
   }
 });
 
-test('computed Look Studio sticky preview offsets include the top inset at mobile, tablet, and desktop widths', async () => {
-  for (const { width, expected } of [
-    { width: 390, expected: 'calc(72px + 24px)' },
-    { width: 820, expected: 'calc(74px + 24px)' },
-    { width: 1024, expected: 'calc(88px + 24px)' },
-  ]) {
+test('all Home anchor targets keep clearance for the compact topbar and sticky section navigation', () => {
+  const overview = readProjectFile('src/pages/OverviewPage.svelte');
+  assert.match(
+    overview,
+    /#shared-scenario-title\s*,\s*#budget-stress-title\s*,\s*#wallet-actions-title\s*\{[^}]*scroll-margin-top:\s*var\(--overview-anchor-clearance\)/s,
+    'all three in-page destinations share a nonzero clearance token'
+  );
+  assert.match(overview, /--overview-anchor-clearance:\s*\d+px\s*;/, 'the page defines an explicit anchor clearance');
+  assert.doesNotMatch(overview, /#budget-stress-title\s*\{\s*scroll-margin-top:\s*0px\s*;/s,
+    'narrow screens must not remove the target offset');
+});
+
+test('computed Look Studio sticky preview uses the shared dynamic scroll clearance at mobile, tablet, and desktop widths', async () => {
+  for (const width of [390, 820, 1024]) {
     const window = new Window({ url: 'https://club.test/Business-and-Finance-Club/?page=look-studio' });
     try {
       await window.happyDOM.setViewport({ width, height: 844 });
       applyAppStyles(window);
       const preview = window.document.querySelector('.look-preview-column');
       const value = window.getComputedStyle(preview).top;
-      assert.equal(value, expected, `sticky preview at ${width}px should retain its intended header clearance plus the 24px inset; got ${value}`);
+      assert.equal(value, EXPECTED_VISIBLE_TOPBAR_CLEARANCE, `sticky preview at ${width}px should follow the visible topbar clearance; got ${value}`);
+      window.document.documentElement.classList.add('topbar-hidden');
+      const hiddenClearance = window.getComputedStyle(window.document.documentElement).getPropertyValue('--topbar-scroll-clearance').trim();
+      assert.equal(hiddenClearance, EXPECTED_HIDDEN_TOPBAR_CLEARANCE, `sticky preview at ${width}px should use the reduced shared clearance when the topbar hides`);
     } finally {
       await window.happyDOM.abort();
     }
@@ -156,15 +163,15 @@ test('sticky header and document scrolling account for the top and side insets',
   const publicRail = declarations(firstBlock(pages, '.public-desktop-nav'));
   const mobileHtml = blocksFor(responsive, 'html');
 
-  assert.equal(html.get('scroll-padding-block-start'), 'calc(88px + var(--safe-area-top))');
+  assert.equal(html.get('scroll-padding-block-start'), 'var(--topbar-scroll-clearance)');
   assert.equal(html.get('scroll-padding-inline'), 'var(--safe-area-left) var(--safe-area-right)');
-  assert.equal(topbar.get('padding-block-start'), 'max(var(--space-2), var(--safe-area-top))');
+  assert.equal(topbar.get('padding-block-start'), 'max(var(--space-1), var(--safe-area-top))');
   assert.equal(wrap.get('padding-inline'), 'max(var(--page-gutter), var(--safe-area-left)) max(var(--page-gutter), var(--safe-area-right))');
   assert.equal(portalRail.get('top'), 'calc(92px + var(--safe-area-top))');
   assert.equal(portalRailHeight.get('max-height'), 'calc(100vh - 112px - var(--safe-area-top) - var(--safe-area-bottom))');
   assert.equal(publicRail.get('top'), 'calc(92px + var(--safe-area-top))');
   assert.equal(publicRail.get('max-height'), 'calc(100vh - 112px - var(--safe-area-top) - var(--safe-area-bottom))');
-  assert.ok(mobileHtml.some((block) => /scroll-padding-block-start:\s*calc\(78px\s*\+\s*var\(--safe-area-top\)\)/.test(block)), 'mobile anchor scrolling should preserve the existing header clearance plus the top inset');
+  assert.ok(mobileHtml.every((block) => !declarations(block).has('scroll-padding-block-start')), 'mobile scroll padding should use the same shared header token rather than a stale override');
   assert.match(responsive, /main\.wrap\s*\{[^}]*padding-block:\s*22px\s+calc\(48px\s*\+\s*var\(--layout-mobile-bottom-space\)\s*\+\s*var\(--space-4\)\)/s, 'main content should reserve the tabbar and its safe-area inset');
 });
 

@@ -14,15 +14,36 @@
   position: sticky;
   z-index: var(--layer-sticky);
   top: 0;
-  padding-block-start: max(var(--space-2), var(--safe-area-top));
+  padding-block-start: max(var(--space-1), var(--safe-area-top));
   box-shadow: inset 0 -0.5px 0 var(--color-border);
-  background: var(--color-topbar);
+  background-color: var(--color-topbar);
+  transition: transform var(--duration-standard) var(--ease-out), opacity var(--duration-standard) var(--ease-out);
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .topbar {
+    background-color: color-mix(in srgb, var(--color-topbar) 82%, transparent);
+    -webkit-backdrop-filter: blur(12px) saturate(1.15);
+    backdrop-filter: blur(12px) saturate(1.15);
+  }
+}
+
+.topbar.is-hidden {
+  transform: translateY(-100%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.topbar.is-hidden:focus-within {
+  transform: none;
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .topbar-inner {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  min-height: 64px;
+  min-height: var(--topbar-content-height);
   align-items: center;
   gap: var(--space-2);
 }
@@ -110,22 +131,6 @@ html[data-platform="android"] .brand::after {
   font-size: var(--font-size-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.demo-persona-label {
-  display: grid;
-  min-width: 0;
-  gap: 2px;
-  color: var(--color-text-muted);
-  font-size: var(--font-size-xs);
-  font-weight: 650;
-}
-
-.demo-persona-select {
-  width: 178px;
-  min-height: 38px;
-  padding: 6px 9px;
-  font-size: var(--font-size-xs);
 }
 
 .avatar {

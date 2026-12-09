@@ -14,48 +14,34 @@
 
 }
 
-/* The shared page frame caps at 1280px, so the top bar's side column can
-   never fit the full persona controls without overlapping the centered
-   brand. The compact persona controls are therefore the base desktop
-   layout rather than a breakpoint below 1350px. */
+/* Hide supporting identity text in the shell header, where page context is enough. */
 .user-email,
 .top-right > .pill,
 .avatar {
   display: none;
 }
 
-#new-profile-button,
-#reset-demo-button {
+#new-profile-button {
   padding: 8px;
   /* Compact icon buttons must keep the 44px touch floor at every width. */
   min-width: var(--touch-min);
   min-height: var(--touch-min);
 }
 
-.demo-persona-select {
-  width: 178px;
-}
-
 @media (min-width: 761px) and (max-width: 1240px) {
-  .demo-persona-label > span {
-    display: none;
-  }
-
   .top-right,
   .user-area {
     gap: 8px;
   }
 
-  #new-profile-button,
-  #reset-demo-button {
+  #new-profile-button {
     width: 44px;
     min-width: 44px;
     min-height: 44px;
     padding: 7px;
   }
 
-  #new-profile-button > span,
-  #reset-demo-button > span {
+  #new-profile-button > span {
     display: none;
   }
 }
@@ -106,7 +92,6 @@
 @media (max-width: 760px) {
   html {
     overflow-x: clip;
-    scroll-padding-block-start: calc(78px + var(--safe-area-top));
   }
 
   .wrap {
@@ -114,9 +99,9 @@
   }
 
   .topbar-inner {
-    min-height: 64px;
+    min-height: var(--topbar-content-height);
     grid-template-columns: 44px minmax(0, 1fr) 44px;
-    grid-template-rows: 64px auto;
+    grid-template-rows: var(--topbar-content-height);
     gap: var(--space-2);
   }
 
@@ -155,11 +140,11 @@
   }
 
   .top-right {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    justify-self: stretch;
-    width: 100%;
-    gap: 8px;
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+    width: auto;
+    gap: 0;
   }
 
   .user-email,
@@ -168,18 +153,12 @@
   }
 
   .user-area {
-    width: 100%;
-    gap: 7px;
+    width: auto;
+    gap: 0;
   }
 
-  .avatar,
-  .demo-persona-label > span {
+  .avatar {
     display: none;
-  }
-
-  .demo-persona-select {
-    width: 108px;
-    min-height: 44px;
   }
 
   #new-profile-button {
@@ -190,17 +169,6 @@
   }
 
   #new-profile-button span {
-    display: none;
-  }
-
-  #reset-demo-button {
-    width: 44px;
-    min-width: 44px;
-    min-height: 44px;
-    padding: 7px;
-  }
-
-  #reset-demo-button span {
     display: none;
   }
 
@@ -629,16 +597,6 @@
     gap: 5px;
   }
 
-  .demo-persona-select {
-    width: 96px;
-    padding-inline: 6px;
-  }
-
-  #reset-demo-button {
-    width: 42px;
-    padding-inline: 6px;
-  }
-
   .nav-toggle {
     width: 44px;
     min-width: 44px;
@@ -702,20 +660,9 @@
   }
 }
 
-/* Keep the icon-only reset control visually separate from the profile selector. */
+/* Preserve a little room between the menu opener and profile action on narrow phones. */
 @media (max-width: 380px) {
-  #reset-demo-button {
-    position: relative;
-    margin-inline-start: 9px;
-  }
-
-  #reset-demo-button::before {
-    content: '';
-    position: absolute;
-    left: -5px;
-    top: 9px;
-    bottom: 9px;
-    width: 1px;
-    background: var(--color-border-strong);
+  .topbar-inner {
+    gap: var(--space-1);
   }
 }

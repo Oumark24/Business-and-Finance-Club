@@ -230,6 +230,9 @@
   --safe-area-top: env(safe-area-inset-top, 0px);
   --safe-area-right: env(safe-area-inset-right, 0px);
   --safe-area-left: env(safe-area-inset-left, 0px);
+  --topbar-content-height: 56px;
+  --topbar-clearance: calc(var(--topbar-content-height) + max(var(--space-1), var(--safe-area-top)) + var(--space-2));
+  --topbar-scroll-clearance: var(--topbar-clearance);
   --layout-nav-drawer-width: min(84vw, 320px);
   --layout-mobile-bottom-space: calc(68px + var(--safe-area-bottom));
 
@@ -317,6 +320,10 @@
   --success-soft: var(--color-positive-soft);
   --art-one: radial-gradient(ellipse 780px 520px at 4% -8%, var(--light-ambient-blue), transparent 70%);
   --art-two: radial-gradient(ellipse 580px 420px at 100% 16%, var(--light-ambient-amber), transparent 72%);
+}
+
+:root.topbar-hidden {
+  --topbar-scroll-clearance: max(var(--space-1), var(--safe-area-top));
 }
 
 :root[data-look-light="day"] {

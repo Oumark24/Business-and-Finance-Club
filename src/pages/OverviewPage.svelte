@@ -507,6 +507,7 @@ let currentBudget = null;
         <h2 id="budget-stress-title">Stress-test your monthly budget</h2>
         <span class="muted small">Read-only estimate · nothing is saved</span>
       </div>
+      <span class="overview-collapse-action"><span class="overview-collapse-action-closed">Open</span><span class="overview-collapse-action-open">Close</span><span class="overview-collapse-action-arrow" aria-hidden="true"></span></span>
     </summary>
     <section class="panel economy-card budget-stress-card" aria-labelledby="budget-stress-title">
       <div class="economy-heading">
@@ -597,6 +598,7 @@ let currentBudget = null;
     <summary>
       <span class="overview-collapse-chevron" aria-hidden="true"></span>
       <div class="section-title"><h2 id="wallet-actions-title">Wallet actions</h2><span class="muted small" id="wallet-actions-help">Actions update fictional simulation balances in this browser.</span></div>
+      <span class="overview-collapse-action"><span class="overview-collapse-action-closed">Open</span><span class="overview-collapse-action-open">Close</span><span class="overview-collapse-action-arrow" aria-hidden="true"></span></span>
     </summary>
     <div class="grid cards-two">
     <form class="panel form-card" id="transfer-form" novalidate>
@@ -741,9 +743,14 @@ let currentBudget = null;
     margin: 20px 0 24px;
   }
 
+  :global(#overview-page) {
+    --overview-anchor-clearance: 56px;
+  }
+
+  #shared-scenario-title,
   #budget-stress-title,
-  #shared-scenario-title {
-    scroll-margin-top: 96px;
+  #wallet-actions-title {
+    scroll-margin-top: var(--overview-anchor-clearance);
   }
 
   .shared-scenario-card {
@@ -1029,9 +1036,6 @@ let currentBudget = null;
       gap: 16px;
     }
 
-    #budget-stress-title {
-      scroll-margin-top: 0px;
-    }
   }
 
   @media (max-width: 560px) {

@@ -8,13 +8,13 @@ import { readUiPrefs, rememberLastPage, clearUiPrefs } from '../src/lib/ui-prefs
 
 const readProjectFile = (p) => readFileSync(fileURLToPath(new URL(`../${p}`, import.meta.url)), 'utf8');
 
-test('mobile simulation reset button cannot shrink below a 44px touch target', () => {
-  const responsive = readProjectFile('src/styles/responsive.css');
-  const resetRule = responsive.match(/#reset-demo-button\s*\{([^}]*)\}/)?.[1] ?? '';
-  // The floor comes from the --touch-min token (44px), like the rest of the
-  // design system's touch-target guarantees.
-  assert.match(resetRule, /(?:^|[;\s])min-width\s*:\s*var\(--touch-min\)\s*;/);
-  assert.match(resetRule, /(?:^|[;\s])min-height\s*:\s*var\(--touch-min\)\s*;/);
+test('onboarding reset recovery controls retain a 44px touch target', () => {
+  const onboarding = readProjectFile('src/components/OnboardingWelcome.svelte');
+  const recoveryRule = onboarding.match(/\.onboarding-recovery-actions \.btn \{([^}]*)\}/)?.[1] ?? '';
+  assert.match(recoveryRule, /min-height\s*:\s*44px/);
+  assert.match(onboarding, /id=\"onboarding-reset-data\"/);
+  assert.match(onboarding, /id=\"onboarding-reset-confirm\"/);
+  assert.match(onboarding, /id=\"onboarding-reset-cancel\"/);
 });
 
 test('budget stress sliders retain a 44px minimum touch target', () => {

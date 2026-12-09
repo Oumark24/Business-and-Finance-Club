@@ -9,6 +9,16 @@
   <section class="panel member-card">
     <h2>Learning profile</h2>
     <div class="card-intro" id="member-profile-intro">This fictional profile belongs to the local learning simulation, not a club account.</div>
+    <div class="field profile-switcher" id="profile-switcher">
+      <label for="profile-switch-select">Switch local profile</label>
+      <select class="control" id="profile-switch-select" aria-describedby="profile-switch-help">
+        <option value="test-student">Student view</option>
+        <option value="sample-jordan">Sample Jordan (practice)</option>
+        <option value="sample-riley">Sample Riley (practice)</option>
+        <option value="sample-casey">Sample Casey (practice)</option>
+      </select>
+      <span class="muted small" id="profile-switch-help">Each profile keeps its own learning setup and simulation data in this browser.</span>
+    </div>
     <div class="member-grid">
       <div class="member-fact"><span>Name</span><strong id="profile-name">Student</strong></div>
       <div class="member-fact"><span>View</span><strong id="profile-role">Member · simulation only</strong></div>

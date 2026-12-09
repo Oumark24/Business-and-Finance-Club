@@ -11,7 +11,7 @@ html {
   overscroll-behavior: none;
   -webkit-tap-highlight-color: var(--tap-highlight);
   scrollbar-gutter: stable;
-  scroll-padding-block-start: calc(88px + var(--safe-area-top));
+  scroll-padding-block-start: var(--topbar-scroll-clearance);
   scroll-padding-inline: var(--safe-area-left) var(--safe-area-right);
   text-size-adjust: 100%;
   -webkit-text-size-adjust: 100%;

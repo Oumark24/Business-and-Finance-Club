@@ -641,7 +641,7 @@
 
 .look-studio-page .look-preview-column {
   position: sticky;
-  top: calc(88px + var(--safe-area-top));
+  top: var(--topbar-scroll-clearance);
   z-index: 10;
   align-self: start;
   min-width: 0;
@@ -1005,7 +1005,7 @@
   }
 
   .look-studio-page .look-preview-column {
-    top: calc(74px + var(--safe-area-top));
+    top: var(--topbar-scroll-clearance);
     order: -1;
   }
 }
@@ -1024,7 +1024,7 @@
   .look-studio-page .look-preview-column {
     position: sticky;
     order: -1;
-    top: calc(72px + var(--safe-area-top));
+    top: var(--topbar-scroll-clearance);
     z-index: 20;
     margin: 0 -2px;
     padding: 0 2px;
@@ -1188,7 +1188,7 @@ button.look-saved-shortcut {
 }
 
 @media (min-width: 961px) {
-  .look-preview-column { position: sticky; top: calc(84px + var(--safe-area-top)); align-self: start; }
+  .look-preview-column { position: sticky; top: var(--topbar-scroll-clearance); align-self: start; }
 }
 
 /* Featured-style collapse keeps all 14 style controls mounted but hides the rest. */

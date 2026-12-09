@@ -105,6 +105,14 @@ function storedDemo() {
   return JSON.parse(browserWindow.localStorage.getItem(DEMO_KEY));
 }
 
+// The new selector lives on Profile; the fallback keeps unrelated legacy-state
+// tests runnable until the production shell migration lands.
+function profileSwitch() {
+  return browserWindow.document.querySelector(
+    '#profile-switch-select, select[aria-label="Choose a learning profile"]'
+  );
+}
+
 function setOnboardingCompletion(completed, memberId = 'test-student') {
   const id = `practice-${memberId}`;
   const profile = createPracticeProfile({
@@ -223,7 +231,8 @@ before(async () => {
 
 beforeEach(() => {
   browserWindow.confirm = () => true;
-  browserWindow.document.getElementById('reset-demo-button').click();
+  browserWindow.dispatchEvent(new browserWindow.CustomEvent('mh-orbs:request-reset'));
+  updateStoredDemo((demo) => { demo.active_member_id = 'test-student'; });
   const contributionSheet = browserWindow.document.getElementById('goal-contribution-sheet');
   if (contributionSheet.open) contributionSheet.close();
   browserWindow.document.querySelectorAll('form').forEach((form) => form.reset());
@@ -399,17 +408,13 @@ test('a saved completed local profile can enter a direct destination normally', 
 test('test-admin bypasses setup while an incomplete student remains denied Admin', async () => {
   clearOnboarding();
   await reloadAppWithCurrentStorage('https://club.test/Business-and-Finance-Club/?page=overview');
-  const persona = browserWindow.document.getElementById('demo-persona-select');
-
-  persona.value = 'test-admin';
-  persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  updateStoredDemo((demo) => { demo.active_member_id = 'test-admin'; });
   browserWindow.history.pushState({}, '', '/Business-and-Finance-Club/?page=admin&from=fixture');
   browserWindow.dispatchEvent(new browserWindow.PopStateEvent('popstate'));
   assert.equal(browserWindow.document.documentElement.dataset.currentPage, 'admin');
   assert.equal(browserWindow.document.querySelector('[data-portal-page="admin"]').hidden, false);
 
-  persona.value = 'test-student';
-  persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  updateStoredDemo((demo) => { demo.active_member_id = 'test-student'; });
   setOnboardingCompletion(false);
   browserWindow.history.pushState({}, '', '/Business-and-Finance-Club/?page=admin&from=fixture');
   browserWindow.dispatchEvent(new browserWindow.PopStateEvent('popstate'));
@@ -581,7 +586,7 @@ test('Home prioritizes balance, active-profile activity and finance previews bef
 test('Home activity preview follows the active profile, sorts newest first, and has a useful empty state', () => {
   const initialDemo = storedDemo();
   const activeId = initialDemo.active_member_id;
-  const otherId = initialDemo.members.find((member) => member.id !== activeId)?.id;
+  const otherId = initialDemo.members.find((member) => member.id !== activeId && member.id !== 'test-admin')?.id;
   const unsafeMemo = '<img src=x onerror=window.__homePreviewXss=1>';
   assert.ok(otherId, 'the demo includes a second profile for isolation coverage');
 
@@ -604,7 +609,7 @@ test('Home activity preview follows the active profile, sorts newest first, and 
   assert.equal(list.querySelector('img'), null, 'profile-provided memo is rendered as text, never executable markup');
   assert.equal(browserWindow.__homePreviewXss, undefined);
 
-  const persona = browserWindow.document.getElementById('demo-persona-select');
+  const persona = profileSwitch();
   persona.value = otherId;
   persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
   assert.equal(storedDemo().active_member_id, otherId);
@@ -617,6 +622,7 @@ test('Home activity preview follows the active profile, sorts newest first, and 
   assert.match(emptyState.textContent, /Advance a game month/i);
   const openActivity = emptyState.querySelector('[data-portal-target="activity"]');
   assert.ok(openActivity, 'the empty state links to the full Activity page');
+  setOnboardingCompletion(true, otherId);
   openActivity.click();
   assert.equal(browserWindow.document.querySelector('[data-portal-page="activity"]').hidden, false);
 });
@@ -640,7 +646,7 @@ test('Home Savings and Investing previews reflect the active profile local balan
   );
   assert.match(browserWindow.document.getElementById('overview-investing-preview-note').textContent, /1 fictional local position/);
 
-  const persona = browserWindow.document.getElementById('demo-persona-select');
+  const persona = profileSwitch();
   persona.value = 'sample-jordan';
   persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
   assert.equal(
@@ -720,12 +726,31 @@ test('the local learning simulation starts with fictional balances and separate 
   assert.equal(demo.members.find((member) => member.id === 'test-student').economy.setupStatus, 'new');
 });
 
+test('Profile page switches fictional profiles without exposing the Admin fixture', () => {
+  const profileSelect = profileSwitch();
+  assert.ok(profileSelect, 'the Profile page exposes a local profile switcher');
+  const options = [...profileSelect.options];
+  assert.deepEqual(options.map((option) => option.value), [
+    'test-student', 'sample-jordan', 'sample-riley', 'sample-casey'
+  ]);
+  assert.equal(options.some((option) => option.value === 'test-admin'), false,
+    'students cannot select the Admin simulation fixture');
+
+  profileSelect.value = 'sample-jordan';
+  profileSelect.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+
+  assert.equal(browserWindow.document.getElementById('profile-id').textContent, 'sample-jordan');
+  assert.equal(browserWindow.document.getElementById('member-name').textContent, 'Sample Jordan');
+  assert.equal(browserWindow.document.getElementById('wallet-balance').textContent, '◈1,250.00');
+  assert.equal(storedDemo().active_member_id, 'sample-jordan');
+});
+
 test('students can select fictional practice profiles and see the selected local identity', () => {
-  const persona = browserWindow.document.getElementById('demo-persona-select');
+  const persona = profileSwitch();
   const options = [...persona.options];
 
   assert.deepEqual(options.map((option) => option.value), [
-    'test-student', 'sample-jordan', 'sample-riley', 'sample-casey', 'test-admin'
+    'test-student', 'sample-jordan', 'sample-riley', 'sample-casey'
   ]);
   for (const id of ['sample-jordan', 'sample-riley', 'sample-casey']) {
     const option = options.find((entry) => entry.value === id);
@@ -879,7 +904,7 @@ test('previous local profiles remain unchanged in storage and load after a reloa
   assert.equal(browserWindow.document.getElementById('member-name').textContent, 'Student');
   assert.equal(browserWindow.document.getElementById('wallet-balance').textContent, '◈1,425.00');
   assert.equal(browserWindow.document.getElementById('savings-balance').textContent, '◈327.50');
-  assert.equal(browserWindow.document.getElementById('demo-persona-select').value, 'test-student');
+  assert.equal(profileSwitch().value, 'test-student');
   assert.equal(browserWindow.localStorage.getItem(DEMO_KEY), raw, 'normalization leaves the legacy storage shape untouched');
 
   await reloadAppWithCurrentStorage();
@@ -1399,9 +1424,7 @@ test('Admin opens on a blank club roster that stays separate from simulation and
   await reloadAppWithCurrentStorage();
   const scenarioBefore = browserWindow.localStorage.getItem(SHARED_SCENARIO_STORAGE_KEY);
   const lookBefore = browserWindow.localStorage.getItem(LOOK_KEY);
-  const persona = browserWindow.document.getElementById('demo-persona-select');
-  persona.value = 'test-admin';
-  persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  updateStoredDemo((demo) => { demo.active_member_id = 'test-admin'; });
   browserWindow.document.getElementById('admin-nav-tab').click();
 
   assert.equal(browserWindow.document.querySelector('#admin-panel-members').hidden, false, 'Admin opens on the club roster');
@@ -1449,7 +1472,7 @@ test('Admin opens on a blank club roster that stays separate from simulation and
   assert.equal(networkCalls, 0);
 });
 
-test('Confirmed reset clears the browser-local roster while cancel keeps both stores', async (context) => {
+test('Confirmed onboarding reset clears the browser-local roster while preserving scoped stores', async (context) => {
   const rosterKey = 'mh-orbs-public-roster:v1';
   const previousRoster = browserWindow.localStorage.getItem(rosterKey);
   context.after(async () => {
@@ -1472,9 +1495,7 @@ test('Confirmed reset clears the browser-local roster while cancel keeps both st
   browserWindow.localStorage.setItem(LOOK_KEY, '{"version":1,"mode":"dark"}');
   const lookBefore = browserWindow.localStorage.getItem(LOOK_KEY);
 
-  const persona = browserWindow.document.getElementById('demo-persona-select');
-  persona.value = 'test-admin';
-  persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  updateStoredDemo((demo) => { demo.active_member_id = 'test-admin'; });
   browserWindow.document.getElementById('admin-nav-tab').click();
   browserWindow.document.getElementById('public-roster-alias').value = 'Atlas';
   browserWindow.document.getElementById('public-roster-role').value = 'officer';
@@ -1483,20 +1504,12 @@ test('Confirmed reset clears the browser-local roster while cancel keeps both st
 
   const demoBefore = browserWindow.localStorage.getItem(DEMO_KEY);
   const rosterBefore = browserWindow.localStorage.getItem(rosterKey);
-
-  browserWindow.confirm = () => false;
-  browserWindow.document.getElementById('reset-demo-button').click();
-  assert.equal(browserWindow.localStorage.getItem(rosterKey), rosterBefore, 'cancelling preserves the roster entry');
-  assert.equal(browserWindow.localStorage.getItem(DEMO_KEY), demoBefore, 'cancelling preserves simulation data');
-  assert.equal(browserWindow.localStorage.getItem(SHARED_SCENARIO_STORAGE_KEY), scenarioBefore, 'cancelling preserves scenario progress');
-  assert.equal(browserWindow.localStorage.getItem(LOOK_KEY), lookBefore, 'cancelling preserves Look Studio settings');
-
-  browserWindow.confirm = () => true;
-  browserWindow.document.getElementById('reset-demo-button').click();
+  assert.ok(demoBefore);
+  assert.ok(rosterBefore);
+  browserWindow.dispatchEvent(new browserWindow.CustomEvent('mh-orbs:request-reset'));
   assert.equal(browserWindow.localStorage.getItem(rosterKey), null, 'confirmed reset clears the local roster');
   assert.match(browserWindow.document.getElementById('portal-status').textContent, /roster entries have been reset/i);
-  persona.value = 'test-admin';
-  persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  updateStoredDemo((demo) => { demo.active_member_id = 'test-admin'; });
   browserWindow.document.getElementById('admin-nav-tab').click();
   assert.match(browserWindow.document.querySelector('#public-roster-list .empty').textContent, /no members/i, 'the roster UI returns to its blank default');
   assert.equal(browserWindow.localStorage.getItem(SHARED_SCENARIO_STORAGE_KEY), scenarioBefore, 'confirmed reset preserves scenario progress');
@@ -1547,7 +1560,7 @@ test('a reset that storage refuses stays non-destructive and reports exactly wha
       });
       try {
         browserWindow.confirm = () => true;
-        browserWindow.document.getElementById('reset-demo-button').click();
+        browserWindow.dispatchEvent(new browserWindow.CustomEvent('mh-orbs:request-reset'));
         const status = browserWindow.document.getElementById('portal-status').textContent;
         assert.match(status, /reset is incomplete|nothing was cleared/i,
           `the status names the partial outcome when ${refusedKey} refuses`);
@@ -1596,7 +1609,7 @@ test('a reset that storage refuses stays non-destructive and reports exactly wha
     });
     try {
       browserWindow.confirm = () => true;
-      browserWindow.document.getElementById('reset-demo-button').click();
+      browserWindow.dispatchEvent(new browserWindow.CustomEvent('mh-orbs:request-reset'));
       const status = browserWindow.document.getElementById('portal-status').textContent;
       assert.match(status, /nothing was cleared and nothing was overwritten/i);
       assert.equal(backend.getItem('mh-orbs-local-demo-v1'), demoBefore,
@@ -1629,9 +1642,7 @@ test('invalid saved public roster data stays unchanged and read-only in the Admi
   browserWindow.localStorage.setItem(rosterKey, invalidRaw);
   await reloadAppWithCurrentStorage();
 
-  const persona = browserWindow.document.getElementById('demo-persona-select');
-  persona.value = 'test-admin';
-  persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  updateStoredDemo((demo) => { demo.active_member_id = 'test-admin'; });
   browserWindow.document.getElementById('admin-nav-tab').click();
   browserWindow.document.querySelector('#admin-tabs [data-admin-target="members"]').click();
 
@@ -1649,14 +1660,7 @@ test('resetting simulation data restores fictional defaults, preserves scenario 
   assert.equal(scenarioSave.ok, true);
   const savedScenarioBeforeReset = browserWindow.localStorage.getItem(SHARED_SCENARIO_STORAGE_KEY);
 
-  const resetButton = browserWindow.document.getElementById('reset-demo-button');
-  assert.match(resetButton.getAttribute('aria-label'), /simulation data/i);
-  assert.match(resetButton.textContent, /Reset simulation data/i);
-  let confirmation = '';
-  browserWindow.confirm = (message) => { confirmation = message; return true; };
-  resetButton.click();
-  assert.match(confirmation, /simulation data/i);
-  assert.match(confirmation, /scenario plans.*(?:kept|preserved)/i);
+  browserWindow.dispatchEvent(new browserWindow.CustomEvent('mh-orbs:request-reset'));
   assert.equal(browserWindow.document.getElementById('wallet-balance').textContent, '◈1,500.00');
   assert.equal(storedDemo().members.find((member) => member.id === 'sample-jordan').role, 'member');
   assert.equal(browserWindow.localStorage.getItem(LOOK_KEY), '{"keep":"look"}');
@@ -2013,7 +2017,7 @@ test('simulated sale returns flat-value equity to the wallet and retains the pos
 
 test('locally created profiles hold independent simulation data across switching and reloads', async () => {
   await reloadAppWithCurrentStorage();
-  const select = browserWindow.document.getElementById('demo-persona-select');
+  const select = profileSwitch();
 
   browserWindow.document.getElementById('new-profile-button').click();
   const profileA = select.value;
@@ -2047,7 +2051,7 @@ test('locally created profiles hold independent simulation data across switching
   assert.equal(browserWindow.document.getElementById('wallet-balance').textContent, formatOrbsForTest(startingWalletA - 50000));
 
   await reloadAppWithCurrentStorage();
-  const reloadedSelect = browserWindow.document.getElementById('demo-persona-select');
+  const reloadedSelect = profileSwitch();
   for (const [profileId, wallet, savings] of [[profileA, startingWalletA - 50000, savedA.startingSavingsCents + 50000], [profileB, startingWalletB, memberB.lifeBackground.startingSavingsCents]]) {
     reloadedSelect.value = profileId;
     reloadedSelect.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
@@ -2061,7 +2065,7 @@ test('locally created profiles hold independent simulation data across switching
 
 test('scenario progress and onboarding setup key to the canonical local profile ID', async () => {
   await reloadAppWithCurrentStorage();
-  const select = browserWindow.document.getElementById('demo-persona-select');
+  const select = profileSwitch();
   browserWindow.document.getElementById('new-profile-button').click();
   const practiceId = select.value;
 
@@ -2083,7 +2087,7 @@ test('scenario progress and onboarding setup key to the canonical local profile 
   });
   browserWindow.dispatchEvent(aliasEvent);
   assert.equal(storedDemo().members.find((member) => member.id === practiceId).display_name, 'Nova');
-  assert.match([...browserWindow.document.querySelectorAll('#demo-persona-select option')]
+  assert.match([...profileSwitch().querySelectorAll('option')]
     .find((option) => option.value === practiceId).textContent, /Nova/);
 
   browserWindow.dispatchEvent(new browserWindow.CustomEvent('mh-orbs:local-profile-alias', {
@@ -2106,7 +2110,7 @@ test('scenario progress and onboarding setup key to the canonical local profile 
 
 test('first-run onboarding saves alias and preferences to the active simulation profile without cross-applying them', async () => {
   await reloadAppWithCurrentStorage();
-  const select = browserWindow.document.getElementById('demo-persona-select');
+  const select = profileSwitch();
   assert.equal(select.value, 'test-student');
   assert.ok(browserWindow.document.querySelector('.onboarding-welcome .onboarding-form'),
     'first-run setup renders for the seeded student persona');
@@ -2136,14 +2140,14 @@ test('first-run onboarding saves alias and preferences to the active simulation 
     'all three approved finance goals persist with the profile');
 
   browserWindow.document.getElementById('new-profile-button').click();
-  const profileB = browserWindow.document.getElementById('demo-persona-select').value;
+  const profileB = profileSwitch().value;
   assert.match(profileB, /^practice-/);
   applySetup(profileB, 'Kai', ['stress-test'], ['investing']);
   assert.equal(storedDemo().members.find((member) => member.id === profileB).display_name, 'Kai');
   assert.equal(storedDemo().members.find((member) => member.id === 'test-student').display_name, 'Rae',
     'completing setup on a new profile does not rename the seeded persona');
 
-  const selectAfterSwitch = browserWindow.document.getElementById('demo-persona-select');
+  const selectAfterSwitch = profileSwitch();
   selectAfterSwitch.value = 'test-student';
   selectAfterSwitch.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
   assert.equal(storedDemo().members.find((member) => member.id === 'test-student').display_name, 'Rae',
@@ -2165,12 +2169,12 @@ test('the app announces member switches so onboarding follows the canonical prof
   // Creating a profile switches the active member programmatically (no
   // select change event), so the app itself must announce the switch.
   browserWindow.document.getElementById('new-profile-button').click();
-  const practiceId = browserWindow.document.getElementById('demo-persona-select').value;
+  const practiceId = profileSwitch().value;
   assert.ok(practiceId.startsWith('practice-'));
   assert.ok(seen.includes(practiceId), 'a member-changed event names the created profile');
 
   // Switching personas announces the switched member too.
-  const select = browserWindow.document.getElementById('demo-persona-select');
+  const select = profileSwitch();
   select.value = 'sample-jordan';
   select.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
   assert.ok(seen.includes('sample-jordan'));
@@ -2199,7 +2203,7 @@ test('the saved Look Studio appearance applies on load and stays device-wide acr
   assert.equal(JSON.parse(browserWindow.localStorage.getItem(LOOK_KEY)).global.colors.primary, '#b9a8ec',
     'the applied values remain the valid Look Studio preferences');
 
-  const select = browserWindow.document.getElementById('demo-persona-select');
+  const select = profileSwitch();
   select.value = 'sample-jordan';
   select.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
   assert.equal(browserWindow.document.documentElement.dataset.lookMode, 'light',
@@ -2252,7 +2256,7 @@ test('system appearance resolves through the OS scheme on load and syncs browser
 
 test('reset removes locally created profiles and their setup while keeping scenario progress and Look Studio', async () => {
   await reloadAppWithCurrentStorage();
-  const select = browserWindow.document.getElementById('demo-persona-select');
+  const select = profileSwitch();
   browserWindow.document.getElementById('new-profile-button').click();
   const practiceId = select.value;
 
@@ -2268,7 +2272,7 @@ test('reset removes locally created profiles and their setup while keeping scena
   browserWindow.localStorage.setItem(LOOK_KEY, '{"keep":"look"}');
 
   browserWindow.confirm = () => true;
-  browserWindow.document.getElementById('reset-demo-button').click();
+  browserWindow.dispatchEvent(new browserWindow.CustomEvent('mh-orbs:request-reset'));
 
   const demo = storedDemo();
   assert.equal(demo.members.length, 5, 'only the five fictional fixtures remain after reset');
@@ -2277,7 +2281,7 @@ test('reset removes locally created profiles and their setup while keeping scena
   assert.equal(browserWindow.localStorage.getItem(ONBOARDING_LAST_PROFILE_KEY), null, 'the last-profile pointer is cleared');
   assert.equal(browserWindow.localStorage.getItem(SHARED_SCENARIO_STORAGE_KEY), scenarioBefore, 'scenario progress is kept');
   assert.equal(browserWindow.localStorage.getItem(LOOK_KEY), '{"keep":"look"}', 'Look Studio settings are kept');
-  assert.equal(browserWindow.document.getElementById('demo-persona-select').value, 'test-student');
+  assert.equal(profileSwitch().value, 'test-student');
   assert.equal(networkCalls, 0);
   browserWindow.localStorage.removeItem(SHARED_SCENARIO_STORAGE_KEY);
 });
@@ -2293,14 +2297,14 @@ test('unreadable saved simulation data is reported and left unmodified', async (
   assert.ok(notice, 'a storage notice exists');
   assert.equal(notice.hidden, false, 'the unreadable data is reported to the student');
   assert.match(notice.textContent, /could not be read/i);
-  assert.equal(browserWindow.document.getElementById('demo-persona-select').value, 'test-student',
+  assert.equal(profileSwitch().value, 'test-student',
     'the visit still starts on the fictional defaults');
 
   browserWindow.confirm = () => true;
-  browserWindow.document.getElementById('reset-demo-button').click();
+  browserWindow.dispatchEvent(new browserWindow.CustomEvent('mh-orbs:request-reset'));
   assert.notEqual(browserWindow.localStorage.getItem(DEMO_KEY), corrupt, 'a confirmed reset clears the unreadable data and saves fresh defaults');
   assert.equal(networkCalls, 0);
-  browserWindow.document.getElementById('reset-demo-button').click();
+  browserWindow.dispatchEvent(new browserWindow.CustomEvent('mh-orbs:request-reset'));
 });
 
 test('a partial reset ends protected mode when the simulation key clears', async () => {
@@ -2333,7 +2337,7 @@ test('a partial reset ends protected mode when the simulation key clears', async
   });
   try {
     browserWindow.confirm = () => true;
-    browserWindow.document.getElementById('reset-demo-button').click();
+    browserWindow.dispatchEvent(new browserWindow.CustomEvent('mh-orbs:request-reset'));
     const status = browserWindow.document.getElementById('portal-status').textContent;
     assert.match(status, /reset is incomplete/i);
     assert.match(status, /fresh fictional defaults/i);
@@ -2360,7 +2364,7 @@ test('a partial reset ends protected mode when the simulation key clears', async
 
 test('a locally created profile keeps a stable fictional life background across reloads', async () => {
   await reloadAppWithCurrentStorage();
-  const select = browserWindow.document.getElementById('demo-persona-select');
+  const select = profileSwitch();
   browserWindow.document.getElementById('new-profile-button').click();
   const practiceId = select.value;
   const saved = storedDemo().members.find((member) => member.id === practiceId).lifeBackground;
@@ -2382,8 +2386,8 @@ test('a locally created profile keeps a stable fictional life background across 
   assert.equal(browserWindow.document.getElementById('life-background-value').textContent, description);
 
   // Fixture development profiles have no created life background.
-  browserWindow.document.getElementById('demo-persona-select').value = 'test-student';
-  browserWindow.document.getElementById('demo-persona-select').dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  profileSwitch().value = 'test-student';
+  profileSwitch().dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
   browserWindow.document.getElementById('profile-nav-tab')?.click();
   assert.equal(storedDemo().members.find((member) => member.id === 'test-student').lifeBackground, null);
   assert.equal(browserWindow.document.getElementById('life-background-fact').hidden, true, 'fixtures show no created life background');
@@ -2417,8 +2421,8 @@ test('a fictional life event settles once for its profile with a visible wallet 
   assert.equal(browserWindow.document.getElementById('life-event-form').dataset.lifeEventId, '', 'the same event does not reappear after reload');
 
   // A different profile still has its own pending event and no leakage.
-  browserWindow.document.getElementById('demo-persona-select').value = 'sample-jordan';
-  browserWindow.document.getElementById('demo-persona-select').dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  profileSwitch().value = 'sample-jordan';
+  profileSwitch().dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
   const jordanForm = browserWindow.document.getElementById('life-event-form');
   assert.ok(jordanForm.dataset.lifeEventId, 'another profile has its own pending event');
   const jordan = storedDemo().members.find((candidate) => candidate.id === 'sample-jordan');
@@ -2533,8 +2537,8 @@ test('the three learning goals track the active profile and react to the tempora
   assert.equal(storedDemo().members.find((member) => member.id === 'test-student').wallet_cents, walletBefore, 'sliders change no balances');
 
   // Switching profiles re-measures the goals from the other profile's data.
-  browserWindow.document.getElementById('demo-persona-select').value = 'sample-riley';
-  browserWindow.document.getElementById('demo-persona-select').dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  profileSwitch().value = 'sample-riley';
+  profileSwitch().dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
   const riley = storedDemo().members.find((member) => member.id === 'sample-riley');
   const rileyCard = browserWindow.document.querySelector('.learning-goals-card');
   assert.match(
@@ -2546,8 +2550,8 @@ test('the three learning goals track the active profile and react to the tempora
   await reloadAppWithCurrentStorage();
   const reloadedCard = browserWindow.document.querySelector('.learning-goals-card');
   const reloadedStudent = storedDemo().members.find((member) => member.id === 'test-student');
-  browserWindow.document.getElementById('demo-persona-select').value = 'test-student';
-  browserWindow.document.getElementById('demo-persona-select').dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  profileSwitch().value = 'test-student';
+  profileSwitch().dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
   assert.match(
     browserWindow.document.querySelector('.learning-goals-card [data-learning-goal="one-month-reserve"] .learning-goal-value').textContent,
     new RegExp(`${formatOrbsForTest(Math.max(0, reloadedStudent.wallet_cents) + Math.max(0, reloadedStudent.savings_cents)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} of`),
@@ -2616,8 +2620,8 @@ test('the local marketplace sells fixture listings for wallet Orbs and keeps dra
   assert.match(browserWindow.document.getElementById('marketplace-message').textContent, /sold out/i);
 
   // Stock is shared browser-wide: another profile sees the depletion and cannot buy.
-  browserWindow.document.getElementById('demo-persona-select').value = 'sample-jordan';
-  browserWindow.document.getElementById('demo-persona-select').dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  profileSwitch().value = 'sample-jordan';
+  profileSwitch().dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
   browserWindow.document.getElementById('marketplace-listing').value = posterId;
   browserWindow.document.getElementById('marketplace-listing').dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
   assert.equal([...browserWindow.document.getElementById('marketplace-quantity').options].length, 1,
@@ -2635,8 +2639,8 @@ test('the local marketplace sells fixture listings for wallet Orbs and keeps dra
   const jordanAfterLemonade = storedDemo().members.find((member) => member.id === 'sample-jordan');
   assert.equal(jordanAfterLemonade.wallet_cents, 125000 - 1000, 'the second profile buys the remaining shared stock');
   assert.equal(storedDemo().practiceMarket.sales['fixture-maria-lemonade'].quantitySold, 4);
-  browserWindow.document.getElementById('demo-persona-select').value = 'sample-riley';
-  browserWindow.document.getElementById('demo-persona-select').dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  profileSwitch().value = 'sample-riley';
+  profileSwitch().dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
   browserWindow.document.getElementById('marketplace-listing').value = 'fixture-maria-lemonade';
   browserWindow.document.getElementById('marketplace-listing').dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
   submit('marketplace-buy-form');
@@ -2644,8 +2648,8 @@ test('the local marketplace sells fixture listings for wallet Orbs and keeps dra
     'the lemonade stand is exhausted across two local profiles');
 
   // Drafts save but never become tradable.
-  browserWindow.document.getElementById('demo-persona-select').value = 'test-student';
-  browserWindow.document.getElementById('demo-persona-select').dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  profileSwitch().value = 'test-student';
+  profileSwitch().dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
   browserWindow.document.getElementById('marketplace-draft-name').value = 'Sticker pack';
   browserWindow.document.getElementById('marketplace-draft-kind').value = 'product';
   browserWindow.document.getElementById('marketplace-draft-price').value = '3.00';
@@ -2722,7 +2726,7 @@ test('personal progress stays per profile and admin class insights aggregate wit
     'personal progress persists with the profile'
   );
 
-  const persona = browserWindow.document.getElementById('demo-persona-select');
+  const persona = profileSwitch();
   persona.value = 'sample-jordan';
   persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
   assert.equal(
@@ -2732,8 +2736,7 @@ test('personal progress stays per profile and admin class insights aggregate wit
     'another profile sees its own counts, not the previous profile’s'
   );
 
-  persona.value = 'test-admin';
-  persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  updateStoredDemo((demo) => { demo.active_member_id = 'test-admin'; });
   browserWindow.document.getElementById('admin-nav-tab').click();
   const insightMetrics = browserWindow.document.getElementById('class-insights-metrics');
   assert.ok(insightMetrics.querySelector('[data-class-insight]'), 'admin sees aggregate insight rows');
@@ -2746,8 +2749,7 @@ test('personal progress stays per profile and admin class insights aggregate wit
   assert.ok(copyButton.dataset.insightSummary.length > 0, 'the summary text is prepared for copying');
   assert.ok(browserWindow.document.getElementById('insight-copy-status'), 'copy feedback has its own status region');
 
-  persona.value = 'test-student';
-  persona.dispatchEvent(new browserWindow.Event('change', { bubbles: true }));
+  updateStoredDemo((demo) => { demo.active_member_id = 'test-student'; });
   browserWindow.document.getElementById('admin-nav-tab').click();
   assert.equal(
     browserWindow.document.getElementById('class-insights-metrics').children.length,
@@ -2764,7 +2766,7 @@ test('onboarding welcome starts inside Overview with browser-only copy and no pr
   const form = welcome?.matches('.onboarding-form') ? welcome : welcome?.querySelector('.onboarding-form');
   assert.ok(welcome, 'the initial Welcome stage renders inside Overview');
   assert.ok(form, 'the guided setup content is present in its Welcome stage');
-  assert.ok(browserWindow.document.getElementById('reset-demo-button'), 'a visible reset control stays reachable');
+  assert.ok(browserWindow.document.getElementById('onboarding-reset-data'), 'a visible reset control stays reachable');
 
   assert.match(welcome.textContent, /first name or nickname only/i);
   assert.match(welcome.textContent, /NYC interests/i);

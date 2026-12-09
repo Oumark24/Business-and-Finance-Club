@@ -1526,7 +1526,7 @@ test('guided onboarding enforces profile-scoped required setup', { timeout: 1800
             cause, detail, at: Math.round(performance.now()), readyState: document.readyState,
             url: location.href, shell: Boolean(document.querySelector('.app-shell')),
             overviewPresent: Boolean(overview), overviewHidden: overview?.hidden ?? null,
-            currentMember: document.querySelector('#demo-persona-select')?.value ?? null,
+            currentMember: document.querySelector('#profile-switch-select, select[aria-label=\"Choose a learning profile\"]')?.value ?? null,
             demoMemberId: memberId,
             profileId: document.querySelector('#profile-id')?.textContent?.trim() ?? null,
             profileCompleted: profile?.completed ?? null,
@@ -1674,7 +1674,7 @@ test('guided onboarding enforces profile-scoped required setup', { timeout: 1800
         url: location.href, readyState: document.readyState,
         shell: Boolean(document.querySelector('.app-shell')),
         overviewPresent: Boolean(overview), overviewHidden: overview?.hidden ?? null,
-        currentMember: document.querySelector('#demo-persona-select')?.value ?? null,
+        currentMember: document.querySelector('#profile-switch-select, select[aria-label=\"Choose a learning profile\"]')?.value ?? null,
         demoMemberId: memberId, profileId: document.querySelector('#profile-id')?.textContent?.trim() ?? null,
         profileCompleted: profile?.completed ?? null,
         stage: overview?.querySelector('[data-onboarding-step]')?.getAttribute('data-onboarding-step') ?? null,
@@ -1695,7 +1695,7 @@ test('guided onboarding enforces profile-scoped required setup', { timeout: 1800
         const shell = document.querySelector('.app-shell');
         const page = document.querySelector('#overview-page');
         const route = new URL(location.href).searchParams.get('page');
-        const select = document.querySelector('#demo-persona-select');
+        const select = document.querySelector('#profile-switch-select, select[aria-label=\"Choose a learning profile\"]');
         const status = document.querySelector('#portal-status');
         const profileMarker = document.querySelector('#profile-id');
         let demo = {};
@@ -1707,11 +1707,13 @@ test('guided onboarding enforces profile-scoped required setup', { timeout: 1800
           ${JSON.stringify(ONBOARDING_SCHEMA_VERSION)}
         );
         const profile = setupState.profiles.find((item) => item.id === 'practice-' + ${JSON.stringify(expectedMemberId)});
-        const profileStateMatches = (${matchesExpectedOnboardingProfile.toString()})(
-          profile,
-          setupState,
-          ${JSON.stringify(expectedProfileCompleted)}
-        );
+        const profileStateMatches = ${JSON.stringify(expectedMemberId)} === 'test-admin'
+          ? true
+          : (${matchesExpectedOnboardingProfile.toString()})(
+            profile,
+            setupState,
+            ${JSON.stringify(expectedProfileCompleted)}
+          );
         const expected = page?.querySelector(${JSON.stringify(expectedSelector)});
         const simulator = document.querySelector('#overview-simulator');
         const isVisible = (element) => {
@@ -1723,6 +1725,10 @@ test('guided onboarding enforces profile-scoped required setup', { timeout: 1800
             && style.visibility !== 'collapse'
             && rect.width > 0 && rect.height > 0;
         };
+        const selectorMatchesExpected = ${JSON.stringify(expectedMemberId)} === 'test-admin'
+          ? !isVisible(document.querySelector('#profile-switcher'))
+            && ![...(select?.options ?? [])].some((option) => option.value === 'test-admin')
+          : select?.options.length >= 4 && select.value === ${JSON.stringify(expectedMemberId)};
         const pageActive = Boolean(page && !page.hidden && getComputedStyle(page).display !== 'none');
         const pageRect = page?.getBoundingClientRect();
         const simulatorVisible = isVisible(simulator);
@@ -1731,8 +1737,7 @@ test('guided onboarding enforces profile-scoped required setup', { timeout: 1800
             && isVisible(shell)
             && route === 'overview'
             && page?.dataset.portalPage === 'overview' && pageActive
-            && select?.options.length >= 5
-            && select.value === ${JSON.stringify(expectedMemberId)}
+            && selectorMatchesExpected
             && demo.active_member_id === ${JSON.stringify(expectedMemberId)}
             && profileMarker?.textContent.trim() === ${JSON.stringify(expectedMemberId)}
             && profileStateMatches
@@ -1747,6 +1752,7 @@ test('guided onboarding enforces profile-scoped required setup', { timeout: 1800
           pageVisibility: page ? getComputedStyle(page).visibility : null,
           pageRect: pageRect ? { width: pageRect.width, height: pageRect.height } : null,
           selectOptions: select?.options.length ?? null, selectValue: select?.value ?? null,
+          selectorMatchesExpected,
           demoMemberId: demo.active_member_id ?? null,
           profileMarker: profileMarker?.textContent.trim() ?? null,
           storageStatus: setupState.status, profile, profileStateMatches,
@@ -1792,7 +1798,7 @@ test('guided onboarding enforces profile-scoped required setup', { timeout: 1800
     };
     const setActiveMember = async (memberId) => {
       await evaluate(send, `(() => {
-        const select = document.querySelector('#demo-persona-select');
+        const select = document.querySelector('#profile-switch-select, select[aria-label=\"Choose a learning profile\"]');
         if (!select || ![...select.options].some((option) => option.value === ${JSON.stringify(memberId)})) {
           throw new Error('The local profile switcher is missing ' + ${JSON.stringify(memberId)});
         }
@@ -1806,6 +1812,19 @@ test('guided onboarding enforces profile-scoped required setup', { timeout: 1800
         (value) => value === memberId
       );
       await delay(80);
+    };
+    const activateAdminFromSeededState = async () => {
+      await evaluate(send, `(() => {
+        const demo = JSON.parse(localStorage.getItem(${JSON.stringify(demoKey)}) || 'null');
+        if (!demo || !Array.isArray(demo.members) || !demo.members.some((member) => member.id === 'test-admin')) {
+          throw new Error('The seeded Admin profile is missing');
+        }
+        demo.active_member_id = 'test-admin';
+        localStorage.setItem(${JSON.stringify(demoKey)}, JSON.stringify(demo));
+        return true;
+      })()`);
+      await armReloadTrace();
+      await reloadAndWaitForOverview('#overview-simulator', true, 'test-admin', true);
     };
     const moveToStage = async (expected) => {
       const order = ['welcome', 'personalization', 'goals', 'preferences', 'review'];
@@ -1875,7 +1894,7 @@ test('guided onboarding enforces profile-scoped required setup', { timeout: 1800
     await t.test('Overview readiness waits for the expected visible profile state', async () => {
       await resetOnboarding();
       const originalProfileState = await evaluate(send, `(() => {
-        const select = document.querySelector('#demo-persona-select');
+        const select = document.querySelector('#profile-switch-select, select[aria-label=\"Choose a learning profile\"]');
         const profile = document.querySelector('#profile-id');
         const serializedDemo = localStorage.getItem(${JSON.stringify(demoKey)});
         const demo = JSON.parse(serializedDemo || 'null');
@@ -1900,7 +1919,7 @@ test('guided onboarding enforces profile-scoped required setup', { timeout: 1800
       } finally {
         await evaluate(send, `(() => {
           localStorage.setItem(${JSON.stringify(demoKey)}, ${JSON.stringify(originalProfileState.serializedDemo)});
-          document.querySelector('#demo-persona-select').value = ${JSON.stringify(originalProfileState.selectedMember)};
+          document.querySelector('#profile-switch-select, select[aria-label=\"Choose a learning profile\"]').value = ${JSON.stringify(originalProfileState.selectedMember)};
           document.querySelector('#profile-id').textContent = ${JSON.stringify(originalProfileState.profileId)};
           return true;
         })()`);
@@ -2014,7 +2033,7 @@ test('guided onboarding enforces profile-scoped required setup', { timeout: 1800
           url: location.href,
           readyState: document.readyState,
           overviewHidden: document.querySelector('#overview-page')?.hidden ?? null,
-          currentMember: document.querySelector('#demo-persona-select')?.value ?? null,
+          currentMember: document.querySelector('#profile-switch-select, select[aria-label=\"Choose a learning profile\"]')?.value ?? null,
           simulatorHidden: document.querySelector('#overview-simulator')?.hidden ?? null,
           serviceWorkerController: navigator.serviceWorker?.controller?.scriptURL ?? null,
           topBar: Boolean(shell?.querySelector('header')),
@@ -2305,7 +2324,7 @@ test('guided onboarding enforces profile-scoped required setup', { timeout: 1800
       await waitForStage('personalization');
       assert.equal(await evaluate(send, `document.querySelector('#onboarding-alias')?.value ?? null`), 'Student draft');
       assert.equal((await readProfile('sample-jordan')).alias, 'Jordan draft');
-      await setActiveMember('test-admin');
+      await activateAdminFromSeededState();
       await waitForValue(
         `Boolean(document.querySelector('#overview-page') && document.querySelector('#profile-id')?.textContent.trim() === 'test-admin')`,
         'the Admin profile becomes active'
@@ -2461,7 +2480,7 @@ test('guided onboarding enforces profile-scoped required setup', { timeout: 1800
         notice: document.querySelector('.onboarding-recovery-notice')?.textContent ?? '',
         dialogOpen: Boolean(document.querySelector('#onboarding-dialog')?.open),
         stage: document.querySelector('#overview-page [data-onboarding-step]')?.getAttribute('data-onboarding-step') ?? null,
-        currentMember: document.querySelector('#demo-persona-select')?.value ?? null
+        currentMember: document.querySelector('#profile-switch-select, select[aria-label=\"Choose a learning profile\"]')?.value ?? null
       })`);
       assert.match(refusedState.notice, /reset is incomplete|nothing was cleared/i,
         'a blocked removal reports exactly what storage refused');

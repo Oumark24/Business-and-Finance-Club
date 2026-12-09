@@ -2,13 +2,58 @@ export function initMotionEnhancements() {
   if (typeof document === 'undefined' || initMotionEnhancements.started) return;
   initMotionEnhancements.started = true;
 
-  var reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  var systemMotionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  var prefersReducedMotion = function () {
+    return Boolean(systemMotionQuery && systemMotionQuery.matches)
+      || document.documentElement.dataset.lookMotion === 'reduced';
+  };
+  var reduce = prefersReducedMotion();
 
-  // 1. Top bar gains depth once the page scrolls.
+  // 1. A compact top bar stays visible at the top, tucks away on downward
+  // scroll, and returns as soon as the user reverses direction or focuses it.
   var bar = document.querySelector('.topbar');
   if (bar) {
-    var onScroll = function () { bar.classList.toggle('is-stuck', window.scrollY > 8); };
+    var previousY = window.scrollY || document.documentElement.scrollTop || 0;
+    var previousDirection = 0;
+    var directionDistance = 0;
+    var setHidden = function (hidden) {
+      var shouldHide = Boolean(hidden && !prefersReducedMotion());
+      bar.classList.toggle('is-hidden', shouldHide);
+      document.documentElement.classList.toggle('topbar-hidden', shouldHide);
+    };
+    var onScroll = function () {
+      reduce = prefersReducedMotion();
+      var currentY = window.scrollY || document.documentElement.scrollTop || 0;
+      bar.classList.toggle('is-stuck', currentY > 8);
+      var delta = currentY - previousY;
+      if (reduce || currentY <= 24) {
+        directionDistance = 0;
+        previousDirection = 0;
+        setHidden(false);
+      } else if (delta) {
+        var direction = Math.sign(delta);
+        directionDistance = direction === previousDirection ? directionDistance + delta : delta;
+        previousDirection = direction;
+        if (directionDistance >= 8) setHidden(true);
+        else if (direction < 0) setHidden(false);
+      }
+      previousY = currentY;
+    };
     window.addEventListener('scroll', onScroll, { passive: true });
+    bar.addEventListener('focusin', function () { setHidden(false); });
+    var onMotionPreferenceChange = function () {
+      reduce = prefersReducedMotion();
+      if (reduce) setHidden(false);
+    };
+    if (systemMotionQuery && systemMotionQuery.addEventListener) {
+      systemMotionQuery.addEventListener('change', onMotionPreferenceChange);
+    } else if (systemMotionQuery && systemMotionQuery.addListener) {
+      systemMotionQuery.addListener(onMotionPreferenceChange);
+    }
+    new MutationObserver(onMotionPreferenceChange).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-look-motion']
+    });
     onScroll();
   }
 

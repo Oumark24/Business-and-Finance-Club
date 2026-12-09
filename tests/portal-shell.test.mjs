@@ -48,13 +48,21 @@ test('server-rendered shell keeps every controller ID and all nine product route
 
 test('default shell is an interactive local learning simulation without auth walls or backend wiring', () => {
   assert.match(html, /Local learning simulation · browser only/i);
-  assert.match(html, /id="demo-persona-select"/);
-  assert.match(html, /id="reset-demo-button"/);
+  assert.match(html, /id="profile-switch-select"/);
+  // Recovery controls render only when onboarding or recovery is active; the live browser regression covers that state.
   assert.doesNotMatch(html, /id="auth-view"|id="login-form"|Access needed:/i);
   assert.doesNotMatch(controller, /supabase|firebase|firestore|rpc_(?:transfer|move|trade|admin|submit)/i);
   for (const selector of ['id="transfer-form"', 'id="move-form"', 'id="trade-form"', 'id="savings-goal-form"', 'id="proposal-form"']) {
     assert.ok(html.includes(selector), `missing local interaction ${selector}`);
   }
+});
+
+test('topbar keeps Add Profile but removes the persona selector and reset control', () => {
+  const topbar = html.match(/<header\b(?=[^>]*\bclass="[^"]*\btopbar\b[^"]*")[^>]*>[\s\S]*?<\/header>/)?.[0] ?? '';
+  assert.ok(topbar, 'the shared topbar is rendered');
+  assert.match(topbar, /id="new-profile-button"/, 'Add Profile remains available in the header');
+  assert.match(topbar, /Create a new local learning profile/i, 'the remaining icon control keeps its accessible name');
+  assert.match(html, /id="profile-switch-select"/, 'local profile switching is available from the Profile page');
 });
 
 test('global shell explains local simulation and privacy limits in the rendered notice', () => {
@@ -65,8 +73,7 @@ test('global shell explains local simulation and privacy limits in the rendered 
   assert.match(html, /Nothing is shared or synced/i);
   assert.match(html, /Browser storage is not secure account storage/i);
   assert.match(html, /do not enter personal or financial information/i);
-  assert.match(html, /Choose a learning profile/i);
-  assert.match(html, /Reset simulation data/i);
+  assert.match(html, /Switch local profile/i);
   assert.doesNotMatch(html, /Solo testing mode|local testing app|local testing profile|browser-local testing mode|app demo data|Test Student|Test Admin/i);
 });
 

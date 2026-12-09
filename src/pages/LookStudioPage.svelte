@@ -515,15 +515,9 @@
 
   :global(#overview-page .overview-section-nav) {
     position: sticky;
-    top: calc(80px + var(--safe-area-top)); /* 72px topbar min + 1px border + 7px gap */
+    top: var(--topbar-scroll-clearance);
     z-index: 5;
     backdrop-filter: blur(8px);
-  }
-
-  @media (max-width: 760px) {
-    :global(#overview-page .overview-section-nav) {
-      top: calc(74px + var(--safe-area-top)); /* 66px topbar min + 1px border + 7px gap */
-    }
   }
 
   :global(html[data-look-density='compact'] #overview-page) {

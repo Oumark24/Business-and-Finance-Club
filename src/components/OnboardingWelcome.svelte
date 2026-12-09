@@ -69,18 +69,18 @@
   function activeMemberId() {
     try {
       return activeMemberIdFromDemo()
-        ?? document.getElementById('demo-persona-select')?.value
+        ?? document.getElementById('profile-switch-select')?.value
         ?? 'test-student';
     } catch {
       return 'test-student';
     }
   }
 
-  // The top-bar select is the controller's canonical list of switchable
-  // simulation members. Mirror it here, minus the Admin fixture, so a gated
-  // student can recover or switch profiles without reaching the blocked shell.
+  // The Profile-page select is the controller's canonical list of switchable
+  // student and practice profiles. Mirror it here so a gated student can
+  // recover or switch profiles without reaching the blocked shell.
   function refreshProfileCatalog() {
-    const select = typeof document === 'undefined' ? null : document.getElementById('demo-persona-select');
+    const select = typeof document === 'undefined' ? null : document.getElementById('profile-switch-select');
     const options = select ? [...select.options] : [];
     const catalog = options
       .filter((option) => option.value && option.value !== 'test-admin')
@@ -263,7 +263,7 @@
       setNotice('Choose a different local profile to switch.');
       return;
     }
-    const select = document.getElementById('demo-persona-select');
+    const select = document.getElementById('profile-switch-select');
     if (!select || ![...select.options].some((option) => option.value === nextMemberId)) {
       setNotice('That local profile is no longer available in this browser. Choose another profile.', true);
       refreshProfileCatalog();
@@ -593,7 +593,7 @@
   }
 
   onMount(() => {
-    const select = document.getElementById('demo-persona-select');
+    const select = document.getElementById('profile-switch-select');
     const media = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     const updateMedia = () => { systemReducedMotion = Boolean(media?.matches); };
     updateMedia();

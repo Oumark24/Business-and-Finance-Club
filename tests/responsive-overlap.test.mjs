@@ -400,16 +400,20 @@ test('responsive sweep: every route renders without overflow, overlap, or tiny t
       }
     }
 
-    // Admin route: role-gated for the default student member, so it is swept
-    // through the app's own persona switcher (persists in the demo state).
+    // Admin route: role-gated for the default student member. Seed the
+    // test-only active member state directly; the public Profile switcher
+    // intentionally never exposes test-admin.
     if (await navigateAndWait('overview')) {
-      const switched = await evaluate(cdp.send, () => {
-        const select = document.querySelector('#demo-persona-select');
-        if (!select) return false;
-        select.value = 'test-admin';
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-        return select.value === 'test-admin';
+      await evaluate(cdp.send, () => {
+        const key = 'mh-orbs-local-demo-v1';
+        const demo = JSON.parse(localStorage.getItem(key) || '{}');
+        demo.active_member_id = 'test-admin';
+        const raw = JSON.stringify(demo);
+        localStorage.setItem(key, raw);
+        window.dispatchEvent(new StorageEvent('storage', { key, newValue: raw }));
+        return true;
       });
+      const switched = await evaluate(cdp.send, () => JSON.parse(localStorage.getItem('mh-orbs-local-demo-v1') || '{}').active_member_id === 'test-admin');
       if (switched) {
         for (const viewport of VIEWPORTS) {
           await cdp.send('Emulation.setDeviceMetricsOverride', {
@@ -424,14 +428,15 @@ test('responsive sweep: every route renders without overflow, overlap, or tiny t
           }
           await collect(`${viewport.label} (${viewport.width}px) admin`, 'admin');
         }
-        // Restore the student persona for any later passes.
+        // Restore the student fixture for any later passes.
         await navigateAndWait('overview');
         await evaluate(cdp.send, () => {
-          const select = document.querySelector('#demo-persona-select');
-          if (select) {
-            select.value = 'test-student';
-            select.dispatchEvent(new Event('change', { bubbles: true }));
-          }
+          const key = 'mh-orbs-local-demo-v1';
+          const demo = JSON.parse(localStorage.getItem(key) || '{}');
+          demo.active_member_id = 'test-student';
+          const raw = JSON.stringify(demo);
+          localStorage.setItem(key, raw);
+          window.dispatchEvent(new StorageEvent('storage', { key, newValue: raw }));
           return true;
         });
       } else {

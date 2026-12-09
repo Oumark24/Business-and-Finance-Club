@@ -2956,7 +2956,6 @@ function onProposalSubmit(event) {
 const LOCAL_PROFILE_LIMIT = 12;
 const FIXTURE_PROFILE_LABELS = {
   'test-student': 'Student view',
-  'test-admin': 'Admin view',
   'sample-jordan': 'Sample Jordan (practice)',
   'sample-riley': 'Sample Riley (practice)',
   'sample-casey': 'Sample Casey (practice)'
@@ -2965,13 +2964,14 @@ const FIXTURE_PROFILE_LABELS = {
 let lastRenderedMemberId = null;
 
 function renderProfileOptions() {
-  const select = $('demo-persona-select');
+  const switcher = $('profile-switcher');
+  if (switcher) switcher.hidden = state.member.id === 'test-admin';
+  const select = $('profile-switch-select');
   if (!select) return;
   const ordered = [
     ...state.demo.members.filter((member) => member.id === 'test-student'),
     ...state.demo.members.filter((member) => ['sample-jordan', 'sample-riley', 'sample-casey'].includes(member.id)),
-    ...state.demo.members.filter((member) => member.id.startsWith('practice-')),
-    ...state.demo.members.filter((member) => member.id === 'test-admin')
+    ...state.demo.members.filter((member) => member.id.startsWith('practice-'))
   ];
   select.replaceChildren(...ordered.map((member) => createOption(FIXTURE_PROFILE_LABELS[member.id] ?? `${member.display_name} (local)`, member.id)));
   select.value = state.member.id;
@@ -3021,7 +3021,7 @@ function createLocalProfile() {
 }
 
 function setDemoPersona(memberId) {
-  if (typeof memberId !== 'string' || !state.demo.members.some((member) => member.id === memberId)) return;
+  if (typeof memberId !== 'string' || memberId === 'test-admin' || !state.demo.members.some((member) => member.id === memberId)) return;
   state.demo.active_member_id = memberId;
   state.adminActivePanel = 'members';
   renderLocalState('Switched the local learning profile. This view does not sign you in or grant real permissions.');
@@ -3525,7 +3525,6 @@ function initialize() {
   $('user-area').hidden = false;
   document.querySelectorAll('[data-member-only]').forEach((button) => { button.hidden = false; });
   document.querySelectorAll('[data-member-nav-group]').forEach((group) => { group.hidden = false; });
-  $('demo-persona-select').value = state.member.id;
   setStorageNotice();
   // Re-apply the saved Look Studio appearance on every visit, so onboarding
   // and Look Studio choices survive reloads on any page. "System" mode
@@ -3547,7 +3546,7 @@ function initialize() {
   mountPageRouter({ root: $('portal-view'), onPageChange: showPortalPage });
   showPortalPage(pageFromUrl(window.location.href));
 
-  $('demo-persona-select').addEventListener('change', (event) => setDemoPersona(event.currentTarget.value));
+  $('profile-switch-select').addEventListener('change', (event) => setDemoPersona(event.currentTarget.value));
   $('new-profile-button').addEventListener('click', createLocalProfile);
   window.addEventListener('mh-orbs:local-profile-alias', (event) => {
     // Onboarding records are keyed practice-<memberId>, but the alias belongs to
@@ -3561,7 +3560,6 @@ function initialize() {
     saveDemoState();
     renderProfileOptions();
   });
-  $('reset-demo-button').addEventListener('click', resetLocalDemo);
   // The gated onboarding surface cannot reach the shell buttons, so it asks
   // the controller to run the same local-only profile and reset operations.
   window.addEventListener('mh-orbs:request-new-profile', () => createLocalProfile());
