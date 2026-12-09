@@ -142,3 +142,38 @@ test('long messages are truncated for the toast but the inline copy stays intact
     dispose();
   }
 });
+
+test('messages written inside hidden containers never surface as toasts', async () => {
+  const { window, doc, dispose } = setup();
+  try {
+    // Boot-time panel setup writes results into forms on pages that are not
+    // open (for example the cash-flow property note while Home is visible).
+    // The inline message must update; the global stack must stay silent.
+    const hiddenPage = doc.createElement('section');
+    hiddenPage.hidden = true;
+    hiddenPage.innerHTML = '<div class="form-message" id="page-message" role="status" aria-live="polite"></div>';
+    doc.body.append(hiddenPage);
+
+    const hiddenMessage = hiddenPage.querySelector('.form-message');
+    hiddenMessage.className = 'form-message';
+    hiddenMessage.textContent = 'This is a comparison only; no property or payment exists until you choose Buy in simulation.';
+    await sleep(20);
+
+    assert.equal(doc.querySelector('.toast'), null, 'a message inside a hidden page must not mirror as a toast');
+
+    // The same message on a visible page still mirrors.
+    const visible = doc.createElement('div');
+    visible.innerHTML = '<div class="form-message" id="visible-message" role="status" aria-live="polite"></div>';
+    doc.body.append(visible);
+    const visibleMessage = visible.querySelector('.form-message');
+    visibleMessage.className = 'form-message';
+    visibleMessage.textContent = 'Visible page result.';
+    await sleep(20);
+
+    const toast = doc.querySelector('.toast');
+    assert.ok(toast, 'a message on a visible page still mirrors as a toast');
+    assert.match(toast.textContent, /Visible page result\./);
+  } finally {
+    dispose();
+  }
+});

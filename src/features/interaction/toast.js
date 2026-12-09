@@ -74,6 +74,12 @@ export function initToastFeedback(rootDoc = document, { showMs = 2800, errorMs =
       const target = record.target.nodeType === 3 ? record.target.parentElement : record.target;
       const message = target?.closest?.('.form-message');
       if (!message) continue;
+      // A form inside a hidden page (or any hidden wrapper) was not visible to
+      // the person using the app; its inline message must not surface as a
+      // global toast. Boot-time panel setup writes such messages on every
+      // visit and previously produced a wrong-context toast on whatever page
+      // was actually open.
+      if (message.closest('[hidden]')) continue;
       const text = (message.textContent || '').trim();
       if (!text) continue;
       showToast(rootDoc, stack, text, toneFor(message), { showMs, errorMs, nextFrame, schedule });

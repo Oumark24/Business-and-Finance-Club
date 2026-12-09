@@ -12,13 +12,15 @@ import {
 } from '../src/features/onboarding/store.js';
 
 // Live-browser responsive sweep: renders every portal route at phone, small
-// phone, tablet, and desktop viewports and reports (or, in enforce mode,
-// asserts) three classes of layout defects the static tests cannot see:
+// phone, tablet, and desktop viewports and asserts three classes of layout
+// defects the static tests cannot see:
 //   1. horizontal document overflow,
-//   2. visible interactive controls whose boxes overlap,
+//   2. interactive controls whose tap point lands on a different control
+//      (decided by hit-testing, so clipped ghost content inside closed
+//      collapsibles and transient pass-under pinned bars do not false-positive),
 //   3. interactive controls under a 40px touch floor on touch viewports.
-// Default mode only reports; set MH_ORBS_SWEEP_ENFORCE=1 to assert.
-const ENFORCE = process.env.MH_ORBS_SWEEP_ENFORCE === '1';
+// Set MH_ORBS_SWEEP_REPORT=1 to downgrade assertions to a findings report.
+const ENFORCE = process.env.MH_ORBS_SWEEP_REPORT !== '1';
 const ROUTES = ['overview', 'cash-flow', 'savings', 'investing', 'business', 'activity', 'profile', 'look-studio'];
 const VIEWPORTS = [
   { label: 'phone', width: 390, height: 844, mobile: true },
@@ -107,11 +109,25 @@ const READY_CHECK = (route) => Boolean(
   && document.documentElement.dataset.currentPage === route
 );
 
-// Runs in the page. Returns defect objects; must stay self-contained.
+// Runs in the page. Scrolls to the very bottom first: content may legitimately
+// pass under the fixed bottom nav mid-page, but after full scroll the
+// container's bottom padding must hold every interactive control clear.
+// Collisions are decided by hit-testing each control's center with
+// elementFromPoint: that is what a finger would actually touch, and it
+// automatically ignores clipped ghost content inside closed collapsibles.
+// Returns defect objects; must stay self-contained.
 function sweepPage() {
   const problems = [];
+  window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' });
   const vw = window.innerWidth;
   const vh = window.innerHeight;
+  const diagnostics = {
+    scrollY: Math.round(window.scrollY),
+    scrollHeight: document.scrollingElement.scrollHeight,
+    innerHeight: vh,
+    mainWrapPaddingBottom: getComputedStyle(document.querySelector('main.wrap') ?? document.body).paddingBottom,
+    navHeight: getComputedStyle(document.querySelector('.mobile-bottom-nav') ?? document.body).height
+  };
   const doc = document.scrollingElement;
   if (doc.scrollWidth > vw + 1) {
     const offenders = [...document.querySelectorAll('body *')]
@@ -126,7 +142,17 @@ function sweepPage() {
   }
 
   const selector = 'a[href], button, input:not([type="hidden"]), select, textarea, [role="button"], [tabindex]:not([tabindex="-1"])';
-  const controls = [...document.querySelectorAll(selector)]
+  const groupOf = (el) => {
+    if (el.classList.contains('mobile-nav-tab')) return 'bottom-nav';
+    if (el.closest('.topbar')) return el.id || el.tagName.toLowerCase();
+    if (el.classList.contains('nav-toggle')) return 'nav-toggle';
+    return null;
+  };
+  const describe = (el) => {
+    const group = groupOf(el);
+    return group ?? el.tagName.toLowerCase() + (el.id ? `#${el.id}` : '') + (typeof el.className === 'string' && el.className.trim() ? `.${el.className.trim().split(/\s+/).slice(0, 2).join('.')}` : '');
+  };
+  const candidate = [...document.querySelectorAll(selector)]
     .map((el) => ({ el, rect: el.getBoundingClientRect() }))
     .filter(({ el, rect }) => {
       if (rect.width < 2 || rect.height < 2) return false;
@@ -134,32 +160,70 @@ function sweepPage() {
       const style = getComputedStyle(el);
       if (style.display === 'none' || style.visibility === 'hidden' || style.pointerEvents === 'none') return false;
       return rect.bottom > 0 && rect.top < vh && rect.right > 0 && rect.left < vw;
-    })
-    .map(({ el, rect }) => ({
-      el,
-      rect,
-      label: el.tagName.toLowerCase() + (el.id ? `#${el.id}` : '') + (typeof el.className === 'string' && el.className.trim() ? `.${el.className.trim().split(/\s+/).join('.')}` : '')
-    }));
-  const overlaps = [];
-  for (let i = 0; i < controls.length; i += 1) {
-    for (let j = i + 1; j < controls.length; j += 1) {
-      const a = controls[i];
-      const b = controls[j];
-      if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
-      const x = Math.min(a.rect.right, b.rect.right) - Math.max(a.rect.left, b.rect.left);
-      const y = Math.min(a.rect.bottom, b.rect.bottom) - Math.max(a.rect.top, b.rect.top);
-      if (x > 2 && y > 2) overlaps.push(`${a.label} × ${b.label} (${Math.round(x)}x${Math.round(y)} at y=${Math.round(a.rect.top)})`);
+    });
+  const controlOf = new Map(candidate.map(({ el }) => [el, el]));
+  const labelOf = new Map(candidate.map(({ el }) => [el, describe(el)]));
+  // A control whose tap point falls outside an overflow-clipping ancestor
+  // (e.g. a closed collapsible that keeps laid-out ghost content) is invisible
+  // and untouchable; the same applies to any control inside a closed
+  // <details>, whose children keep their boxes in modern Chromium but paint
+  // nothing. Exclude ghosts from collision and touch-target checks.
+  const tapPointVisible = (el, cx, cy) => {
+    for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) {
+      if (node instanceof HTMLDetailsElement && !node.open) return false;
+      const style = getComputedStyle(node);
+      if (style.overflowX === 'hidden' || style.overflowX === 'clip' || style.overflowY === 'hidden' || style.overflowY === 'clip') {
+        const box = node.getBoundingClientRect();
+        if (cx < box.left || cx > box.right || cy < box.top || cy > box.bottom) return false;
+      }
     }
+    return true;
+  };
+  const isPinned = (el) => {
+    for (let node = el; node && node !== document.body; node = node.parentElement) {
+      const position = getComputedStyle(node).position;
+      if (position === 'sticky' || position === 'fixed') return true;
+    }
+    return false;
+  };
+  const collisions = [];
+  const tinyTargets = [];
+  for (const { el, rect } of candidate) {
+    if (rect.top < 0 || rect.left < 0 || rect.right > vw || rect.bottom > vh) continue;
+    const cx = Math.min(Math.max(rect.left + rect.width / 2, 1), vw - 1);
+    const cy = Math.min(Math.max(rect.top + rect.height / 2, 1), vh - 1);
+    if (!tapPointVisible(el, cx, cy)) continue;
+    let hit = document.elementFromPoint(cx, cy);
+    if (!hit) continue;
+    let hitControl = null;
+    for (let node = hit; node; node = node.parentElement) {
+      if (controlOf.has(node)) { hitControl = node; break; }
+    }
+    if (hitControl === el) {
+      if (vw <= 480 && rect.width < 40 && rect.height < 40 && !el.closest('[aria-hidden="true"]')) {
+        tinyTargets.push(`${labelOf.get(el)} ${Math.round(rect.width)}x${Math.round(rect.height)}`);
+      }
+      continue;
+    }
+    if (hitControl && hitControl !== el && !el.contains(hitControl)) {
+      // Transient pass-under is not a collision: a flow control covered by a
+      // pinned bar (topbar, sticky section nav) is reachable at another
+      // scroll position — except under the fixed bottom nav, where max
+      // scroll is the final resting position and the control stays covered.
+      const coveredPinned = isPinned(el);
+      const covererIsBottomNav = hitControl.classList.contains('mobile-nav-tab');
+      if (coveredPinned || covererIsBottomNav || !isPinned(hitControl)) {
+        const key = [labelOf.get(el), labelOf.get(hitControl)].sort().join(' × ');
+        if (!collisions.some((entry) => entry.startsWith(`${key} `) || entry.startsWith(`${key}(`))) {
+          collisions.push(`${key} — tap on ${labelOf.get(el)} lands on ${labelOf.get(hitControl)} (y=${Math.round(rect.top)})`);
+        }
+      }
+    }
+    // Covered by a non-control (scrim, decorative layer): not a control-collision.
   }
-  if (overlaps.length) problems.push({ kind: 'control-overlap', detail: overlaps.slice(0, 10) });
-
-  if (vw <= 480) {
-    const tiny = controls
-      .filter(({ el, rect }) => rect.width < 40 && rect.height < 40 && !el.closest('[aria-hidden="true"]'))
-      .map(({ label, rect }) => `${label} ${Math.round(rect.width)}x${Math.round(rect.height)}`);
-    if (tiny.length) problems.push({ kind: 'touch-target', detail: tiny.slice(0, 10) });
-  }
-  return { route: document.documentElement.dataset.currentPage, problems };
+  if (collisions.length) problems.push({ kind: 'control-collision', detail: collisions.slice(0, 12) });
+  if (tinyTargets.length) problems.push({ kind: 'touch-target', detail: tinyTargets.slice(0, 10) });
+  return { route: document.documentElement.dataset.currentPage, problems, diagnostics };
 }
 
 test('responsive sweep: every route renders without overflow, overlap, or tiny touch targets at all viewports', { timeout: 300000 }, async (t) => {
@@ -253,6 +317,10 @@ test('responsive sweep: every route renders without overflow, overlap, or tiny t
           continue;
         }
         const result = await evaluate(cdp.send, sweepPage);
+        if (result.problems.length) {
+          const d = result.diagnostics;
+          findings.push(`diag ${viewport.label} · ${route}: scrollY=${d.scrollY}/${d.scrollHeight} ih=${d.innerHeight} wrapPB=${d.mainWrapPaddingBottom} nav=${d.navHeight}`);
+        }
         for (const problem of result.problems) {
           findings.push(`${viewport.label} (${viewport.width}px) · ${route} · ${problem.kind}: ${
             Array.isArray(problem.detail) ? problem.detail.join(' | ') : problem.detail
