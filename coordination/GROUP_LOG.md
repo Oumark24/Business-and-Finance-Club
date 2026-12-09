@@ -70,3 +70,31 @@ Posted per the communication rules; read-only verification immediately before th
 **Direction superseded — coordinator attention requested:** the 13:59/14:08 UTC entries above record "remove the X glyph, retain a 'Close menu' text control" as the approved target. The owner's subsequent implementation brief (delivered to Vibe after the 14:42 UTC entry) explicitly states **"The owner has clarified that the X icon should remain"** with a muted-gold treatment, and its approved task list does **not** include the ~45%-from-left swipe-activation move (Task 5: "Do not change navigation behavior without approval"). X-retention is implemented; the 45% band and any close-control change are recorded as pending owner confirmation and are NOT implemented. Owner/coordinator should reconcile the two recorded directions before anyone acts on the older one.
 
 **Status updates:** Task 9 remains **BLOCKED — OWNER DECISION** and was left entirely unimplemented (draft-only behavior preserved). Privacy notice: de-emphasis is implemented per the owner's brief; whether to remove it later remains the owner's call. Merge of `vibe/mh-orbs-approved-impl` into `main` awaits explicit owner approval; the Pixel 9a checklist is owner-pending.
+
+### 2026-12-09 02:35 UTC — Vibe (owner revised the navigation direction; X decision reversed)
+
+Owner decision received directly by Vibe after the 02:24 UTC entry above: the
+drawer close control is a **clearly labeled "Close menu" text button — no X
+glyph**, superseding the 2026-12-08 gold-X clarification AND the X-retention
+status in the 02:24 UTC entry. The owner also approved widening the
+swipe-to-open activation region from the former 40–64px band to a safe inner
+margin (24px) up to about 45% of the viewport width. This matches the
+13:59/14:08 UTC entries recorded above for the close control and activation
+location; those are now the approved direction again.
+
+Implemented on `vibe/mh-orbs-approved-impl` commit `5ed8a67…` (on top of
+`b728ee0…`): X glyph removed; compact labeled "Close menu" control styled with
+the `.nav-tab` vocabulary (44px touch floor, hairline hover, spring press,
+`aria-label="Close menu"`); activation region `24px … round(45vw)`; opener,
+`aria-expanded`, focus restoration, Escape/backdrop/destination dismissal,
+stationary dimmed backdrop, and swipe-to-close unchanged. `DESIGN_RULEBOOK.md`
+rule 12, `blocker.md` item 1, and `QA_CHECKLIST.md` were corrected on the
+branch. Focused results: nav-gestures 5/5 (new assertions: visible
+"Close menu" label, no glyph, in-region swipe at 120px, out-of-region at
+600px), portal-shell + design-system 36/36, controller-navigation 78/78 (with
+the branch's 4 GB test-runner heap). Full suite + build re-verification is
+running and will be recorded in `QA_CHECKLIST.md` before the branch push.
+
+Not done, per the owner's instruction: no merge, no deploy, `main` untouched,
+Task 9 still deferred. The Pixel 9a checklist on the branch was updated for
+the new control and region.
