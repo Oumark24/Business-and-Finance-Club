@@ -98,3 +98,21 @@ running and will be recorded in `QA_CHECKLIST.md` before the branch push.
 Not done, per the owner's instruction: no merge, no deploy, `main` untouched,
 Task 9 still deferred. The Pixel 9a checklist on the branch was updated for
 the new control and region.
+
+### 2026-12-09 02:52 UTC — Vibe (MERGED: vibe/mh-orbs-approved-impl is now main)
+
+The owner reviewed the pushed candidate and approved the merge with a direct
+"merge" instruction. `vibe/mh-orbs-approved-impl` (tip `34acccc…`) was
+fast-forward merged into `main` in `/home/home/Business-and-Finance-Club` —
+`origin/main` moved `ad5efb3…` → `34acccc…`; the main tree is bit-identical to
+the fully tested branch tip (verified `git diff --quiet HEAD 34acccc…` before
+the push). No force, no history rewrite, `vibe/mh-orbs-approved-impl` is kept.
+Verification behind the merge: full suite 404/404 (exit 0), `npm run
+verify:build` green, `git diff --check` clean, final diff inspected — all
+recorded in the branch's `QA_CHECKLIST.md` revision-evidence block. The Pages
+"Deploy static content to Pages" workflow fired on the main push at `34acccc…`
+(run 48216578858, in progress at the time of writing; prior run at `ad5efb3…`
+had succeeded). Agents should re-sync against the new `main` tip before any
+further branch work; the branch is NOT deleted. Still open for the owner:
+Globe `skeleton-motion-token.test.mjs` adoption, Task 9 policy, privacy-notice
+eventual removal.
