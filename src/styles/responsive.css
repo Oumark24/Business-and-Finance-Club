@@ -692,7 +692,11 @@
   }
 }
 
-@media (max-width: 760px) and (max-height: 720px) {
+/* Short viewports need extra end-of-page clearance so the sticky overview
+   section nav never parks under the sticky topbar at max scroll. This is
+   width-independent: landscape phones (~844x390) hit the same collision
+   that narrow phones already avoid via the <=760px rule above. */
+@media (max-height: 720px) {
   main.wrap {
     padding-block: 22px calc(48px + 96px + var(--safe-area-bottom, 0px));
   }

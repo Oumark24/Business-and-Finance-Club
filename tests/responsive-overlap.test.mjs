@@ -10,6 +10,7 @@ import {
   ONBOARDING_STORAGE_KEY,
   ONBOARDING_SCHEMA_VERSION
 } from '../src/features/onboarding/store.js';
+import { STYLE_IDS } from '../src/features/look-studio/catalog.js';
 
 // Live-browser responsive sweep: renders every portal route at phone, small
 // phone, tablet, and desktop viewports and asserts three classes of layout
@@ -25,6 +26,7 @@ const ROUTES = ['overview', 'cash-flow', 'savings', 'investing', 'business', 'ac
 const VIEWPORTS = [
   { label: 'phone', width: 390, height: 844, mobile: true },
   { label: 'small-phone', width: 320, height: 700, mobile: true },
+  { label: 'landscape-phone', width: 844, height: 390, mobile: true },
   { label: 'tablet', width: 820, height: 1180, mobile: true },
   { label: 'desktop', width: 1440, height: 900, mobile: false }
 ];
@@ -376,6 +378,63 @@ test('responsive sweep: every route renders without overflow, overlap, or tiny t
             await collect(`${viewport.label} (${viewport.width}px) look-tab-${tab}`, 'look-studio');
           }
         }
+      }
+    }
+
+    // Admin route: role-gated for the default student member, so it is swept
+    // through the app's own persona switcher (persists in the demo state).
+    if (await navigateAndWait('overview')) {
+      const switched = await evaluate(cdp.send, () => {
+        const select = document.querySelector('#demo-persona-select');
+        if (!select) return false;
+        select.value = 'test-admin';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+        return select.value === 'test-admin';
+      });
+      if (switched) {
+        for (const viewport of VIEWPORTS) {
+          await cdp.send('Emulation.setDeviceMetricsOverride', {
+            width: viewport.width,
+            height: viewport.height,
+            deviceScaleFactor: 1,
+            mobile: viewport.mobile
+          });
+          if (!await navigateAndWait('admin')) {
+            readinessFailures.push(`${viewport.label}:admin`);
+            continue;
+          }
+          await collect(`${viewport.label} (${viewport.width}px) admin`, 'admin');
+        }
+        // Restore the student persona for any later passes.
+        await navigateAndWait('overview');
+        await evaluate(cdp.send, () => {
+          const select = document.querySelector('#demo-persona-select');
+          if (select) {
+            select.value = 'test-student';
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+          return true;
+        });
+      } else {
+        readinessFailures.push('admin-persona-switch');
+      }
+    }
+
+    // Look Studio style presets: token overrides (radius, borders, blur,
+    // density) can introduce their own overflow. Sample the three most
+    // layout-dense routes at phone width for every preset.
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    for (const styleId of STYLE_IDS) {
+      for (const route of ['overview', 'business', 'look-studio']) {
+        if (!await navigateAndWait(route)) {
+          readinessFailures.push(`phone:${route}:${styleId}`);
+          continue;
+        }
+        await evaluate(cdp.send, (style) => {
+          document.documentElement.dataset.lookStyle = style;
+          return document.documentElement.dataset.lookStyle;
+        }, styleId);
+        await collect(`phone preset ${styleId}`, route);
       }
     }
 
