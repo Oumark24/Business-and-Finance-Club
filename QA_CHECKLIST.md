@@ -558,9 +558,9 @@ Scope: owner-approved Tasks 1–6 of the implementation brief (Task 9 approval s
 
 ### Commits on the branch
 
-- `94fbef7` docs: sync stale Liquid-Glass-default claims; record owner decisions (X stays; Task 9 deferred).
+- `94fbef7` docs: sync stale Liquid-Glass-default claims; record owner decisions (Task 9 deferred; the X-stays note recorded here was superseded by the owner on 2026-12-09 — see the revision entry below).
 - `2f9fafd` tokens: `--hit-slop`, `--duration-skeleton-shimmer`; new `tests/css-token-integrity.test.mjs` (fails on any consumed-but-undefined CSS variable across all 9 stylesheets).
-- `d69e2d4` nav: Task 4 (X icon: Lucide X, 18px, muted 72% gold on navy, hover/active/focus states, aria-label "Close navigation" kept) + Task 5 (menu toggle: control-family surface, hairline border, gold glyph, intentional press states).
+- `d69e2d4` nav: Task 4 (drawer close control — implemented first as a gold X icon, then revised on 2026-12-09 to the owner-approved labeled "Close menu" text control; see the revision entry below) + Task 5 (menu toggle: control-family surface, hairline border, gold glyph, intentional press states).
 - `9ff5bbb` home: Task 1 hybrid IA — Cash flow page (`src/pages/CashFlowPage.svelte`) extracted from Overview with every element id and app.js contract preserved; native `<details>` disclosures replace the Overview DOM surgery; routing/nav/Look Studio scope registered; dynamic cards re-anchored (cash cushion → Cash flow page; learning goals + city market stay on Home).
 - `755a725` privacy: Task 2 — banner collapsed by default, hairline footnote treatment, muted text, no accent box; all copy stays in the DOM. Also pins the test-runner heap at 4 GB (the new page's SSR DOM made the heaviest happy-dom file flaky at the 2 GB default in tight environments).
 
@@ -571,17 +571,22 @@ Scope: owner-approved Tasks 1–6 of the implementation brief (Task 9 approval s
 - [x] Focused suites re-run during development: portal-shell, page-routes, shared-scenario-overview, overview-section-navigation, controller-navigation (78/78), design-system, nav-gestures, portal-shell.
 - [ ] Not done here: CI run (branch not pushed/merged yet), owner device testing (below).
 
+### Navigation revision (owner decision, 2026-12-09)
+
+The owner revised the navigation direction after reviewing the candidate: the drawer close control is a **clearly labeled "Close menu" text button — no X glyph** (superseding the 2026-12-08 gold-X clarification), and the swipe-to-open activation region widens from the former 40–64px band to **a safe inner margin (24px) up to about 45% of the viewport width**. Swipe-to-close, Escape, backdrop dismissal, destination dismissal, focus restoration, the stationary dimmed backdrop, `aria-expanded` on the opener, and the top-left opener are unchanged. Implemented for the owner's merge review; `DESIGN_RULEBOOK.md` rule 12, `blocker.md` item 1, this checklist, and the coordination log were corrected to match.
+
 ### OWNER — Pixel 9a real-device testing checklist (PENDING; do not tick until you run it)
 
 Automated tests do not replace this pass. Run after the branch is merged and the Pages workflow deploys. One pass in system dark mode and one in light mode.
 
 1. Navigation drawer
   - [ ] Menu button (top-left) opens the drawer.
-  - [ ] X inside the drawer closes it; muted gold on navy, visible but quiet; comfortable tap target.
+  - [ ] The labeled "Close menu" control inside the drawer closes it; quiet drawer-header styling, no X glyph; comfortable tap target.
   - [ ] Backdrop tap closes; Escape closes (hardware keyboard only).
   - [ ] Choosing a destination navigates and closes the drawer; re-selecting the current page closes it.
 2. Swipe gestures
-  - [ ] Swipe from the left-edge band opens the drawer; swipe left inside closes it.
+  - [ ] A swipe starting near the left edge (from about a finger's width in) opens the drawer; a swipe starting as far in as roughly mid-screen (about 45% of the width) also opens it.
+  - [ ] Swipe left inside the drawer closes it.
   - [ ] Swiping mid-page does not open it; gestures do not fight vertical scrolling on Home.
 3. New Cash flow destination
   - [ ] Drawer lists Cash flow under Money; Home section-nav button "Monthly cash flow" routes there; third preview card "Open Cash flow" routes there.

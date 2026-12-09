@@ -171,7 +171,9 @@ test('the drawer has a visible close button that participates in focus cycling a
 
     const closeButton = nav.querySelector('button[data-nav-close]');
     assert.ok(closeButton, 'the open drawer contains a dedicated close button');
-    assert.equal(closeButton.getAttribute('aria-label'), 'Close navigation');
+    assert.equal(closeButton.getAttribute('aria-label'), 'Close menu');
+    assert.equal(closeButton.textContent.trim(), 'Close menu', 'the close control carries a visible, clearly readable label');
+    assert.equal(closeButton.querySelector('svg, .icon, img'), null, 'the close control uses no X glyph (owner decision 2026-12-09)');
     assert.notEqual(browserWindow.getComputedStyle(closeButton).display, 'none', 'the close button is visible on phones');
 
     const routes = [...nav.querySelectorAll('button[data-portal-target]:not([hidden]):not(:disabled)')];
@@ -294,13 +296,26 @@ test('an inboard horizontal swipe opens a dimmed overlay while the app stays in 
   dispatchTouch(document, 'touchend', bezelMove, []);
   assert.equal(nav.dataset.open, 'false', 'a swipe from the bezel zone does not open the drawer');
 
-  const outsideStart = touch(6, 80, 100);
+  // The activation region spans a safe inner margin (24px) to about 45% of
+  // the viewport (176px at the harness's 390px width), so 80px now lands
+  // inside it; "outside" means beyond the region, and 20px stays in the
+  // untouched bezel/back-gesture zone.
+  const outsideStart = touch(6, 600, 100);
   dispatchTouch(document, 'touchstart', outsideStart);
-  const outsideMove = touch(6, 180, 100);
+  const outsideMove = touch(6, 700, 100);
   const outsideMoveEvent = dispatchTouch(document, 'touchmove', outsideMove);
-  assert.equal(outsideMoveEvent.defaultPrevented, false, 'a swipe beyond the inboard band is ignored');
+  assert.equal(outsideMoveEvent.defaultPrevented, false, 'a swipe beyond the activation region is ignored');
   dispatchTouch(document, 'touchend', outsideMove, []);
-  assert.equal(nav.dataset.open, 'false', 'a swipe beyond the band leaves the drawer closed');
+  assert.equal(nav.dataset.open, 'false', 'a swipe beyond the region leaves the drawer closed');
+
+  const inboardStart = touch(10, 120, 100);
+  dispatchTouch(document, 'touchstart', inboardStart);
+  const inboardMove = touch(10, 250, 100);
+  dispatchTouch(document, 'touchmove', inboardMove);
+  dispatchTouch(document, 'touchend', inboardMove, []);
+  assert.equal(nav.dataset.open, 'true', 'a swipe starting well inside the widened activation region opens the drawer');
+  document.dispatchEvent(new browserWindow.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  assert.equal(nav.dataset.open, 'false');
 
   const verticalStart = touch(3, 48, 100);
   dispatchTouch(document, 'touchstart', verticalStart);

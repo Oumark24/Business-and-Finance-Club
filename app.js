@@ -3737,10 +3737,13 @@ function initialize() {
   navNav.addEventListener('touchend', onSwipeEnd);
   navNav.addEventListener('touchcancel', () => endSwipe(false));
 
-  // Inboard edge swipe opens the menu; the drawer's own left-swipe closes it.
-  // Keep the opening band clear of browser/system back-gesture edges.
-  const openEdgeMinPx = 40;
-  const openEdgeMaxPx = 64;
+  // Inboard swipe opens the menu; the drawer's own left-swipe closes it.
+  // The opening region starts at a safe inner margin that keeps clear of the
+  // browser/system back-gesture edge and reaches about 45% of the viewport
+  // width (owner decision 2026-12-09), so the gesture stays comfortable while
+  // vertical scrolling and horizontal page interactions are left untouched.
+  const openEdgeMinPx = 24;
+  const openEdgeMaxPx = () => Math.round(window.innerWidth * 0.45);
   let openTouchId = null;
   let openStartX = 0;
   let openStartY = 0;
@@ -3763,7 +3766,7 @@ function initialize() {
     if (!window.matchMedia?.('(max-width: 760px)')?.matches) return;
     if (navNav.dataset.open === 'true') return;
     const touch = event.changedTouches[0];
-    if (touch.clientX < openEdgeMinPx || touch.clientX > openEdgeMaxPx) return;
+    if (touch.clientX < openEdgeMinPx || touch.clientX > openEdgeMaxPx()) return;
     openTouchId = touch.identifier;
     openStartX = touch.clientX;
     openStartY = touch.clientY;

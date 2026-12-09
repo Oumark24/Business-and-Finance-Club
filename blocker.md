@@ -1,8 +1,8 @@
 # Blockers and owner decisions
 
-Last updated: 2026-12-08
+Last updated: 2026-12-09
 
-## 1. Approved visual direction (RESOLVED 2026-12-08)
+## 1. Approved visual direction (RESOLVED 2026-12-08; navigation revised 2026-12-09)
 
 **Status:** Resolved by the owner.
 
@@ -13,9 +13,15 @@ gradients, expressive but readable typography, and the established navy/gold
 palette. The earlier "refined evolution of the current dark navy + brass
 identity" assumption was confirmed as the working direction, with the owner
 approving six implementation areas: Home hybrid IA (option C), privacy-banner
-de-emphasis, navigation X-icon and toggle refinement, token-integrity work,
-docs truth-sync, and a real-device testing checklist. Task 9 remains deferred
-(see item 6).
+de-emphasis, navigation refinement, token-integrity work, docs truth-sync, and
+a real-device testing checklist. Task 9 remains deferred (see item 6).
+
+**Navigation revision (owner decision, 2026-12-09):** the drawer close control
+is a clearly labeled, compact "Close menu" text button — no X glyph. This
+supersedes the 2026-12-08 gold-X clarification recorded during implementation.
+The owner also approved widening the swipe-to-open activation region from the
+former 40–64px band to a safe inner margin up to about 45% of the viewport
+width. Both are implemented on `vibe/mh-orbs-approved-impl`.
 
 ## 2. Look Studio / Admin baseline screenshots (tooling issue — resolved for QA)
 

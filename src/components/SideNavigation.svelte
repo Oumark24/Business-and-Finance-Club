@@ -3,9 +3,7 @@
 </script>
 
 <nav class="portal-nav" id="portal-nav" aria-label="App navigation" data-open="false">
-  <button class="nav-close" type="button" data-nav-close aria-label="Close navigation">
-    <Icon name="X" size={18} strokeWidth={2} />
-  </button>
+  <button class="nav-close" type="button" data-nav-close aria-label="Close menu">Close menu</button>
   <div class="nav-group">
     <span class="nav-group-label">Money</span>
     <button class="nav-tab" type="button" data-portal-target="overview" aria-current="page">
