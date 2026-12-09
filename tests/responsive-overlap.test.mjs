@@ -457,6 +457,19 @@ test('responsive sweep: every route renders without overflow, overlap, or tiny t
       }
     }
 
+    // Reduced motion: the OS-level setting must leave every route usable —
+    // content reachable, no overflow, no collisions — with animations off.
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    for (const route of ROUTES) {
+      if (!await navigateAndWait(route)) {
+        readinessFailures.push(`phone-reduced-motion:${route}`);
+        continue;
+      }
+      await collect('phone reduced-motion', route);
+    }
+    await cdp.send('Emulation.setEmulatedMedia', { features: [] });
+
     const label = ENFORCE ? 'ENFORCE' : 'report';
     if (findings.length) t.diagnostic(`responsive sweep (${label}): ${findings.length} findings`);
     for (const finding of findings) t.diagnostic(`  ${finding}`);
