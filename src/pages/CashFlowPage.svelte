@@ -17,7 +17,7 @@
   <section class="panel economy-card" aria-label="Monthly cash flow details">
     <section class="economy-setup-panel" id="economy-setup-panel" aria-labelledby="economy-setup-title">
       <div class="economy-setup-copy">
-        <h3 id="economy-setup-title">Set up your starting life</h3>
+        <h2 id="economy-setup-title">Set up your starting life</h2>
         <p>Choose a borough, fictional job, and home type. Until you save, the forecast and advance action use your current saved choices. Saving updates the forecast only; it never changes balances, game month, or posted history.</p>
       </div>
       <form class="economy-choice-form" id="economy-setup-form">

@@ -7,7 +7,7 @@
     </div>
   </div>
   <section class="panel member-card">
-    <h3>Learning profile</h3>
+    <h2>Learning profile</h2>
     <div class="card-intro" id="member-profile-intro">This fictional profile belongs to the local learning simulation, not a club account.</div>
     <div class="member-grid">
       <div class="member-fact"><span>Name</span><strong id="profile-name">Student</strong></div>

@@ -11,7 +11,7 @@
     <p class="card-intro" id="market-month">Fictional market month: November 2026. Prices move only when a game month successfully posts.</p>
     <div class="grid cards-two">
       <article class="panel market-card" aria-labelledby="market-title">
-        <h3 id="market-title">Fictional classroom market</h3>
+        <h2 id="market-title">Fictional classroom market</h2>
         <div class="card-intro">Every company and price in this learning simulation is fictional, not a live quote or real security.</div>
         <div id="market-watchlist" class="mh-watchlist" role="list" aria-label="Fictional company watchlist"></div>
       </article>

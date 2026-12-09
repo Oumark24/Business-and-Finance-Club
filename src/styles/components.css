@@ -677,10 +677,15 @@ input[type="color"].control {
   padding: clamp(18px, 2.2vw, 22px);
 }
 
+.form-card h2,
 .form-card h3,
+.activity-card h2,
 .activity-card h3,
+.member-card h2,
 .member-card h3,
+.market-card h2,
 .market-card h3,
+.portfolio-card h2,
 .portfolio-card h3 {
   margin: 0;
   color: var(--color-text);

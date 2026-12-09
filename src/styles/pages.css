@@ -442,6 +442,7 @@
   display: none;
 }
 
+.economy-setup-copy h2,
 .economy-setup-copy h3 {
   margin: 0;
   color: var(--color-text);

@@ -18,7 +18,7 @@
     <div class="section-title savings-form-toggle"><button class="btn btn-secondary" type="button" id="savings-goal-form-toggle" onclick={() => (goalFormOpen = !goalFormOpen)}>{goalFormOpen ? 'Hide form' : '+ New goal'}</button></div>
     <div class="grid cards-two">
       <form class="panel form-card" id="savings-goal-form" hidden={!goalFormOpen}>
-        <h3>Set a savings target</h3>
+        <h2>Set a savings target</h2>
         <div class="card-intro">Create or edit a fictional target. Choose Add money on a goal card to move practice Orbs from your local wallet into savings.</div>
         <div class="field">
           <label for="savings-goal-name">Goal name</label>

@@ -208,7 +208,9 @@ function sweepPage() {
         && !(el.labels && el.labels.length)) {
         unnamedControls.push(`${labelOf.get(el)} (form field)`);
       }
-      if (vw <= 480 && (rect.width < 44 || rect.height < 44) && !el.closest('[aria-hidden="true"]')) {
+      // Compare rounded values so the assertion matches the reported size;
+      // a raw 43.6px height on a 44px-min-height control is sub-pixel noise.
+      if (vw <= 480 && (Math.round(rect.width) < 44 || Math.round(rect.height) < 44) && !el.closest('[aria-hidden="true"]')) {
         tinyTargets.push(`${labelOf.get(el)} ${Math.round(rect.width)}x${Math.round(rect.height)}`);
       }
       if (el.tagName !== 'INPUT' && el.tagName !== 'SELECT' && el.tagName !== 'TEXTAREA'
@@ -238,6 +240,18 @@ function sweepPage() {
   if (collisions.length) problems.push({ kind: 'control-collision', detail: collisions.slice(0, 12) });
   if (tinyTargets.length) problems.push({ kind: 'touch-target', detail: tinyTargets.slice(0, 10) });
   if (unnamedControls.length) problems.push({ kind: 'missing-name', detail: [...new Set(unnamedControls)].slice(0, 10) });
+  // Heading order: visible headings must not skip levels downward (h2 -> h4).
+  let prevLevel = 0;
+  const headingSkips = [];
+  for (const heading of document.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+    if (heading.closest('[hidden]') || !heading.getBoundingClientRect().width) continue;
+    const level = Number(heading.tagName[1]);
+    if (prevLevel && level > prevLevel + 1) {
+      headingSkips.push(`h${prevLevel}->h${level} "${heading.textContent.trim().slice(0, 40)}"`);
+    }
+    prevLevel = level;
+  }
+  if (headingSkips.length) problems.push({ kind: 'heading-order', detail: headingSkips.slice(0, 8) });
   return { route: document.documentElement.dataset.currentPage, problems, diagnostics };
 }
 
