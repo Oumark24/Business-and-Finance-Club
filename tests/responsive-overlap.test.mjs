@@ -298,6 +298,26 @@ test('responsive sweep: every route renders without overflow, overlap, or tiny t
 
     const findings = [];
     const readinessFailures = [];
+    const navigateAndWait = async (route) => {
+      await cdp.send('Page.navigate', { url: `http://127.0.0.1:${port}/Business-and-Finance-Club/?page=${route}` });
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        if (await evaluate(cdp.send, READY_CHECK, route)) return true;
+      }
+      return false;
+    };
+    const collect = async (label, route) => {
+      const result = await evaluate(cdp.send, sweepPage);
+      for (const problem of result.problems) {
+        findings.push(`${label} · ${route} · ${problem.kind}: ${
+          Array.isArray(problem.detail) ? problem.detail.join(' | ') : problem.detail
+        }${problem.offenders?.length ? ` [${problem.offenders.join(', ')}]` : ''}`);
+      }
+      if (result.problems.length) {
+        const d = result.diagnostics;
+        findings.push(`diag ${label} · ${route}: scrollY=${d.scrollY}/${d.scrollHeight} ih=${d.innerHeight} wrapPB=${d.mainWrapPaddingBottom} nav=${d.navHeight}`);
+      }
+    };
     for (const viewport of VIEWPORTS) {
       await cdp.send('Emulation.setDeviceMetricsOverride', {
         width: viewport.width,
@@ -306,25 +326,42 @@ test('responsive sweep: every route renders without overflow, overlap, or tiny t
         mobile: viewport.mobile
       });
       for (const route of ROUTES) {
-        await cdp.send('Page.navigate', { url: `http://127.0.0.1:${port}/Business-and-Finance-Club/?page=${route}` });
-        let ready = false;
-        for (let attempt = 0; attempt < 100 && !ready; attempt += 1) {
-          await new Promise((resolve) => setTimeout(resolve, 100));
-          ready = await evaluate(cdp.send, READY_CHECK, route);
-        }
-        if (!ready) {
+        if (!await navigateAndWait(route)) {
           readinessFailures.push(`${viewport.label}:${route}`);
           continue;
         }
-        const result = await evaluate(cdp.send, sweepPage);
-        if (result.problems.length) {
-          const d = result.diagnostics;
-          findings.push(`diag ${viewport.label} · ${route}: scrollY=${d.scrollY}/${d.scrollHeight} ih=${d.innerHeight} wrapPB=${d.mainWrapPaddingBottom} nav=${d.navHeight}`);
+        await collect(`${viewport.label} (${viewport.width}px) default`, route);
+      }
+
+      // Expanded + light states: closed collapsibles hide their content, so
+      // the default pass cannot see collisions inside them. Open every
+      // details, then repeat with the light look mode forced on.
+      const expandedViewports = VIEWPORTS.filter((candidate) => ['phone', 'desktop'].includes(candidate.label));
+      if (expandedViewports.some((candidate) => candidate.width === viewport.width)) {
+        for (const route of ROUTES) {
+          for (const mode of ['dark', 'light']) {
+            if (!await navigateAndWait(route)) {
+              readinessFailures.push(`${viewport.label}:${route}:${mode}-expanded`);
+              continue;
+            }
+            await evaluate(cdp.send, (lookMode) => {
+              document.querySelectorAll('details').forEach((details) => { details.open = true; });
+              document.documentElement.dataset.lookLight = lookMode === 'light' ? 'day' : 'night';
+              return document.querySelectorAll('details[open]').length;
+            }, mode);
+            await collect(`${viewport.label} (${viewport.width}px) ${mode} expanded`, route);
+          }
         }
-        for (const problem of result.problems) {
-          findings.push(`${viewport.label} (${viewport.width}px) · ${route} · ${problem.kind}: ${
-            Array.isArray(problem.detail) ? problem.detail.join(' | ') : problem.detail
-          }${problem.offenders?.length ? ` [${problem.offenders.join(', ')}]` : ''}`);
+        // Look Studio tabs: each active panel is real layout the default pass
+        // never renders.
+        if (await navigateAndWait('look-studio')) {
+          for (const tab of ['color', 'details', 'saved']) {
+            await evaluate(cdp.send, (tabId) => {
+              document.querySelector(`[data-look-tab="${tabId}"]`)?.click();
+              return document.documentElement.dataset.currentPage;
+            }, tab);
+            await collect(`${viewport.label} (${viewport.width}px) look-tab-${tab}`, 'look-studio');
+          }
         }
       }
     }
