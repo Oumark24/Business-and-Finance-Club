@@ -575,6 +575,15 @@ Scope: owner-approved Tasks 1–6 of the implementation brief (Task 9 approval s
 
 The owner revised the navigation direction after reviewing the candidate: the drawer close control is a **clearly labeled "Close menu" text button — no X glyph** (superseding the 2026-12-08 gold-X clarification), and the swipe-to-open activation region widens from the former 40–64px band to **a safe inner margin (24px) up to about 45% of the viewport width**. Swipe-to-close, Escape, backdrop dismissal, destination dismissal, focus restoration, the stationary dimmed backdrop, `aria-expanded` on the opener, and the top-left opener are unchanged. Implemented for the owner's merge review; `DESIGN_RULEBOOK.md` rule 12, `blocker.md` item 1, this checklist, and the coordination log were corrected to match.
 
+**Revision evidence at `fe9901c`** (commits `5ed8a67` + `fe9901c` on top of `b728ee0`):
+
+- [x] `npm test`: **404/404 pass** (exit 0, ~314 s, serialized). One earlier full-suite run at `5ed8a67` showed 403/404: `tests/mobile-savings-geometry.test.mjs` "budget-stress jump…" failed inside `connectToPage` (CDP connection setup, not a product assertion) and passed 41/41 on an immediate standalone re-run — the same real-Chromium environment-flake family recorded twice before in this log. The clean 404/404 run above is the recorded result for the final tree.
+- [x] `npm run verify:build`: green — canonical Svelte entry, 7 application assets, Pages base `/Business-and-Finance-Club/`, no backend connectors.
+- [x] `git diff --check`: clean.
+- [x] Focused: nav-gestures **5/5** (new contract: visible "Close menu" label, no glyph, in-region swipe at 120px, out-of-region at 600px on the 390px harness viewport), portal-shell + design-system **36/36**, controller-navigation **78/78**, mobile-savings-geometry **41/41** standalone.
+- [x] Final-diff inspection: product changes limited to `app.js` (activation region), `SideNavigation.svelte` + `responsive.css` (close control), plus docs/tests. No Task 9, no unrelated pages or business logic touched.
+- [ ] Owner merge review pending; not merged, not deployed.
+
 ### OWNER — Pixel 9a real-device testing checklist (PENDING; do not tick until you run it)
 
 Automated tests do not replace this pass. Run after the branch is merged and the Pages workflow deploys. One pass in system dark mode and one in light mode.
