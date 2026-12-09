@@ -1,6 +1,6 @@
 # MH Orbs improvement progress
 
-Last updated: 2026-12-09 (overnight automated QA cycle on branch `vibe/mh-orbs-approved-impl`)
+Last updated: 2026-12-09 (follow-up header/disclosure review on branch `feat/mh-orbs-mobile-header-cards`)
 
 ## Assignment
 
@@ -178,3 +178,28 @@ the owner; automated checks do not replace it.
 ## Decisions needing owner approval
 
 See `blocker.md`.
+
+## Follow-up header and disclosure review (2026-12-09; isolated candidate branch)
+
+The follow-up UI work remains on `feat/mh-orbs-mobile-header-cards`; it has not been
+merged into `main`.
+
+- [x] Independent review found that an 8px reverse-scroll threshold could leave the
+  compact header hidden during a small upward gesture. The regression now verifies
+  reveal on a 1px upward scroll; the header reveals on any negative scroll delta while
+  retaining the existing downward hide threshold.
+- [x] Independent review found a double-escaped disclosure minus marker. The open-state
+  CSS now uses one `\2212` escape; a parsed-CSSOM regression verifies the marker.
+- [x] Red/green evidence: the 1px-scroll regression failed before the motion change and
+  passed after; the disclosure CSSOM regression failed with the double escape and passed
+  after correction. Focused motion and Home navigation tests each pass 2/2.
+- [x] Fresh serialized `npm test`: **413/413 passed, zero failed or skipped** (303.19s).
+- [x] `npm run verify:build`: passed; canonical Svelte entry, 7 application assets,
+  GitHub Pages base `/Business-and-Finance-Club/`, and no backend connectors in the
+  public bundle. Nonfatal Svelte accessibility warnings remain in untouched
+  `BusinessPage.svelte` and `BottomSheet.svelte`.
+- [x] Independent follow-up review completed with no Critical, Important, or Minor
+  findings. Post-documentation `git diff --check` passed; the changes remain isolated to
+  the candidate branch and have not been merged into `main`.
+- [ ] Physical iOS/Android device review and actual assistive-technology checks remain
+  unperformed; see `QA_CHECKLIST.md`.

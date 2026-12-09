@@ -633,3 +633,13 @@ Scope: live-browser responsive QA plus the defects it surfaced. Owner review pen
 - **New — onboarding responsive sweep** (`86e24b5`): `tests/onboarding-responsive.test.mjs` walks the real 5-stage modal flow with a fresh profile at 320×700, 390×844, and 844×390, asserting no overflow, a viewport-fitting dialog, the 44 px touch floor (label-wrapped inputs measured through their label hit area), and named form fields, per stage.
 - **Verification**: full suite 406/406 (exit 0) at `44a9182` and exit 0 again at `86e24b5` with both sweeps included; `npm run verify:build` green at `2501279` and at `86e24b5`; focused look-studio/design-system/token tests 60/60; `npm audit` 0 vulnerabilities.
 - [ ] Owner review + Pixel 9a device pass still pending (checklist above).
+
+## Review-driven header/disclosure fixes — 2026-12-09 (isolated candidate branch)
+
+- [x] The independent review found that the header required 8px of upward travel before revealing. A regression now checks a 1px upward movement after the header hides; it failed before the fix and passes with immediate reveal on any upward scroll.
+- [x] The review also found that the open disclosure minus was double-escaped. A CSSOM regression asserts the parsed pseudo-element value; it failed against the old rule and passes with a single `\2212` escape.
+- [x] Focused checks: `node --test tests/motion-enhancements.test.mjs` — **2/2**; `node --test tests/overview-section-navigation.test.mjs` — **2/2**.
+- [x] Fresh `npm test` — **413/413 passed, 0 failed, 0 skipped** (303.19 seconds).
+- [x] Fresh `npm run verify:build` — passed; canonical Svelte entry, seven application assets, Pages base, and no-backend artifact checks. Nonfatal accessibility warnings are confined to untouched `BusinessPage.svelte` and `BottomSheet.svelte`.
+- [x] Follow-up independent review found no Critical, Important, or Minor findings; final post-documentation `git diff --check` passed. Keep this candidate unmerged from `main`.
+- [ ] Physical iOS/Android device review and screen-reader/assistive-technology testing were not performed; the existing owner device-review checklist remains open.
