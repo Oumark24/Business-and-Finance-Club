@@ -252,6 +252,11 @@ function sweepPage() {
     prevLevel = level;
   }
   if (headingSkips.length) problems.push({ kind: 'heading-order', detail: headingSkips.slice(0, 8) });
+  // No positive tabindex: it corrupts natural tab order (design-system rule).
+  const positiveTabindex = [...document.querySelectorAll('[tabindex]')]
+    .filter((el) => !el.closest('[hidden]') && Number(el.getAttribute('tabindex')) > 0)
+    .map((el) => `${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]} tabindex=${el.getAttribute('tabindex')}`);
+  if (positiveTabindex.length) problems.push({ kind: 'tabindex', detail: positiveTabindex.slice(0, 6) });
   return { route: document.documentElement.dataset.currentPage, problems, diagnostics };
 }
 
