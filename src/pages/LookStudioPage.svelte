@@ -609,24 +609,26 @@
     justify-items: start;
     padding: 10px 12px;
     border-radius: var(--look-radius, 16px);
-    border: 1px solid rgb(255 255 255 / 0.14);
-    background: rgb(255 255 255 / 0.05);
+    /* currentColor-based mixes keep the card affordance visible in the light
+       look mode too, where raw white-alpha would disappear on the surface. */
+    border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+    background: color-mix(in srgb, currentColor 5%, transparent);
     color: inherit;
     font: inherit;
     text-align: left;
     cursor: pointer;
     min-height: 44px;
   }
-  .look-palette-button:hover { border-color: rgb(255 255 255 / 0.3); }
+  .look-palette-button:hover { border-color: color-mix(in srgb, currentColor 32%, transparent); }
   .look-palette-swatches { display: flex; gap: 4px; }
   .look-palette-swatches span { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgb(0 0 0 / 0.25); }
   .look-exact-colors { margin-top: 4px; }
   .look-detail-card {
-    border: 1px solid rgb(255 255 255 / 0.12);
+    border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
     border-radius: var(--look-radius, 16px);
     padding: 4px 14px 14px;
     margin: 0 0 12px;
-    background: rgb(255 255 255 / 0.04);
+    background: color-mix(in srgb, currentColor 4%, transparent);
   }
   .look-detail-card > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; }
   .look-card-footer { margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; }
