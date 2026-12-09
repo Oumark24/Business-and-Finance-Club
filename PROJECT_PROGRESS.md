@@ -1,6 +1,6 @@
 # MH Orbs improvement progress
 
-Last updated: 2026-12-05 (resumed from the 2026-12-04 OpenCode session handoff)
+Last updated: 2026-12-09 (overnight automated QA cycle on branch `vibe/mh-orbs-approved-impl`)
 
 ## Assignment
 
@@ -132,12 +132,37 @@ Owner confirmation of this assumption is tracked in `blocker.md` (item 1).
 | 2026-12-05, tree as handed over | `npm run verify:build` | Passed (canonical Svelte entry, 5 assets, Pages base, no backend connectors) |
 | 2026-12-05, after final copy/CSS fixes | `npm test` (serialized) | **355/355 passed, 0 failed, 0 skipped** (299.4s), exit 0 |
 | 2026-12-05, after final copy/CSS fixes | `npm run verify:build` | Passed (canonical Svelte entry, 5 assets, Pages base, no backend connectors) |
+| 2026-12-09, branch `vibe/mh-orbs-approved-impl` (`4580b25`) | `npm test` (serialized, incl. the responsive overlap sweep) | Passed, exit 0 (suite size grew past 406 tests with the sweep passes) |
+| 2026-12-09, same tree | `npm run verify:build` | Passed (canonical Svelte entry, 7 application assets, Pages base, no backend connectors) |
 
 Interim note: the first post-fix rerun caught one banner-copy regression (a tested
 `/not shared or synced/i` phrase had been dropped from the rewritten sentence); the
 copy was corrected to "Information is not shared or synced with any other device or
 service." and the exact-final checks above were rerun clean. Evidence is also recorded
 in `QA_CHECKLIST.md` ("UI cohesion and mobile-first polish delivery", 2026-12-05).
+
+### Overnight automated QA cycle (2026-12-09, branch only)
+
+Small, independently verified fixes on `vibe/mh-orbs-approved-impl` (not on `main`):
+
+- Wrong-context boot toast: `.form-message` changes inside hidden pages opened every
+  visit with an irrelevant toast; hidden messages are now skipped (regression tested).
+- Look Studio light mode: palette buttons and detail cards used raw white-alpha
+  borders that vanished on light surfaces; now `color-mix`-based and visible in both
+  themes.
+- Landscape phones (~844×390): end-of-page clearance was width-capped at 760px, so at
+  max scroll the sticky Overview section nav parked under the sticky topbar; the
+  clearance is now `max-height`-based.
+- Heading order: Cash Flow, Investing, Profile, Savings, and Activity opened their
+  first panel with an h3 under the page h1; promoted to h2 with identical styling.
+- The responsive sweep (headless Chromium) now enforces: all routes × phone/small
+  phone/tablet/tablet-l/desktop/landscape-phone, admin route via persona switch, all
+  14 Look Studio presets, expanded + light states, Look Studio tabs, reduced motion,
+  no horizontal overflow, no control collisions, 44px touch floor, named controls,
+  heading order, and no positive tabindex.
+
+Human device review (Pixel 9a checklist in `QA_CHECKLIST.md`) is still pending with
+the owner; automated checks do not replace it.
 
 ## Known issues / limits
 
