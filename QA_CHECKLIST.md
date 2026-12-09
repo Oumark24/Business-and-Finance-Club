@@ -618,3 +618,14 @@ Automated tests do not replace this pass. Run after the branch is merged and the
   - [ ] One step of system font scaling: note any clipped labels.
 9. Reduced motion (optional)
   - [ ] System "Remove animations" on: drawer opens/closes without partial-animation glitches.
+
+## Overnight responsive & polish round — 2026-12-09 (branch `vibe/mh-orbs-approved-impl` only, not merged)
+
+Scope: live-browser responsive QA plus the defects it surfaced. Owner review pending; nothing merged to `main`.
+
+- **Live-browser responsive sweep** (`tests/responsive-overlap.test.mjs`, enforced): renders all portal routes at 320/390/820/1440 px in headless Chromium, hit-tests every interactive control, and asserts zero horizontal overflow, zero control collisions, a 44 px touch floor on touch viewports, and an accessible name on every control. Expanded states (all collapsibles open, dark + light look modes) and the three non-default Look Studio tabs are covered at phone and desktop. (`e2eb7fc`, `44a9182`, `1da4064`, `ed78307`)
+- **Fixed — wrong-context boot toast** (`44a9182`): the toast mirror reacted to form messages written into hidden pages during boot, so every visit opened with an irrelevant "This is a comparison only…" note covering the top of the screen. Messages inside `[hidden]` containers now update inline only; regression test added (`toast-feedback` 7/7).
+- **Fixed — invisible Look Studio palette cards in light mode** (`2501279`): color-tab palette buttons and exact-colors detail cards used raw white-alpha borders/fills that disappear on light surfaces; now derived from `currentColor` via `color-mix`, dark mode visually unchanged.
+- **Verified — GitHub Pages deep links**: `?page=` deep links (e.g. `/Business-and-Finance-Club/?page=cash-flow`) return 200 and the app boots to that page; routing is query-based, so no `404.html` fallback is required. Unknown *paths* 404 per GitHub Pages default and are never produced by the app.
+- **Verification**: full suite 406/406 (exit 0) at `44a9182`; `npm run verify:build` green at `2501279`; focused look-studio/design-system/token tests 60/60.
+- [ ] Owner review + Pixel 9a device pass still pending (checklist above).
