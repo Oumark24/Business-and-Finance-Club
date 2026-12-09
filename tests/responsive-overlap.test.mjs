@@ -188,6 +188,7 @@ function sweepPage() {
   };
   const collisions = [];
   const tinyTargets = [];
+  const unnamedControls = [];
   for (const { el, rect } of candidate) {
     if (rect.top < 0 || rect.left < 0 || rect.right > vw || rect.bottom > vh) continue;
     const cx = Math.min(Math.max(rect.left + rect.width / 2, 1), vw - 1);
@@ -200,11 +201,22 @@ function sweepPage() {
       if (controlOf.has(node)) { hitControl = node; break; }
     }
     if (hitControl === el) {
-      if (vw <= 480 && rect.width < 40 && rect.height < 40 && !el.closest('[aria-hidden="true"]')) {
+      if ((el.tagName === 'INPUT' || el.tagName === 'SELECT' || el.tagName === 'TEXTAREA')
+        && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby') && !el.getAttribute('title')
+        && !(el.labels && el.labels.length)) {
+        unnamedControls.push(`${labelOf.get(el)} (form field)`);
+      }
+      if (vw <= 480 && (rect.width < 44 || rect.height < 44) && !el.closest('[aria-hidden="true"]')) {
         tinyTargets.push(`${labelOf.get(el)} ${Math.round(rect.width)}x${Math.round(rect.height)}`);
+      }
+      if (el.tagName !== 'INPUT' && el.tagName !== 'SELECT' && el.tagName !== 'TEXTAREA'
+        && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby') && !el.getAttribute('title')
+        && !(el.textContent || '').trim() && !el.querySelector('img[alt]')) {
+        unnamedControls.push(labelOf.get(el));
       }
       continue;
     }
+    // Form fields: an associated <label>, aria-label, or title is required.
     if (hitControl && hitControl !== el && !el.contains(hitControl)) {
       // Transient pass-under is not a collision: a flow control covered by a
       // pinned bar (topbar, sticky section nav) is reachable at another
@@ -223,6 +235,7 @@ function sweepPage() {
   }
   if (collisions.length) problems.push({ kind: 'control-collision', detail: collisions.slice(0, 12) });
   if (tinyTargets.length) problems.push({ kind: 'touch-target', detail: tinyTargets.slice(0, 10) });
+  if (unnamedControls.length) problems.push({ kind: 'missing-name', detail: [...new Set(unnamedControls)].slice(0, 10) });
   return { route: document.documentElement.dataset.currentPage, problems, diagnostics };
 }
 
