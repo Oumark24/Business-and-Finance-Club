@@ -1,12 +1,12 @@
 # QA verification
 
-Last checked: 2026-12-13
+Last checked: 2026-12-14
 
 ## Live deployment checked for this pass
 
 - Live site: <https://oumark24.github.io/Business-and-Finance-Club/>
-- Deployment verified: commit `baa18f6552a645a3a6af510807ba42581eb14ade`, GitHub Actions run [49190074653](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/49190074653) — completed successfully.
-- The live page returns HTTP 200 with the expected title, manifest link, icons, and `robots: noindex, nofollow`.
+- Deployment verified: commit `934f924`, GitHub Actions run [49198269360](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/49198269360) — completed successfully.
+- The live deployment workflow completed successfully and published the verified `dist/` artifact.
 - Browser chrome uses navy `#080d18` in dark mode and `#f2f2f7` in light mode. There is no pure-black theme and no install UI.
 
 ## Verified product state
@@ -26,12 +26,9 @@ The Pages workflow runs the repository test suite and `npm run verify:build` bef
 
 On this tree:
 
-- Focused documentation checks: `admin-copy`, `shared-scenario-overview`, `design-system`, `nav-gestures`, and `pwa` — 48 tests passed, 0 failed.
-- `tests/mobile-savings-geometry.test.mjs` run alone — 41 tests passed, 0 failed.
+- `npm test` — 413 tests passed, 0 failed.
 - `npm run verify:build` — build and artifact check passed.
 - `git diff --check` — clean.
-
-A full local `npm test` run reported 390 passed and 5 failed. All five failures were in `tests/mobile-savings-geometry.test.mjs` and came from headless Chromium failing to expose DevTools during startup in that long run, not from product assertions. The same file passed completely when rerun alone, and the Pages workflow runs the suite on a fresh CI runner.
 
 ## Standing limits
 

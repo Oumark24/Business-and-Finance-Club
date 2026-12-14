@@ -1,6 +1,6 @@
 # Known limits and operating constraints
 
-Last updated: 2026-12-13
+Last updated: 2026-12-14
 
 These are standing limits of the approved live product, not open design or approval questions.
 

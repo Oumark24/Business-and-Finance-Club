@@ -16,22 +16,22 @@
       <button class="mh-segment__item" id="mh-ledger-tab-personal" type="button" role="tab" aria-selected="true" aria-controls="mh-ledger-panel-personal" tabindex="0" data-ledger-scope="personal">Personal</button>
       <button class="mh-segment__item" id="mh-ledger-tab-business" type="button" role="tab" aria-selected="false" aria-controls="mh-ledger-panel-business" tabindex="-1" data-ledger-scope="business">Business</button>
     </div>
-    <section class="mh-ledger-panel" id="mh-ledger-panel-personal" role="tabpanel" aria-labelledby="mh-ledger-tab-personal" tabindex="0">
+    <div class="mh-ledger-panel" id="mh-ledger-panel-personal" role="tabpanel" aria-labelledby="mh-ledger-tab-personal" tabindex="0">
       <dl class="mh-kpi-grid" aria-label="Personal balances">
         <div class="mh-kpi"><dt class="mh-kpi__label">Wallet balance</dt><dd class="mh-kpi__value tnum" id="mh-personal-wallet">—</dd><p class="mh-kpi__delta">Fictional Orbs · this browser</p></div>
         <div class="mh-kpi"><dt class="mh-kpi__label">Savings balance</dt><dd class="mh-kpi__value tnum" id="mh-personal-savings">—</dd><p class="mh-kpi__delta">Fictional Orbs · this browser</p></div>
       </dl>
       <h3 class="mh-receipt-heading">Recent personal activity</h3>
       <div class="mh-receipt-list" id="mh-personal-receipts"></div>
-    </section>
-    <section class="mh-ledger-panel" id="mh-ledger-panel-business" role="tabpanel" aria-labelledby="mh-ledger-tab-business" tabindex="0" hidden>
+    </div>
+    <div class="mh-ledger-panel" id="mh-ledger-panel-business" role="tabpanel" aria-labelledby="mh-ledger-tab-business" tabindex="0" hidden>
       <dl class="mh-kpi-grid" aria-label="Business balances and results">
         <div class="mh-kpi"><dt class="mh-kpi__label">Business cash</dt><dd class="mh-kpi__value tnum" id="mh-business-cash">—</dd><p class="mh-kpi__delta">Separate from your personal wallet</p></div>
         <div class="mh-kpi"><dt class="mh-kpi__label">Latest operating result</dt><dd class="mh-kpi__value tnum" id="mh-business-result">—</dd><p class="mh-kpi__delta" id="mh-business-result-month">No month posted</p></div>
       </dl>
       <h3 class="mh-receipt-heading">Monthly business receipts</h3>
       <div class="mh-receipt-list" id="mh-business-receipts"></div>
-    </section>
+    </div>
   </section>
   <section class="panel business-simulator" id="business-simulator" aria-labelledby="business-simulator-title">
     <div class="business-simulator-heading">

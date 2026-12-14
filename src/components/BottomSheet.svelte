@@ -112,7 +112,7 @@
   onkeydown={handleKeydown}
 >
   <button class="mh-sheet__scrim" type="button" aria-label="Close glossary definition" tabindex="-1" onclick={() => closeSheet()}></button>
-  <section
+  <div
     class="mh-sheet"
     bind:this={sheetElement}
     role="dialog"
@@ -129,5 +129,5 @@
     <footer class="mh-sheet__foot">
       <button class="btn btn-primary mh-sheet__button" type="button" onclick={() => closeSheet()}>Got it</button>
     </footer>
-  </section>
+  </div>
 </div>

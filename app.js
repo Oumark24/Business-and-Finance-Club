@@ -2924,8 +2924,7 @@ function onBusinessSubmit(event) {
     return;
   }
 
-  // TODO Task 9 is owner-blocked: there is no approved launch-review workflow yet,
-  // so a plan submission is saved as an unlaunched draft and never charges Orbs.
+  // Without an owner-approved launch-review workflow, submissions remain drafts.
   state.member.businessDraftPlan = plan;
   businessDraft = plan;
   businessDraftMemberId = state.member.id;
