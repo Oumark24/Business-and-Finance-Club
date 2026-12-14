@@ -12,6 +12,10 @@ node_modules/
 # Local verification worktrees
 .worktrees/
 
+# Local agent artifacts and transcripts
+/.vibe/
+/handoff.md
+
 # Generated build and test artifacts
 dist/
 coverage/
