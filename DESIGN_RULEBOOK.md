@@ -1,18 +1,18 @@
 # MH Orbs Design Rulebook
 
-**Status:** Owner-approved design authority for future MH Orbs interface work.
-**Related documents:** `DESIGN_DECISIONS_60.md` preserves the owner's answers; `DESIGN.md` translates them into implementation guidance; `src/styles/tokens.css` supplies the shared token API.
+**Status:** Owner-approved design authority for MH Orbs interface work.
+**Related documents:** `DESIGN.md` translates this rulebook into implementation guidance; `src/styles/tokens.css` supplies the shared token API.
 
 ## Authority and conflict resolution
 
-This is the highest-level design authority for MH Orbs. The original questionnaire and its explanations are the source of the owner's preferences; the three owner clarifications recorded separately in `DESIGN_DECISIONS_60.md` resolve the specific conflicts they address. `DESIGN.md` and the codebase must implement this rulebook, not quietly redefine it. Existing behavior and architecture are compatibility constraints to preserve unless a separately authorized implementation change says otherwise; they are not a reason to describe a known mismatch as already fixed.
+This is the highest-level design authority for MH Orbs. `DESIGN.md` and the codebase must implement this rulebook, not quietly redefine it. Existing behavior and architecture are compatibility constraints to preserve unless a separately authorized implementation change says otherwise; they are not a reason to describe a known mismatch as already fixed.
 
 Resolve design conflicts in this order: preserve user data, accessibility, privacy, performance, and existing product functionality; follow explicit owner decisions and clarifications; follow this rulebook; use `DESIGN.md` for implementation detail; then make the smallest documented design judgment that remains. If a conflict cannot be resolved without removing a feature, changing data behavior, or weakening accessibility, stop and ask the owner. Record intentional deviations and their tradeoffs.
 
 ## Non-negotiable rules
 
 1. **Design for context, not uniformity.** Every page and component must serve a named user task. Reuse the MH Orbs foundations and component families, but do not force pages into one dashboard, card, color, density, or motion template. Every variation must have a reason tied to purpose, importance, content, or interaction.
-2. **Preserve the product.** MH Orbs is an existing, unfinished application—not a disposable concept. Do not remove working features, rewrite onboarding, break navigation or routes, replace Look Studio, or change the app architecture merely to make the visuals uniform. Keep existing detailed tools available when moving them into their own section or progressive disclosure.
+2. **Preserve the product.** MH Orbs is a live, approved application—not a disposable concept. Do not remove working features, rewrite onboarding, break navigation or routes, replace Look Studio, or change the app architecture merely to make the visuals uniform. Keep existing detailed tools available when moving them into their own section or progressive disclosure.
 3. **Make the home screen a useful overview.** Put current balance, key progress, recent activity, and a few small previews first. Detailed cash-flow, career, housing, and simulation tools belong in focused sections/pages or progressive disclosure, not an all-features home catalogue.
 4. **Use solid-first surfaces.** Opaque, layered navy/blue-gray/graphite surfaces are the default foundation. Use selective glass only where translucency clarifies depth or focus. Liquid Glass is an optional Look Studio preset, never a requirement for every panel or the whole product. Every translucent surface needs a legible solid fallback and must honor reduced-transparency preferences.
 5. **Use color with roles.** The shared palette includes blue, violet, teal, and amber; use them deliberately for brand and feature identities. Keep positive, negative, warning, and informational states semantically distinct. A feature color is not a status color. Never communicate status, selection, or chart meaning by color alone.
@@ -45,7 +45,7 @@ Resolve design conflicts in this order: preserve user data, accessibility, priva
 
 ### Typography and geometry
 
-- Use the existing DM Sans/system UI stacks and mono stack; do not add a font dependency without explicit need. Use tabular numerals for balances, dates, and aligned numeric comparisons.
+- Use the existing Manrope display/financial faces, DM Sans interface face, system-sans option, and mono stack; do not add a font dependency without explicit need. Use tabular numerals for balances, dates, and aligned numeric comparisons.
 - Use the existing type and spacing scale first. Display sizes are reserved for a small number of important values. Keep body copy comfortably readable and use concise, scannable labels.
 - Let shape serve function: compact controls may be tighter, progress and identity elements may be rounded, and analytical tables can be square-edged. Do not make mixed geometry random; each variation should reinforce grouping or purpose.
 

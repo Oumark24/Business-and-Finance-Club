@@ -1,81 +1,114 @@
 # MH Orbs Product Scope
 
-`PRODUCT.md` is the stable purpose and project boundary. This document is the detailed agreement for the next frontend increments. `docs/archive/TODO.md` records the completed sequential implementation queue and O1 handoff.
+`PRODUCT.md` defines the product purpose and principles. This document records what the approved app ships and what remains explicitly out of scope.
 
-## What we are building
+## Product boundary
 
-Build MH Orbs as a real Business & Finance Club platform with a substantial learning simulation—not a demo-only product. Preserve the current Svelte/Vite app and its Overview, Savings, Investing, Business, Activity, Profile, Admin, and Look Studio pages. Students should be able to use it between meetings to make choices, explore trade-offs, learn core concepts, and see their fictional circumstances change.
+MH Orbs is a browser-local learning simulation and club-tools frontend. It uses fictional NYC lives, fictional money, and fictional market activity. It is not an accounting system, brokerage, bank, payroll service, or shared club database.
 
-The simulation centers on a fictional 19–20-year-old college student living in NYC. Individual lives can differ in whether the student was born in the city or moved there, family dynamics, starting resources, neighborhood interests, career lens, choices, opportunities, and random life events. Those differences should allow realistic paths from very poor to very wealthy, without stereotyping people or promising a particular career or salary. Keep all financial values and rules clearly fictional.
+## Routes and pages
 
-## Learning and simulation requirements
+Pages use the query parameter `?page=` with these IDs:
 
-- **Personal finance:** Teach income, expenses, cash flow, saving, reserves, investment risk, assets, liabilities, borrowing, and trade-offs using fictional amounts.
-- **Business:** Support student-run fictional product and service businesses, business planning, operating costs, revenue, and eventually a peer marketplace. The current one-business simulator and local idea form are starting points, not the finished market.
-- **Markets and scale:** A student's personal life/account remains individual. Related simulation activity may connect across personal, neighborhood, borough, NYC, and broader-market scales. Do not represent today's browser-local records as connected across participants or devices.
-- **Jobs and opportunities:** Include age-appropriate work and opportunities as part of the fictional life. Use career paths and choices; do not guarantee specific careers, salaries, or employment.
-- **Events and agency:** Choices matter, while luck and random life events can change circumstances. Outcomes should be understandable and replayable enough for learning. Do not invent the overall turn cadence: an explicit manual one-month advance exists today, but the future rules for time advancement, shared state, and between-meeting activity remain open.
-- **Three approved goals (use these, not substitutes):** (1) positive monthly cash flow after scenario bills; (2) a reserve equal to one month of those bills; and (3) an income-drop/cost-increase stress test that shows how the shortfall changes. The stress test may remain an estimate and must not silently change balances.
-- **Approvals:** Ordinary student-to-student trades do not require admin approval. Build realistic review for consequential or exceptional actions such as business launches, loans, high-value assets, and investment moves. Keep thresholds, action categories, reviewer rules, and any limits on who can approve open until explicitly decided; do not silently invent a universal dollar cutoff.
+| Page | Route | Purpose |
+|---|---|---|
+| Overview | `overview` | Balance-first Home, recent activity, area previews, shared scenarios, budget stress test, wallet actions. |
+| Monthly cash flow | `cash-flow` | Jobs, career courses, housing, rent, bills, taxes, and manual month advancement. |
+| Savings | `savings` | Savings goals, progress, and a contribution planner. |
+| Investing | `investing` | Fictional classroom market, practice assets, trades, and portfolio views. |
+| Business | `business` | Business planning, monthly P&L, ledger, and untradable drafts. |
+| Activity | `activity` | Browser-local simulation activity. |
+| Profile | `profile` | Learning profile, setup status, progress, and fictional wealth summary. |
+| Look Studio | `look-studio` | Appearance presets, page overrides, and theme controls. |
+| Club administration | `admin` | Local roster, aggregate simulation insights, and safety settings. |
 
-## Identity, onboarding, and privacy
+`overview` is the default. Unknown or repeated `page` values fall back to Overview.
 
-- The development roster stays blank. At launch, an admin-managed roster of about 30–35 real participants is the planning target. Keep the real-identity-to-pseudonym mapping private to authorized admins.
-- The intended launch sequence is calm and personal: after a future secure identity match, create an in-app pseudonym, then choose learning goals, NYC neighborhood interests (never an exact address), a career lens, and appearance/theme. Save progress, reopen the last profile, and provide visible profile-switch and reset controls.
-- The current public app has no authentication, backend, shared storage, or secure admin permissions. Its required onboarding is for fictional local practice profiles only; it does not select or verify a real participant. Do not collect, store, or simulate a secure real-identity mapping in browser storage. Until a later backend phase, keep the real roster empty. Real-identity selection and private mapping are future backend-dependent requirements, not promises that the current frontend can securely deliver them.
-- The user is considering code-based identity verification and allowing pseudonym changes. Neither is settled; validate them before implementation.
-- Store no real financial details or other sensitive personal data in the simulation. Local role selection is not authorization. Clearly state that browser-local data can be read or changed by anyone using the same browser profile.
-- Reset/switch behavior must be visible, tested, and non-destructive to unrelated appearance settings. The intended reset contract preserves saved scenario plans and Look Studio preferences.
+## Navigation
 
-## Analytics and sharing
+Desktop and tablet use the persistent side navigation. Mobile uses an overlay drawer that sits above a stationary app shell with a dimming scrim.
 
-Students may inspect their own simulation data and progress. A local admin-only aggregate-insights panel exists in the current app; it summarizes only fictional profiles in this browser. This is a client-side interface boundary, not secure authorization or shared class data. Whole-class analytics remain unavailable across participants/devices and require the later backend and server-side permissions.
+- The drawer opens from a horizontal edge swipe or the labeled top-left navigation toggle.
+- The swipe band starts inside a safe left margin and may begin up to about 45% of the viewport width.
+- The drawer closes with its labeled **Close menu** button, an outside tap, Escape, or a completed destination change.
+- The bottom navigation contains Home, Savings, Invest, and Activity. It does not contain a More control.
 
-**Coordinator proposal — pending owner approval:** default the student view to personal progress only, with no peer ranking. If comparative or cohort context is later offered, make it anonymous and optional. Do not present this proposal as already approved.
+## Simulation scope
 
-## Current implementation snapshot (verified against source and tests; see dated evidence in `docs/archive/PROJECT_AUDIT.md` and `QA_CHECKLIST.md`)
+The simulation includes:
 
-The current app is a public, no-login Svelte 5/Vite frontend hosted on GitHub Pages. `src/AuthenticatedApp.svelte` provides the app shell, notice banner, and persistent navigation around the eight existing product pages. Student practice profiles must complete and locally save the five-stage setup before any non-Overview route opens. An incomplete profile remains on Overview with the native onboarding modal open; the `test-admin` fixture bypasses student setup, while the ordinary Admin-role route check still applies. The Vite base is `/Business-and-Finance-Club/`.
+- deterministic fictional student lives, opportunities, and life events;
+- monthly income, bills, taxes, rent, and manual month advancement;
+- jobs, career courses, payroll milestones, and work choices;
+- savings goals, contributions, and interest;
+- fictional market assets, practice trades, and portfolio accounting;
+- rent-versus-buy, mortgage, and property equity models;
+- one local business plan with a monthly P&L, ledger, and draft launch;
+- a fictional wealth summary;
+- a read-only income-drop and cost-increase stress test;
+- three shared learning scenarios with profile-specific choices, opportunities, and saved progress.
 
-`app.js` is the current browser-local controller and main simulation state. It seeds five explicitly fictional local practice personas, while the separate public roster in `src/features/public-roster/store.js` starts empty and stores only public aliases and club roles in local storage. Keep these two concepts separate: seeded fictional fixtures do not mean the club roster is populated.
+All values and outcomes are fictional. The app does not fetch live prices or provide financial advice.
 
-Existing code includes:
+## Onboarding and profiles
 
-- A required five-stage onboarding flow and its existing schema-v1 store (`src/components/OnboardingWelcome.svelte`, `src/features/onboarding/store.js`). It guides students through Welcome, Personalization, Goals and interests, Preferences, and Review. The native modal blocks Escape while setup is incomplete; there is no Skip action. Profile-scoped progress can resume, and access remains fail-closed until completion is confirmed in local storage. If storage fails, the interface labels the draft unsaved and offers a retry without unlocking routes. The explicit `test-admin` fixture bypasses the student flow. User-created `practice-*` profiles share their ID with the local simulation member. Onboarding writes the alias and preferences to the **active canonical practice profile** (Task 14, `707ce5a`), offers the three exact approved finance goals and persists them per profile (Task 15, `8650b47`), and sends appearance selections through the existing Look Studio path (Task 16, `4e352fc`). The flow preserves those contracts without changing the store schema.
-- Three shared educational prompts with per-ID choices, profile-specific opportunities/twists, and local progress (`src/sim/shared-scenarios.js`, `src/pages/OverviewPage.svelte`). The save action now requires both the first-step choice and the opportunity response; saving records scenario progress only and does not change wallet, savings, or activity. This is not yet a complete individual life history or a shared economy.
-- A manual monthly household model with fictional jobs, career courses and visible payroll/course milestones, borough rents, housing types, taxes, food, transit, utilities, savings interest, and month settlement (`src/sim/monthly-economy.js`).
-- A read-only pay-cut/bill-increase stress calculation and Overview controls (`src/sim/budget-stress.js`).
-- Savings goals and a contribution planner; fictional assets/trades; rent-versus-buy and mortgage/property equity; business planning with a monthly P&L; and a local wealth summary (`src/sim/savings-planner.js`, `src/sim/investing-economy.js`, `src/sim/property-economy.js`, `src/sim/small-business.js`, `src/sim/wealth-economy.js`). New business plans stay as **unlaunched drafts**: no setup or permit Orbs are charged and drafts cannot trade until the owner-approved launch-review workflow exists (Task 13, `eb9c8f5`).
-- Responsive navigation, a local alias/role roster, and a customizable Look Studio. The Admin roster explicitly says Member, Officer, and Treasurer are labels only and do not grant permissions.
-- Standard PWA metadata and browser-native install controls remain available, but the app intentionally provides no install banner, `beforeinstallprompt` interception, Add to Home Screen guidance, or install interstitial (§1.7.6 #8). This does not add a native wrapper, account, backend, or cross-device data sync. The broader PWA audit and remaining checks are recorded in `docs/archive/PROJECT_AUDIT.md`.
+Student practice profiles must complete and save the five-stage setup before any non-Overview page opens:
 
-**Reset handling (resolved 2026-12-02/03):** The normal confirmed/cancelled reset paths were fixed in Task 1 (commit `c95c444`). Task 20 (`d061833`) added failure-injection coverage and made partial failures non-destructive: every store's real fate is attempted and reported, surviving records are never overwritten, and a refused simulation key keeps protected mode; `710474c` ends protected mode when the simulation key actually clears. Regression tests live in `tests/controller-navigation.test.mjs`.
+1. Welcome
+2. Personalization
+3. Goals and interests
+4. Preferences
+5. Review
 
-The current tests cover the listed models, UI contracts, browser-local behavior, and static-build rules. Tasks 2–8, 10, and 11 added deterministic fictional life backgrounds and events, per-profile learning-goal calculations, fictional NYC market indicators, fixture purchases, pending loan requests, local admin aggregates, and resumable onboarding. The post-audit frontend queue Tasks 13–24 was completed (2026-12-03): business drafts stay untradable and uncharged (Task 13); onboarding uses the active canonical profile (14); the three approved goals are offered and persisted (15); onboarding appearance reaches Look Studio (16); practice-market purchases are balanced and atomic across buyer, shared seller ledger, history, and activity (17, hardened by an internal stock guard in `applyMarketSale`, `8643eb1`); the mobile drawer has keyboard/screen-reader and gesture access with focus return (18, focus fix `18aea98`); deterministic opportunities use fictional NYC context (19); reset failures are non-destructive (20); life events preview their signed Orb impact and projected wallet without clamping (21); Admin and manifest wording is accurate (22). Tasks 23–24 recorded release QA evidence at the current SHA and performed reference-audited cleanup. Task 25 introduced the guided five-stage flow; Task 29 now requires its persisted completion before non-Overview portal access. See the dated evidence in `docs/archive/PROJECT_AUDIT.md` and `QA_CHECKLIST.md`. Task 9 remains blocked on owner policy decisions. Shared/cross-device state, secure identity mapping, server-side authorization, and live-market connections remain later-phase work.
+While a profile is incomplete, the native modal blocks Escape and offers no Skip action. Progress is profile-scoped and resumable. If storage fails, the draft is marked unsaved and routes stay locked. The `test-admin` fixture bypasses student onboarding.
 
-## Technical and delivery constraints
+A completed profile can reopen **Edit setup** on Overview. **Profile and data options** provides profile switching, a new practice profile, saved-setup recovery, and **Reset this browser’s data**. Reset preserves saved scenario plans and Look Studio settings.
 
-- Frontend-only roadmap: do not add or connect a backend, database, hosted service, real account system, real-money movement, live market API, or remote submission in these tasks.
-- Keep models small and explicit, with a clean persistence boundary that can later be replaced by a backend adapter. Preserve existing data where practical; add migrations only when required and test them.
-- Do not restart or broadly rewrite `app.js` just for architectural neatness. Extract only the boundaries needed to deliver the next task safely.
-- Keep the product on GitHub Pages; do not switch hosting. Keep the existing base path, UI direction, accessibility, mobile behavior, and Lucide icon family.
-- Use a free/no-recurring-cost AI direction if AI is researched later, but no AI provider is approved and no AI is required for this frontend increment. Provide useful deterministic behavior without an API key.
-- Every task should remain independently reviewable, buildable, and pushable, with focused tests. Broader checks run at sensible milestones; do not skip essential verification.
-- Real-Chromium test files run sequentially through `npm test` because parallel browser processes can contend for DevTools targets on CI runners. This is test infrastructure only and does not change the product scope.
-- Work on `main`, one task and one meaningful commit at a time. O1 is the sole writer in this phase. Do not have multiple agents edit/push the shared working tree concurrently. Revisit a coordinated multi-agent workflow only after the owner returns to that discussion.
-- A push to `main` invokes the existing GitHub Pages workflow. Leave that workflow unchanged; do not manually dispatch it or treat it as part of the task. The owner handles live-site testing and any workflow follow-up.
+The separate club roster starts blank, accepts public aliases and club roles only, and never becomes a real participant roster without a secure backend decision.
 
-## Open decisions — do not silently settle
+## Appearance
 
-1. Whether/how game time advances beyond the current manual one-month control, and which state is individual versus connected.
-2. Code-based identity verification details; whether pseudonyms may later be changed; real identity and roster data handling under a secure backend.
-3. Exact role permissions, approval categories, and thresholds for loans, business launches, high-value assets, and investment moves.
-4. How individual histories connect to fictional market layers and what data is visible across those layers.
-5. The coordinator's student analytics proposal (personal-only by default, no ranks; optional anonymous comparisons) requires owner approval before product decisions depend on it.
-6. AI provider/architecture and a sustainable no-recurring-paid-API approach.
-7. Exact content distributions and narrative examples for origin, family dynamics, starting financial class, and random events. Keep varied and respectful; escalate choices that change the approved product direction.
-8. Backend stack, authentication, security/privacy model, and deployment architecture. These belong to a later, separately approved phase.
+Look Studio owns appearance after onboarding.
 
-## Order-of-magnitude effort estimate
+- 14 presets are available. Solid-first **Minimalism** is the default.
+- Liquid Glass is an optional preset, not the default.
+- Dark, light, and system modes are supported.
+- Global choices persist across pages; page-specific overrides stay scoped to their page and merge over global preferences.
+- Preferences use the existing local storage key and schema; do not rename IDs or break saved preferences.
 
-The earlier **40–85 focused-hour frontend estimate** predates completion of Tasks 1–12 and is superseded; do not use it as a remaining-work estimate. Re-estimate from the post-roadmap follow-up queue in `docs/archive/PROJECT_AUDIT.md` if useful. The earlier **40–80+ hour backend range** was only an order-of-magnitude placeholder. Backend, authentication, secure identity mapping, shared transactions, and server authorization remain a separate phase and must be estimated after the owner chooses the stack and policies.
+## Admin
+
+The Admin page provides:
+
+- a browser-local club roster editor;
+- an aggregate-insights panel limited to fictional profiles in this browser;
+- local-only safety and settings guidance;
+- module descriptions that separate fictional simulation models from real club services.
+
+The roster and insights are not secure authorization and are not shared across devices.
+
+## Data and privacy
+
+- No login, account, backend, shared database, or remote data API.
+- No cross-device sync and no real-money movement.
+- Browser storage can be read or changed by anyone using the same browser profile.
+- Local roles are labels, not permissions.
+- Collect no legal names, contact details, student IDs, financial account data, or exact addresses.
+- The app provides no install banner or install instructions; browser-owned install controls are outside the app.
+
+## Delivery constraints
+
+- Keep the Svelte 5/Vite architecture and GitHub Pages host.
+- Keep `/Business-and-Finance-Club/` as the base path.
+- Preserve existing routes, storage contracts, and accessibility behavior.
+- Verify changes with `npm test`, `npm run verify:build`, and `git diff --check`.
+- Do not add a backend, authentication, live market connection, or real-money feature without a separate approved scope.
+
+## Out of scope
+
+- shared accounts, server-side permissions, and real identity mapping;
+- real banking, payments, brokerage, payroll, tax, or rent services;
+- live market data or investment advice;
+- cross-device sync or shared class analytics;
+- install promotion or a native wrapper;
+- ranking or comparative student analytics across real participants.

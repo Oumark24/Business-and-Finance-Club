@@ -1,33 +1,35 @@
 # MH Orbs — Business & Finance Club
 
-MH Orbs brings student and club tools together with a local finance-learning simulation. Its established Overview, Savings, Investing, Business, Activity, Profile, Admin, and Look Studio screens remain available, with simulation actions saved in the browser.
+MH Orbs is a fictional, browser-local Business & Finance Club learning app with an NYC-focused personal finance simulation. The approved live site is:
 
-## Documentation
+<https://oumark24.github.io/Business-and-Finance-Club/>
 
-Current documents:
+## What the app includes
 
-- [`PRODUCT.md`](PRODUCT.md) — stable product purpose and constraints.
-- [`SCOPE.md`](SCOPE.md) — detailed agreement, current state, and open decisions.
-- [`DESIGN_RULEBOOK.md`](DESIGN_RULEBOOK.md) — highest-level visual authority.
-- [`DESIGN_DECISIONS_60.md`](DESIGN_DECISIONS_60.md) — recorded owner design answers.
-- [`DESIGN.md`](DESIGN.md) — implementation guidance for the design system.
-- [`blocker.md`](blocker.md) — open owner decisions and environment limits.
-- [`QA_CHECKLIST.md`](QA_CHECKLIST.md) — dated verification evidence log.
-- [`docs/README.md`](docs/README.md) — full documentation index.
+- **Overview** — a balance-first Home with recent activity, area previews, shared learning scenarios, a budget stress test, and wallet actions.
+- **Monthly cash flow** — fictional jobs and career courses, housing and rent, household bills, taxes, and manual month advancement.
+- **Savings** — savings goals, progress, and a contribution planner.
+- **Investing** — a fictional classroom market with practice assets, trades, and portfolio views.
+- **Business** — business planning, a monthly P&L, a ledger, and untradable draft launches.
+- **Activity** — a local record of simulation actions and results.
+- **Profile** — the active learning profile, setup status, learning progress, and a fictional wealth summary.
+- **Club administration** — a separate browser-local roster, aggregate simulation insights, and local-only safety settings.
+- **Look Studio** — appearance controls with 14 presets, page-level overrides, and dark, light, and system modes. The default preset is solid-first Minimalism.
+- **Onboarding** — a required five-stage setup for student practice profiles: Welcome, Personalization, Goals and interests, Preferences, and Review.
 
-Historical records live in [`docs/archive/`](docs/archive/): the completed build queue (`TODO.md`), the 2026-12-02 source audit (`PROJECT_AUDIT.md`), and the superseded working progress log (`PROJECT_PROGRESS.md`). They are kept for traceability and are not current instructions.
+## Local-only by design
 
-## Current local learning-simulation limits
+The app has no login, account system, connected database, backend service, remote data API, shared records, real money, or live market connection. Everything runs in the browser.
 
-Fictional profiles, balances, prices, and activity belong to the learning simulation, not the club roster. The roster is separate, starts blank in each browser, and accepts only public aliases and club roles. Roster entries stay in that browser; nothing syncs or reaches other members. This static Pages site has no sign-in or access control, and browser storage is not secure account storage: anyone using the same browser profile can read or change it. Local role selection does not grant real permissions. Do not enter personal or financial information. **Reset simulation data** restores the initial simulation while preserving saved scenario plans and Look Studio settings.
+- Simulation balances, profiles, progress, and activity stay in this browser and do not sync across devices.
+- The club roster is separate from the fictional simulation profiles. It starts blank and stores only public aliases and club roles in this browser.
+- Local role selection is a label only. It grants no real permissions.
+- Browser storage is not secure account storage; anyone using the same browser profile can read or change it.
+- Do not enter legal names, contact details, student IDs, financial account data, or exact addresses.
 
-The reset confirmation matches the tested behavior: **Reset simulation data** clears both the simulation store and the separate roster key, with cancel keeping both stores. Failure-injection coverage is in place (`tests/controller-navigation.test.mjs`): if browser storage refuses removals, the reset reports exactly what was cleared and what was refused, never overwrites surviving records, and keeps protected mode until the simulation key actually clears.
+**Reset simulation data:** open **Edit setup** on Overview, then **Profile and data options → Reset this browser’s data**. Saved scenario plans and Look Studio settings are kept.
 
-## Required student onboarding
-
-Student practice profiles must complete and save the five-stage setup—Welcome, Personalization, Goals and interests, Preferences, and Review—before opening any portal page beyond Overview. While the active profile is incomplete, onboarding stays in a native modal dialog; Escape cannot dismiss it and there is no Skip action. The `test-admin` fixture bypasses student setup.
-
-Setup asks for a nickname or pseudonym and learning choices, NYC borough/neighborhood interests, career lenses, and appearance preferences. Progress and drafts are tied to the active fictional profile in this browser and can be resumed. It does not ask for legal identity, contact details, an exact address, or personal financial details. If browser storage rejects or cannot confirm a save, the interface marks the draft unsaved and offers a retry; the profile remains gated until completion is confirmed in local storage. Unsaved choices last only for the current visit. Browser data is not secure or synced across devices.
+There are no install banners or install instructions. If a browser exposes its own install or **Add to Home Screen** control, that control is browser-owned, and installing does not sync browser-local learning data.
 
 ## Run locally
 
@@ -40,20 +42,23 @@ npm run verify:build
 npm run dev
 ```
 
-The `npm test` script runs test files sequentially because multiple suites launch real headless Chromium; this avoids DevTools target contention on CI runners without skipping browser coverage.
+`npm test` runs test files sequentially because several suites launch real headless Chromium, which avoids DevTools target contention on CI runners.
 
-GitHub Pages remains the primary host, with `/Business-and-Finance-Club/` as the Vite base path. The static workflow builds and tests the canonical root app before publishing the `dist/` artifact.
+GitHub Pages is the host, with `/Business-and-Finance-Club/` as the Vite base path. The static workflow builds and tests the app before publishing the `dist/` artifact.
 
 ## Project structure
 
 - `src/` — Svelte shell, product pages, navigation, design system, and Look Studio.
-- `app.js` — local state, persistence, routes, and interactive operations.
-- `src/features/look-studio/` — appearance settings and saved looks, persisted separately in local storage.
-- `scripts/check-build-artifact.mjs` — verifies the Pages base and rejects backend connector references in the published bundle.
-- `tests/` — route, local interaction, UI contract, Look Studio, and build-artifact checks.
+- `app.js` — local state, persistence, routes, and interactive simulation operations.
+- `src/features/look-studio/` — appearance presets and saved looks, persisted separately in local storage.
+- `scripts/check-build-artifact.mjs` — verifies the Pages base path and rejects backend connector references in the published bundle.
+- `tests/` — route, simulation, UI contract, accessibility, Look Studio, browser, and build-artifact checks.
 
-The current app has no login, connected database, backend service, or remote data API. The roster editor stores aliases and roles only in this browser; shared club records require a future, separately planned backend increment.
+## Documentation
 
-## Open MH Orbs
-
-MH Orbs is a GitHub Pages web app, not a native iOS or Android app. Open it in your mobile browser; the app does not show install banners or instructions. If your browser provides its own install or **Add to Home Screen** control, that control is browser-owned and installing does not sync browser-local learning data between browsers or devices. Do not enter personal or financial information.
+- [`PRODUCT.md`](PRODUCT.md) — product purpose, users, and principles.
+- [`SCOPE.md`](SCOPE.md) — shipped scope and explicit boundaries.
+- [`DESIGN_RULEBOOK.md`](DESIGN_RULEBOOK.md) — visual authority and non-negotiable design rules.
+- [`DESIGN.md`](DESIGN.md) — design implementation guidance and token usage.
+- [`blocker.md`](blocker.md) — known limits and operating constraints.
+- [`QA_CHECKLIST.md`](QA_CHECKLIST.md) — current verification evidence.

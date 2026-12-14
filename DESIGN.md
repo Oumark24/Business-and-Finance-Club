@@ -1,18 +1,18 @@
 # MH Orbs implementation design specification
 
-**Authority:** Implement the rules in [`DESIGN_RULEBOOK.md`](DESIGN_RULEBOOK.md). The complete owner questionnaire is preserved in [`DESIGN_DECISIONS_60.md`](DESIGN_DECISIONS_60.md). This document explains how those decisions fit the existing app and its CSS architecture.
+**Authority:** Implement the rules in [`DESIGN_RULEBOOK.md`](DESIGN_RULEBOOK.md). This document explains how those rules fit the app and its CSS architecture.
 
 ## Product identity and design intent
 
 MH Orbs combines a sophisticated, dark editorial foundation with expressive fintech energy. It should feel premium, intelligent, young, energetic, and distinctive—not like corporate banking or a childish student app. The identity comes from deep midnight-blue backgrounds, measured blue/violet/teal/amber accents, purposeful typography, layered solid surfaces, and selective gradients. The product is context-dependent but never arbitrary: every variation must have a reason in page purpose, information importance, content, or interaction.
 
-This is a live, unfinished product, not a static concept. Keep existing functionality, routes, onboarding, app architecture, Look Studio customization, and local persistence. The app is currently browser-local and uses fictional learning data; interface language and visualizations must not imply real account connectivity or financial advice.
+This is the approved live product, not a static concept. Keep existing functionality, routes, onboarding, app architecture, Look Studio customization, and local persistence. The app is browser-local and uses fictional learning data; interface language and visualizations must not imply real account connectivity or financial advice.
 
 ## Foundation and current implementation boundary
 
 `src/main.js` loads `src/styles/tokens.css` first, then the modular product styles. Keep that import order and use the existing Svelte 5/Vite architecture. Do not create a parallel theme engine, change the Look Studio storage schema, or add dependencies to support the design system.
 
-The shared base is dark-first, using deep navy rather than pure black. Light mode is a deliberately layered neutral palette—not an inversion. Keep these three facts distinct: **design-system default:** the CSS token defaults are solid-first, and regular panels plus the `--surface` compatibility alias resolve to solid surfaces; **optional preset:** Liquid Glass remains available in Look Studio for deliberate selection; **current runtime behavior:** `src/features/look-studio/catalog.js` defines `DEFAULT_STYLE_ID = 'minimalism'`, and `DEFAULT_PREFERENCES` in `store.js` uses that ID, so new/default runtime preferences select solid-first Minimalism (aligned with the approved direction by commit `72042cb` while preserving all 14 existing style IDs, the preference schema/key, and existing saved preferences).
+The shared base is dark-first, using deep navy rather than pure black. Light mode is a deliberately layered neutral palette—not an inversion. Keep these three facts distinct: **design-system default:** the CSS token defaults are solid-first, and regular panels plus the `--surface` compatibility alias resolve to solid surfaces; **optional preset:** Liquid Glass remains available in Look Studio for deliberate selection; **current runtime behavior:** `src/features/look-studio/catalog.js` defines `DEFAULT_STYLE_ID = 'minimalism'`, and `DEFAULT_PREFERENCES` uses that ID, so new and default preferences select solid-first Minimalism while preserving all 14 style IDs, the preference schema/key, and existing saved preferences.
 
 ## Color roles
 
@@ -35,7 +35,7 @@ Static token compatibility check: `tokens.css` supplies semantic color roles wit
 
 ## Typography and numeric data
 
-Keep the bundled variable DM Sans and the current system-sans option; retain the mono stack for code, identifiers, and tabular numeric data. Use the existing scale: `--font-size-xs` through `--font-size-display`, with tight heading leading and comfortable body leading. Use expressive sizes for a small number of featured balances, progress milestones, and headlines; do not inflate every page title. Align financial figures with tabular numerals and distinguish an amount from its period, label, and change direction. Supporting text stays readable and solid-colored—never rely on gradient text for hierarchy.
+Keep the bundled Manrope display and financial faces, the DM Sans interface face, and the system-sans option; retain the mono stack for code, identifiers, and tabular numeric data. Use the existing scale: `--font-size-xs` through `--font-size-display`, with tight heading leading and comfortable body leading. Use expressive sizes for a small number of featured balances, progress milestones, and headlines; do not inflate every page title. Align financial figures with tabular numerals and distinguish an amount from its period, label, and change direction. Supporting text stays readable and solid-colored—never rely on gradient text for hierarchy.
 
 ## Gradients, lighting, geometry, and elevation
 
@@ -68,7 +68,7 @@ Use a glanceable overview chart at Home, analytical views where comparison matte
 
 Onboarding remains the first point where a practice profile chooses its initial appearance (currently a night/day mode and accent). Treat that choice as a one-time seed of the initial appearance settings. Afterward, Look Studio is the single owner of appearance: global choices persist across page changes, while intentional page-specific overrides remain scoped to their page and merge over global preferences. Profile may display the chosen look but must not silently reapply or overwrite it. Preserve Look Studio's local storage key `mh-orbs-product-look-studio:v1`, schema version `1`, global/page override model, preset behavior, and the existing page/style identifiers. Do not describe these local preferences as synchronized account settings.
 
-This is the target ownership contract supplied by the owner; the runtime default is aligned with it (solid-first Minimalism, commit `72042cb`). Do not alter stored IDs, the schema, or existing saved data when making further design-baseline changes.
+This ownership contract is implemented: the runtime default is solid-first Minimalism. Do not alter stored IDs, the schema, or existing saved data when making further design-baseline changes.
 
 ## Navigation and responsive behavior
 
