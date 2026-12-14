@@ -111,7 +111,7 @@ let currentBudget = null;
 
   function getScenarioStorage() {
     try {
-      return window.localStorage;
+      return Window.localStorage;
     } catch {
       return null;
     }
