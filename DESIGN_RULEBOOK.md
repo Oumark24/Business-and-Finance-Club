@@ -62,7 +62,7 @@ Resolve design conflicts in this order: preserve user data, accessibility, priva
 
 Each page gets a brief stating its user task, most important information, primary action, expected data density, and secondary tasks. Design that page for its purpose: an overview is glanceable; a market/investing view is analytical; savings explains goals and progress; business supports its own workflows; activity supports recency and trends; profile is personal/account context; Admin is operational; Look Studio previews and controls appearance. Do not create a page just to display a decorative theme or duplicate a working feature.
 
-Maintain clear routes, page identifiers, and existing functionality. On mobile, the drawer overlays the existing app, which remains stationary under a dimming scrim. Support both horizontal edge-swipe and a visible, accessible menu control. The drawer must have a close button and close on outside tap, Escape, and completed destination change. The bottom navigation must not contain a “More” action. Do not place the alternative control in the top-right without owner confirmation; replacing “More” with a top-right button was explicitly rejected, and its exact replacement location is unresolved.
+Maintain clear routes, page identifiers, and existing functionality. On mobile, the drawer overlays the existing app, which remains stationary under a dimming scrim. Support both horizontal edge-swipe and a visible, accessible menu control; the confirmed placement is the top-left header toggle. The drawer must have a close button and close on outside tap, Escape, and completed destination change. The bottom navigation must not contain a “More” action. Do not move the alternative control to the top-right; replacing “More” with a top-right button was explicitly rejected.
 
 ## Interaction, motion, and feedback
 
@@ -88,6 +88,15 @@ Before shipping a visual change, render and inspect it at a narrow phone width (
 
 For every new page or substantial feature, record: (1) user task and page identity; (2) hierarchy and the content that may be disclosed later; (3) component family and why a card is needed; (4) semantic tokens used; (5) data, empty, loading, error, and success states; (6) phone/tablet/desktop behavior; (7) keyboard, screen-reader, contrast, reduced-motion, and forced-color behavior; (8) visual audit evidence. Reuse the existing app architecture and GitHub Pages deployment path; do not introduce a new hosting platform as part of design work.
 
-## Known implementation mismatches
+## Implementation status
 
-This rulebook sets the target; it does not claim every target is already implemented. The design-system token baseline is solid-first, but the current Look Studio runtime still defaults to Liquid Glass: `src/features/look-studio/catalog.js` defines `DEFAULT_STYLE_ID = 'liquid-glass'`, and `DEFAULT_PREFERENCES` uses that style. The optional Liquid Glass preset remains available; this documentation-only correction does not change the runtime default, existing style IDs, preference schema, or saved preferences. A later implementation task should align newly initialized/default preferences with the approved solid-first direction while preserving those compatibility contracts. Current mobile CSS shifts shell content when the drawer opens and the existing mobile bottom navigation includes “More”; both are unfinished mismatches, not completed functionality. The supplied documents do not verify whether the visible alternative control or each close behavior is already implemented; those must be checked later against the requirements above. The menu-control placement remains unresolved, and the previously rejected top-right replacement must not be assumed.
+This rulebook sets the target; it does not claim every target is already implemented. Where the target and the current code differ, the code is the source of truth for what ships today and the rulebook is the source of truth for what comes next.
+
+As of 2026-12-13 on `main`, the previously documented mismatches are closed:
+
+- The Look Studio runtime default is solid-first Minimalism: `src/features/look-studio/catalog.js` defines `DEFAULT_STYLE_ID = 'minimalism'`, and `DEFAULT_PREFERENCES` follows it. Liquid Glass remains an optional preset. Do not change existing style IDs, the preference schema, or saved preferences.
+- The mobile drawer overlays a stationary app shell with a scrim; `responsive.css` no longer shifts shell content while the drawer is open.
+- The bottom navigation is Home, Savings, Invest, and Activity. There is no “More” control.
+- The accessible alternative to swiping is the labeled navigation toggle at the top-left of the header. The drawer closes through its labeled “Close menu” button, outside tap, Escape, or a completed destination change.
+
+Re-verify these behaviors whenever shell, navigation, or token code changes, and audit on a real device; headless measurements do not prove visual quality.

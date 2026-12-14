@@ -1,5 +1,7 @@
 # MH Orbs QA Checklist
 
+> Entries below are dated evidence and are not rewritten. Mentions of `TODO.md` and `PROJECT_AUDIT.md` refer to the copies now archived under [`docs/archive/`](docs/archive/).
+
 ## Task 23 release QA (2026-12-03, queue Tasks 13–22 + self-review)
 
 Evidence recorded at working tree `2394c3e87768a42b10ccda9eda2da47990659f51` (HEAD, docs commit after the Tasks 13–22 queue and the adversarial self-review fixes `710474c`, `882c8e1`, `c61e369`).

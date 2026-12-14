@@ -21,7 +21,7 @@ is a clearly labeled, compact "Close menu" text button — no X glyph. This
 supersedes the 2026-12-08 gold-X clarification recorded during implementation.
 The owner also approved widening the swipe-to-open activation region from the
 former 40–64px band to a safe inner margin up to about 45% of the viewport
-width. Both are implemented on `vibe/mh-orbs-approved-impl`.
+width. Both are implemented on `main` and covered by `tests/nav-gestures.test.mjs`.
 
 ## 2. Look Studio / Admin baseline screenshots (tooling issue — resolved for QA)
 

@@ -1,5 +1,7 @@
 # MH Orbs improvement progress
 
+> **Archived 2026-12-13.** This progress log is retained as history. It was written on the pre-merge `feat/mh-orbs-mobile-header-cards` branch, and later work superseded it. Current documentation is indexed in [`../README.md`](../README.md).
+
 Last updated: 2026-12-09 (follow-up header/disclosure review on branch `feat/mh-orbs-mobile-header-cards`)
 
 ## Assignment
@@ -10,15 +12,19 @@ and existing routes. Work is delivered in the existing Svelte/Vite application.
 
 ## Approved design direction
 
-No signed-off visual-direction artifact was present in the repository or in the session
-history. The implementation therefore follows a **refined evolution of the established
-dark navy + brass Liquid Glass identity** rather than a new visual direction:
+The owner approved the visual direction on 2026-12-08 (see `blocker.md` item 1):
+Modern Editorial Fintech + Dark Luxury Fintech + Contemporary Product / Soft
+Minimalism—dark-first, solid-first surfaces, selective glass, purposeful
+gradients, expressive but readable typography, and the established navy/gold
+palette.
+
+Earlier in this log, no signed-off visual-direction artifact existed yet, so the
+first implementation followed a refined evolution of the existing dark navy +
+brass identity. That working assumption was later confirmed as the direction:
 
 - keep the existing token names, semantic colors, and look-studio overrides;
 - strengthen hierarchy, spacing rhythm, surface consistency, and mobile ergonomics;
 - keep motion restrained and respect reduced-motion/transparency settings.
-
-Owner confirmation of this assumption is tracked in `blocker.md` (item 1).
 
 ## Baseline (before changes, measured 2026-12-04)
 

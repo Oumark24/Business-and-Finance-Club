@@ -2,12 +2,20 @@
 
 MH Orbs brings student and club tools together with a local finance-learning simulation. Its established Overview, Savings, Investing, Business, Activity, Profile, Admin, and Look Studio screens remain available, with simulation actions saved in the browser.
 
-## Product direction and build handoff
+## Documentation
+
+Current documents:
 
 - [`PRODUCT.md`](PRODUCT.md) — stable product purpose and constraints.
 - [`SCOPE.md`](SCOPE.md) — detailed agreement, current state, and open decisions.
-- [`TODO.md`](TODO.md) — source-checked sequential implementation queue and O1 handoff.
-- [`PROJECT_AUDIT.md`](PROJECT_AUDIT.md) — strict source-based reconciliation of the completed roadmap, remaining defects, uploaded audit disagreements, and frontend-only follow-ups.
+- [`DESIGN_RULEBOOK.md`](DESIGN_RULEBOOK.md) — highest-level visual authority.
+- [`DESIGN_DECISIONS_60.md`](DESIGN_DECISIONS_60.md) — recorded owner design answers.
+- [`DESIGN.md`](DESIGN.md) — implementation guidance for the design system.
+- [`blocker.md`](blocker.md) — open owner decisions and environment limits.
+- [`QA_CHECKLIST.md`](QA_CHECKLIST.md) — dated verification evidence log.
+- [`docs/README.md`](docs/README.md) — full documentation index.
+
+Historical records live in [`docs/archive/`](docs/archive/): the completed build queue (`TODO.md`), the 2026-12-02 source audit (`PROJECT_AUDIT.md`), and the superseded working progress log (`PROJECT_PROGRESS.md`). They are kept for traceability and are not current instructions.
 
 ## Current local learning-simulation limits
 
@@ -46,7 +54,6 @@ GitHub Pages remains the primary host, with `/Business-and-Finance-Club/` as the
 
 The current app has no login, connected database, backend service, or remote data API. The roster editor stores aliases and roles only in this browser; shared club records require a future, separately planned backend increment.
 
-
 ## Open MH Orbs
 
-MH Orbs is a GitHub Pages web app, not a native iOS or Android app. Open it in your mobile browser; the app does not show install banners or instructions. If your browser provides its own install or **Add to Home Screen** control, that control is browser-owned. Learning data stays local to that browser and does not sync; do not enter personal or financial information.
+MH Orbs is a GitHub Pages web app, not a native iOS or Android app. Open it in your mobile browser; the app does not show install banners or instructions. If your browser provides its own install or **Add to Home Screen** control, that control is browser-owned and installing does not sync browser-local learning data between browsers or devices. Do not enter personal or financial information.

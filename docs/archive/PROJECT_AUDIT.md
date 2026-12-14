@@ -1,5 +1,7 @@
 # MH Orbs post-implementation audit and repair handoff
 
+> **Archived 2026-12-13.** This is a 2026-12-02 review snapshot, not a current defect list. Most follow-ups it identified were completed later. Check `main`, [`../../QA_CHECKLIST.md`](../../QA_CHECKLIST.md), and [`../../README.md`](../../README.md) before acting on anything here.
+
 **Review snapshot:** GitHub `main` at `ae1a4a2a88cdc0925ae89c12f46f07fee220e061` (2026-12-02 owner-local time).
 **Purpose:** Give the next coding agent one evidence-based account of what is present, what is actually wrong, what earlier audits got right or wrong, and what to do next. This is a review and repair queue, not permission to add a backend or change the product direction.
 

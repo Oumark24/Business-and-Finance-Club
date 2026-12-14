@@ -1,8 +1,10 @@
 # MH Orbs Sequential Build Queue
 
+> **Archived 2026-12-13.** Tasks 1–41 are complete, so this queue is no longer an active instruction set. It is retained as the implementation record and O1 handoff. Do not start new tasks from it; current documentation is indexed in [`docs/README.md`](../../docs/README.md).
+
 > **Design authority (2026-12-06):** `DESIGN_RULEBOOK.md` is the highest-level visual authority; `DESIGN_DECISIONS_60.md` records owner answers; `DESIGN.md` provides implementation guidance; and `src/styles/tokens.css` is the shared token source. Use solid-first surfaces by default; Liquid Glass remains an optional Look Studio style. Treat earlier visual directions as superseded, and preserve layout, functionality, accessibility, and existing data behavior.
 
-> **O1: start with Task 1 and work in order.** Tasks 1–41 are DONE. Read `PRODUCT.md` and `SCOPE.md` first. This is a fresh, code-checked queue—not a continuation of the example list numbered 1–49 from an earlier discussion. That list was illustrative only: do not claim its items are complete, create task 50, or infer history from it.
+> **O1: start with Task 1 and work in order.** Tasks 1–41 are DONE. O1 completed one `READY` task at a time. Read `PRODUCT.md` and `SCOPE.md` first. This is a fresh, code-checked queue—not a continuation of the example list numbered 1–49 from an earlier discussion. That list was illustrative only: do not claim its items are complete, create task 50, or infer history from it.
 
 ## Operating rules for this run
 
