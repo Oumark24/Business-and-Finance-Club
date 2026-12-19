@@ -12,7 +12,9 @@
     "check:artifact": "node scripts/check-build-artifact.mjs",
     "verify:build": "npm run build && npm run check:artifact",
     "preview": "vite preview",
-    "test": "node --max-old-space-size=4096 --test --test-concurrency=1 tests/*.test.mjs"
+    "test": "node --max-old-space-size=4096 --test --test-concurrency=1 tests/*.test.mjs",
+    "build:cloudflare": "vite build --config vite.cloudflare.config.js",
+    "check:sandbox-artifact": "node scripts/check-build-artifact.mjs --sandbox"
   },
   "dependencies": {
     "@lucide/svelte": "^1.76.0",
@@ -20,6 +22,7 @@
     "svelte": "^5.58.0"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.0",
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
     "acorn": "^8.19.0",
     "happy-dom": "^21.0.4",

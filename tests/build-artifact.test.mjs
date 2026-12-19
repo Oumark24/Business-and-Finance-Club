@@ -5,9 +5,10 @@ import path from 'node:path';
 import test from 'node:test';
 
 let validateBuildArtifact;
+let validateSandboxArtifact;
 let checkerLoadError;
 try {
-  ({ validateBuildArtifact } = await import('../scripts/check-build-artifact.mjs'));
+  ({ validateBuildArtifact, validateSandboxArtifact } = await import('../scripts/check-build-artifact.mjs'));
 } catch (error) {
   checkerLoadError = error;
 }
@@ -113,4 +114,77 @@ testWhenCheckerExists('rejects backend endpoints from the public bundle', async 
   const { distDir, assetsDir } = await createValidArtifact(t);
   await writeFile(path.join(assetsDir, 'chunk.js'), 'fetch("https://example.supabase.co");\n');
   assert.throws(() => validateBuildArtifact({ distDir }), /Backend connector reference remains/);
+});
+
+function testWhenSandboxCheckerExists(name, run) {
+  test(name, async (t) => {
+    if (typeof validateSandboxArtifact !== 'function') {
+      t.skip(`sandbox artifact validator is not implemented yet${checkerLoadError ? `: ${checkerLoadError.message}` : ''}`);
+      return;
+    }
+    await run(t);
+  });
+}
+
+async function createValidSandboxArtifact(t) {
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'mh-orbs-sandbox-artifact-'));
+  t.after(() => rm(tempRoot, { recursive: true, force: true }));
+  const distDir = path.join(tempRoot, 'dist-cloudflare');
+  const assetsDir = path.join(distDir, 'assets');
+  const sandboxDir = path.join(distDir, 'sandbox');
+  await mkdir(assetsDir, { recursive: true });
+  await mkdir(sandboxDir, { recursive: true });
+  await writeFile(
+    path.join(sandboxDir, 'index.html'),
+    `<!doctype html>
+<meta name="robots" content="noindex, nofollow">
+<div id="sandbox-app"></div>
+<link rel="stylesheet" href="/assets/sandbox.css">
+<script type="module" src="/assets/sandbox.js"></script>
+`
+  );
+  await writeFile(path.join(assetsDir, 'sandbox.js'), 'export const sandboxReady = true;\n');
+  await writeFile(path.join(assetsDir, 'sandbox.css'), 'body { color: #fff; }\n');
+  return { distDir, assetsDir };
+}
+
+test('sandbox artifact validator is available for the deployment gate', () => {
+  assert.equal(
+    typeof validateSandboxArtifact,
+    'function',
+    `Missing sandbox artifact validation behavior${checkerLoadError ? `: ${checkerLoadError.message}` : ''}`
+  );
+});
+
+testWhenSandboxCheckerExists('validates the separate Cloudflare sandbox artifact', async (t) => {
+  const { distDir } = await createValidSandboxArtifact(t);
+  const result = validateSandboxArtifact({ distDir });
+  assert.ok(result.assetFiles.some((filename) => filename.endsWith('.js')));
+  assert.ok(result.assetFiles.some((filename) => filename.endsWith('.css')));
+});
+
+testWhenSandboxCheckerExists('rejects a sandbox artifact missing its entry HTML', async (t) => {
+  const { distDir } = await createValidSandboxArtifact(t);
+  await rm(path.join(distDir, 'sandbox', 'index.html'));
+  assert.throws(() => validateSandboxArtifact({ distDir }), /Sandbox entry HTML/);
+});
+
+testWhenSandboxCheckerExists('rejects sandbox assets outside the root deployment base', async (t) => {
+  const { distDir } = await createValidSandboxArtifact(t);
+  await writeFile(
+    path.join(distDir, 'sandbox', 'index.html'),
+    `<!doctype html>
+<meta name="robots" content="noindex, nofollow">
+<div id="sandbox-app"></div>
+<link rel="stylesheet" href="/Business-and-Finance-Club/assets/sandbox.css">
+<script type="module" src="/assets/sandbox.js"></script>
+`
+  );
+  assert.throws(() => validateSandboxArtifact({ distDir }), /deployment base/);
+});
+
+testWhenSandboxCheckerExists('rejects backend endpoints from the sandbox bundle', async (t) => {
+  const { distDir, assetsDir } = await createValidSandboxArtifact(t);
+  await writeFile(path.join(assetsDir, 'sandbox.js'), 'fetch("https://example.firebaseio.com");\n');
+  assert.throws(() => validateSandboxArtifact({ distDir }), /Backend connector reference remains/);
 });

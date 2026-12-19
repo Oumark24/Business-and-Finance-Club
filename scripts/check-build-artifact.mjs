@@ -122,14 +122,74 @@ export function validateBuildArtifact({ distDir = resolve(projectRoot, 'dist'), 
   return { basePath, assetFiles, entry };
 }
 
+export function validateSandboxArtifact({
+  distDir = resolve(projectRoot, '.cloudflare/output/v1/workers/default/assets')
+} = {}) {
+  const outputDir = resolve(distDir);
+  expectDirectory(outputDir, 'Cloudflare build output directory');
+
+  const entryHtmlPath = join(outputDir, 'sandbox', 'index.html');
+  expectRegularFile(entryHtmlPath, 'Sandbox entry HTML');
+  const entryHtml = readFileSync(entryHtmlPath, 'utf8');
+  if (!/<div\s+id=["']sandbox-app["']\s*>/i.test(entryHtml)) fail('Sandbox entry is missing the Svelte mount target');
+  if (!/<meta\s+name=["']robots["']\s+content=["']noindex,\s*nofollow["']/i.test(entryHtml)) {
+    fail('Sandbox entry is missing noindex metadata');
+  }
+
+  const tags = [...entryHtml.matchAll(/<(script|link)\b[^>]*>/gi)].map(([tag]) => tag);
+  const moduleScripts = tags.filter((tag) => /<script\b/i.test(tag) && /\btype=["']module["']/i.test(tag));
+  const stylesheets = tags.filter((tag) => /<link\b/i.test(tag) && /\brel=["']stylesheet["']/i.test(tag));
+  const scriptUrls = moduleScripts.map((tag) => tag.match(/\bsrc=["']([^"']+)["']/i)?.[1]).filter(Boolean);
+  const stylesheetUrls = stylesheets.map((tag) => tag.match(/\bhref=["']([^"']+)["']/i)?.[1]).filter(Boolean);
+  if (scriptUrls.length === 0) fail('Sandbox entry is missing its built Svelte module');
+  if (stylesheetUrls.length === 0) fail('Sandbox entry is missing its built application stylesheet');
+
+  for (const url of [...scriptUrls, ...stylesheetUrls]) {
+    if (!url.startsWith('/assets/')) {
+      fail(`Sandbox asset must use the '/' deployment base and assets directory: ${url}`);
+    }
+    const relativePath = decodeURIComponent(url.slice(1));
+    const filePath = resolve(outputDir, relativePath);
+    if (!filePath.startsWith(resolve(outputDir) + '/')) fail(`Sandbox asset escapes the build output: ${url}`);
+    expectRegularFile(filePath, `Sandbox asset ${url}`);
+  }
+
+  const assetsDir = join(outputDir, 'assets');
+  expectDirectory(assetsDir, 'Sandbox assets directory');
+  const assetFiles = listAssetFiles(assetsDir).map((filename) => `assets/${filename}`).sort((a, b) => a.localeCompare(b));
+  if (assetFiles.length === 0) fail('Sandbox assets directory is empty');
+  if (!assetFiles.some((filename) => filename.endsWith('.js'))) fail('Sandbox bundle is missing');
+  if (!assetFiles.some((filename) => filename.endsWith('.css'))) fail('Sandbox stylesheet is missing');
+
+  const backendReference = /supabase|firebase|firestore|rpc_(?:transfer|move|trade|admin|submit)/i;
+  const sourceAssets = assetFiles.filter((filename) => /\.(js|css)$/i.test(filename));
+  for (const filename of sourceAssets) {
+    const content = readFileSync(join(outputDir, filename), 'utf8');
+    if (backendReference.test(content)) fail(`Backend connector reference remains in the sandbox bundle: ${filename}`);
+  }
+
+  return { assetFiles, entry: { scriptUrls, stylesheetUrls } };
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const requestedDist = process.argv[2] ? resolve(process.argv[2]) : resolve(projectRoot, 'dist');
+  const args = process.argv.slice(2);
+  const sandboxMode = args.includes('--sandbox');
+  const requestedDir = args.find((arg) => arg !== '--sandbox');
   try {
-    const result = validateBuildArtifact({ distDir: requestedDist });
-    console.log(
-      `Validated ${basename(requestedDist)}: canonical Svelte entry, ${result.assetFiles.length} application assets, ` +
-      `Pages base ${result.basePath}, and no backend connectors in the public bundle.`
-    );
+    if (sandboxMode) {
+      const result = validateSandboxArtifact({ distDir: requestedDir ? resolve(requestedDir) : undefined });
+      console.log(
+        `Validated Cloudflare sandbox artifact: ${result.assetFiles.length} application assets, ` +
+        `deployment base /, separate from the Pages dist/ build, and no backend connectors in the sandbox bundle.`
+      );
+    } else {
+      const requestedDist = requestedDir ? resolve(requestedDir) : resolve(projectRoot, 'dist');
+      const result = validateBuildArtifact({ distDir: requestedDist });
+      console.log(
+        `Validated ${basename(requestedDist)}: canonical Svelte entry, ${result.assetFiles.length} application assets, ` +
+        `Pages base ${result.basePath}, and no backend connectors in the public bundle.`
+      );
+    }
   } catch (error) {
     console.error(`Build artifact check failed: ${error.message}`);
     process.exitCode = 1;
