@@ -1,0 +1,116 @@
+// Shared helpers for authentication/account-management integration tests.
+// These tests exercise the REAL session-cookie auth path with synthetic
+// identities disabled (SANDBOX_RUNTIME=production) and the `test` email
+// provider outbox. This file is a helper, not a test suite.
+import assert from 'node:assert/strict';
+
+import { handleSandboxApi } from '../src/sandbox/server/api.js';
+import { hashPassword } from '../src/sandbox/server/passwords.js';
+import { createNodeSqliteDb } from './sandbox-test-db.mjs';
+
+export const MIGRATIONS = [
+  '0001_sandbox_core.sql',
+  '0002_sandbox_economy.sql',
+  '0003_sandbox_ventures.sql',
+  '0004_sandbox_research_stewardship.sql',
+  '0005_sandbox_identity.sql'
+];
+
+export const SEED_NOW = '2026-12-19T00:00:00.000Z';
+
+export async function createAuthContext(t) {
+  const db = createNodeSqliteDb({ migrations: MIGRATIONS });
+  t.after(() => db.sqlite.close());
+  const env = {
+    // 'production' runtime disables synthetic test identities, so only real
+    // session-cookie authentication can authenticate these requests.
+    SANDBOX_RUNTIME: 'production',
+    SANDBOX_SEASON_ID: 'season-1',
+    EMAIL_PROVIDER: 'test',
+    EMAIL_OUTBOX: [],
+    APP_BASE_URL: 'https://sandbox.local',
+    // Fast PBKDF2 for tests; production default is 100000 (see passwords.js).
+    PASSWORD_ITERATIONS: '10000',
+    DB: db
+  };
+
+  db.sqlite.exec(`
+    INSERT INTO seasons (id, name, status, opening_supply, created_at)
+      VALUES ('season-1', 'Test Season', 'active', 1000, '${SEED_NOW}');
+  `);
+
+  const iterations = { PASSWORD_ITERATIONS: '10000' };
+  const adminHash = await hashPassword('AdminPassword123!', iterations);
+  const aliceHash = await hashPassword('AlicePassword123!', iterations);
+  const bobHash = await hashPassword('BobPassword12345!', iterations);
+
+  const insertMember = db.sqlite.prepare(`
+    INSERT INTO members (id, alias, username, email, password_hash, email_verified_at, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
+  insertMember.run('member-admin', 'Admin Alias', 'admin', 'admin@test.local', adminHash, SEED_NOW, SEED_NOW);
+  insertMember.run('member-alice', 'Alice Alias', 'alice', 'alice@test.local', aliceHash, SEED_NOW, SEED_NOW);
+  insertMember.run('member-bob', 'Bob Alias', 'bob', 'bob@test.local', bobHash, SEED_NOW, SEED_NOW);
+
+  const insertMembership = db.sqlite.prepare(`
+    INSERT INTO memberships (id, member_id, season_id, role, status) VALUES (?, ?, 'season-1', ?, 'active')
+  `);
+  insertMembership.run('mship-admin', 'member-admin', 'admin');
+  insertMembership.run('mship-alice', 'member-alice', 'member');
+  insertMembership.run('mship-bob', 'member-bob', 'member');
+
+  return { db, env };
+}
+
+export function apiRequest(path, { method = 'GET', headers = {}, body, cookie } = {}) {
+  const finalHeaders = { ...headers };
+  if (cookie) finalHeaders.cookie = cookie;
+  if (body !== undefined) finalHeaders['content-type'] = 'application/json';
+  return new Request(`https://sandbox.local${path}`, {
+    method,
+    headers: finalHeaders,
+    body: body !== undefined ? JSON.stringify(body) : undefined
+  });
+}
+
+export async function callApi(env, path, options = {}) {
+  const response = await handleSandboxApi(apiRequest(path, options), env, {});
+  const text = await response.text();
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = text;
+  }
+  return { response, status: response.status, body, setCookie: response.headers.get('set-cookie') };
+}
+
+export function sessionCookieFrom(setCookie) {
+  assert.ok(setCookie, 'expected a Set-Cookie header');
+  return setCookie.split(';')[0];
+}
+
+export async function loginAs(env, identifier, password) {
+  const result = await callApi(env, '/api/sandbox/auth/login', {
+    method: 'POST',
+    body: { identifier, password }
+  });
+  assert.equal(result.status, 200, `login failed for ${identifier}: ${JSON.stringify(result.body)}`);
+  return sessionCookieFrom(result.setCookie);
+}
+
+// Extracts a single-use token from the most recent outbox email for `to`.
+export function latestOutboxToken(env, to, kind = 'verify-email') {
+  const messages = env.EMAIL_OUTBOX.filter((message) => message.to === to);
+  assert.ok(messages.length > 0, `expected an outbox email for ${to}`);
+  const message = messages[messages.length - 1];
+  const match = message.text.match(new RegExp(`${kind}\\?token=([A-Za-z0-9_-]+)`));
+  assert.ok(match, `expected a ${kind} link in email: ${message.text}`);
+  return match[1];
+}
+
+export function lastOutboxMessage(env, to) {
+  const messages = env.EMAIL_OUTBOX.filter((message) => message.to === to);
+  assert.ok(messages.length > 0, `expected an outbox email for ${to}`);
+  return messages[messages.length - 1];
+}

@@ -8,7 +8,9 @@
 //   - sensitive live operations           -> 403 operation_disabled_pending_owner_approval
 //   - unknown routes                      -> 404
 
-import { canAccessStewardRoom, canReadOwner, canViewAggregate } from './authorization.js';
+import { canAccessStewardRoom, canAdminister, canReadOwner, canViewAggregate, isSuspended } from './authorization.js';
+import * as authService from './auth-service.js';
+import * as adminService from './admin-service.js';
 import { resolveActor } from './identity.js';
 import { getEconomyPulse, seasonIdOf } from './pulse.js';
 import {
@@ -108,12 +110,98 @@ async function getOwnerFinances(env, ownerId) {
   return { ownerId, availableCash, accounts };
 }
 
+// Converts an auth/admin service result ({status, body, cookie?}) into a
+// Response, forwarding Set-Cookie when the service issued one.
+function serviceResponse(result) {
+  const headers = { 'content-type': 'application/json', 'cache-control': 'no-store' };
+  if (result.cookie) headers['set-cookie'] = result.cookie;
+  return new Response(JSON.stringify(result.body), { status: result.status, headers });
+}
+
+// Public + session auth routes. These are handled BEFORE the actor gate so
+// that login/register/verify/recover work without an existing session.
+// Each service enforces its own session requirements (logout/me/change).
+async function handleAuthRoute(request, env, path) {
+  const db = env.DB;
+  if (!db) return json({ error: 'database_unavailable' }, 503);
+  try {
+    if (path === '/api/sandbox/auth/register' && request.method === 'POST') {
+      return serviceResponse(await authService.register({ db, env, body: await readJsonBody(request), request }));
+    }
+    if (path === '/api/sandbox/auth/verify-email' && request.method === 'POST') {
+      return serviceResponse(await authService.verifyEmail({ db, env, body: await readJsonBody(request) }));
+    }
+    if (path === '/api/sandbox/auth/resend-verification' && request.method === 'POST') {
+      return serviceResponse(await authService.resendVerification({ db, env, body: await readJsonBody(request), request }));
+    }
+    if (path === '/api/sandbox/auth/login' && request.method === 'POST') {
+      return serviceResponse(await authService.login({ db, env, body: await readJsonBody(request), request }));
+    }
+    if (path === '/api/sandbox/auth/logout' && request.method === 'POST') {
+      return serviceResponse(await authService.logout({ db, env, request }));
+    }
+    if (path === '/api/sandbox/auth/me' && request.method === 'GET') {
+      return serviceResponse(await authService.me({ db, env, request }));
+    }
+    if (path === '/api/sandbox/auth/change-password' && request.method === 'POST') {
+      return serviceResponse(await authService.changePassword({ db, env, body: await readJsonBody(request), request }));
+    }
+    if (path === '/api/sandbox/auth/forgot-password' && request.method === 'POST') {
+      return serviceResponse(await authService.forgotPassword({ db, env, body: await readJsonBody(request), request }));
+    }
+    if (path === '/api/sandbox/auth/reset-password' && request.method === 'POST') {
+      return serviceResponse(await authService.resetPassword({ db, env, body: await readJsonBody(request), request }));
+    }
+    return null;
+  } catch (error) {
+    if (error?.status === 413) return json({ error: 'payload_too_large' }, 413);
+    if (error?.status === 400) return json({ error: 'invalid_json' }, 400);
+    throw error;
+  }
+}
+
 export async function handleSandboxApi(request, env, ctx) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
 
+  if (path.startsWith('/api/sandbox/auth/')) {
+    const response = await handleAuthRoute(request, env, path);
+    if (response) return response;
+    return json({ error: 'not_found' }, 404);
+  }
+
   const actor = await resolveActor(request, env);
   if (!actor) return json({ error: 'authentication_required' }, 401);
+
+  // Suspended members keep only their own auth/me + logout; everything else
+  // is denied server-side.
+  if (isSuspended(actor) && path !== '/api/sandbox/me') {
+    return json({ error: 'account_suspended' }, 403);
+  }
+
+  // Administrator account management. Every route here is guarded by a
+  // server-side role check (canAdminister) and every mutation is audited.
+  if (path.startsWith('/api/sandbox/admin/')) {
+    if (!canAdminister(actor)) return json(FORBIDDEN, 403);
+    const db = env.DB;
+    if (!db) return json({ error: 'database_unavailable' }, 503);
+    if (path === '/api/sandbox/admin/members' && request.method === 'GET') {
+      return serviceResponse(await adminService.listMembers({ db, env, actor, query: url.searchParams.get('q') ?? '' }));
+    }
+    if (path === '/api/sandbox/admin/audit' && request.method === 'GET') {
+      return serviceResponse(await adminService.listAuditEvents({ db, env, actor }));
+    }
+    const adminMember = path.match(/^\/api\/sandbox\/admin\/members\/([^/]+)\/(suspend|reactivate|role|password-reset)$/);
+    if (adminMember && request.method === 'POST') {
+      const [, memberId, action] = adminMember;
+      const body = action === 'role' ? await readJsonBody(request) : {};
+      if (action === 'suspend') return serviceResponse(await adminService.suspendMember({ db, env, actor, memberId }));
+      if (action === 'reactivate') return serviceResponse(await adminService.reactivateMember({ db, env, actor, memberId }));
+      if (action === 'role') return serviceResponse(await adminService.setRole({ db, env, actor, memberId, body }));
+      return serviceResponse(await adminService.initiatePasswordReset({ db, env, actor, memberId }));
+    }
+    return json({ error: 'not_found' }, 404);
+  }
 
   if (path === '/api/sandbox/me' && request.method === 'GET') {
     return json({ id: actor.id, alias: actor.alias, role: actor.role, synthetic: actor.synthetic === true });
@@ -144,16 +232,21 @@ export async function handleSandboxApi(request, env, ctx) {
       [seasonId, owner]
     );
     // Return every line of each entry that touches the owner's accounts, so
-    // statement projections can classify cash flow by counterparty. The
-    // response separately lists the owner's own account ids; calculations
-    // always restrict to those (matching-member privacy).
-    const lines = await db.all(
+    // statement projections can classify cash flow by counterparty. Privacy:
+    // lines belonging to OTHER members are pseudonymized (opaque account
+    // label + alias, no internal member/account ids); the owner's own lines
+    // keep their ids. Debit/credit/category/statementGroup are preserved so
+    // financial statements stay accurate without exposing personal data.
+    const rawLines = await db.all(
       `SELECT je.id AS entryId, je.memo, je.occurred_at AS occurredAt,
               jl.account_id AS accountId, jl.description, jl.debit, jl.credit,
-              a.category, a.statement_group AS statementGroup
+              a.category, a.statement_group AS statementGroup,
+              a.owner_type AS ownerType, a.owner_id AS ownerId,
+              m.alias AS ownerAlias
          FROM journal_lines jl
          JOIN journal_entries je ON je.id = jl.entry_id
          JOIN accounts a ON a.id = jl.account_id
+         LEFT JOIN members m ON m.id = a.owner_id AND a.owner_type = 'member'
         WHERE je.season_id = ?
           AND je.id IN (
             SELECT DISTINCT jl2.entry_id
@@ -166,6 +259,16 @@ export async function handleSandboxApi(request, env, ctx) {
         ORDER BY je.occurred_at, je.id, jl.id`,
       [seasonId, seasonId, owner, from, from, to, to]
     );
+    const lines = rawLines.map((line, index) => {
+      const ownLine = line.ownerType === 'member' && line.ownerId === owner;
+      if (ownLine || line.ownerType !== 'member') return line;
+      return {
+        ...line,
+        accountId: `external:${index + 1}`,
+        ownerId: null,
+        ownerAlias: line.ownerAlias ?? 'member'
+      };
+    });
     return json({
       ownerId: owner,
       period: { from, to },

@@ -1,30 +1,39 @@
-// Authorization rules for the sandbox API.
+// Server-side authorization helpers.
 //
-// Owner decisions intentionally left open (do not silently decide them):
-//   - whether stewards can view individual member finances or only aggregates
-//   - which sensitive operations require teacher/two-person approval
-// Until the owner resolves them, the defaults below are fail-closed:
-//   - a member can read only their own private owner records
-//   - stewards receive aggregate-only projections, never individual finances
-//   - sensitive live operations are disabled
+// Roles (memberships.role): member, steward, teacher, admin.
+//   - steward + teacher  -> Steward Room (club-wide aggregate views/tools)
+//   - admin              -> account management (members, roles, suspension,
+//                           admin-initiated password recovery, audit log)
+// Suspension is enforced globally in api.js and mirrored here so direct
+// service calls also fail closed.
 
-export function canReadOwner(actor, ownerId) {
-  if (!actor || typeof ownerId !== 'string' || ownerId.length === 0) return false;
-  if (actor.role === 'steward') return false; // aggregate-only until policy is approved
-  return actor.id === ownerId;
+export function isSuspended(actor) {
+  return actor?.membershipStatus === 'suspended';
 }
 
 export function canAccessStewardRoom(actor) {
-  return Boolean(actor) && actor.role === 'steward';
+  if (!actor || isSuspended(actor)) return false;
+  return actor.role === 'steward' || actor.role === 'teacher';
+}
+
+export function canAdminister(actor) {
+  if (!actor || isSuspended(actor)) return false;
+  return actor.role === 'admin';
+}
+
+export function canReadOwner(actor, ownerId) {
+  if (!actor || isSuspended(actor)) return false;
+  return actor.id === ownerId;
 }
 
 export function canViewAggregate(actor) {
-  // Any authenticated club member may view aggregate Economy Pulse data;
-  // individual statements stay private by default.
-  return Boolean(actor);
+  if (!actor || isSuspended(actor)) return false;
+  return true;
 }
 
-export function isSensitiveOperationEnabled() {
-  // No approval matrix has been approved by the owner yet.
-  return false;
+export function canManageVentures(actor) {
+  if (!actor || isSuspended(actor)) return false;
+  // Any active club member may propose a venture; ownership and approvals
+  // are enforced per-venture in the venture service.
+  return actor.role === 'member' || actor.role === 'steward' || actor.role === 'teacher' || actor.role === 'admin';
 }

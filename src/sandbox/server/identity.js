@@ -1,30 +1,82 @@
-// Request identity boundary for the sandbox Worker.
+// Identity resolution.
 //
-// Synthetic local test identities are available ONLY when the environment
-// explicitly opts into a local runtime via SANDBOX_RUNTIME=development|test.
-// Every other value — including an absent variable — is treated as production
-// and fails closed: no actor is ever resolved, and no request header can
-// grant access. The production identity provider and email policy remain an
-// open owner decision; nothing here provisions real identities.
+// Priority:
+//   1. Real session cookie (`sb_session`) backed by the `sessions` table —
+//      used for real accounts in every runtime.
+//   2. Synthetic test identities (`x-sandbox-test-user` header) — strictly
+//      isolated to tests and opt-in local development:
+//        - SANDBOX_RUNTIME=test  -> allowed (existing test suites)
+//        - SANDBOX_RUNTIME=development AND SANDBOX_ALLOW_SYNTHETIC=true -> allowed
+//      Synthetic identities are hard-disabled whenever
+//      ENVIRONMENT=production, and are never enabled by default.
+//
+// Client-supplied identity headers are never trusted outside the synthetic
+// test runtimes above; production identity always comes from the verified
+// server-side session.
 
-const SYNTHETIC_IDENTITIES = [
-  { id: 'test-member-ada', alias: 'Ada (test)', role: 'member' },
-  { id: 'test-member-grace', alias: 'Grace (test)', role: 'member' },
-  { id: 'test-steward-line', alias: 'Line (test steward)', role: 'steward' }
-];
+import { SESSION_COOKIE, parseCookies, getActorFromSession } from './sessions.js';
 
-const SYNTHETIC_HEADER = 'x-sandbox-test-user';
+export const SYNTHETIC_HEADER = 'x-sandbox-test-user';
 
-export function isLocalRuntime(env) {
+const SYNTHETIC_IDENTITIES = {
+  'test-member-ada': {
+    id: 'test-member-ada',
+    alias: 'Ada Lovelace',
+    role: 'member',
+    membershipStatus: 'active',
+    emailVerified: true,
+    synthetic: true
+  },
+  'test-member-grace': {
+    id: 'test-member-grace',
+    alias: 'Grace Hopper',
+    role: 'member',
+    membershipStatus: 'active',
+    emailVerified: true,
+    synthetic: true
+  },
+  'test-steward-line': {
+    id: 'test-steward-line',
+    alias: 'Line Steward',
+    role: 'steward',
+    membershipStatus: 'active',
+    emailVerified: true,
+    synthetic: true
+  }
+};
+
+export function syntheticIdentitiesAllowed(env) {
+  if (env?.ENVIRONMENT === 'production') return false;
   const runtime = env?.SANDBOX_RUNTIME;
-  return runtime === 'development' || runtime === 'test';
+  if (runtime === 'test') return true;
+  if (runtime === 'development' && env?.SANDBOX_ALLOW_SYNTHETIC === 'true') return true;
+  return false;
+}
+
+function syntheticActor(request, env) {
+  if (!syntheticIdentitiesAllowed(env)) return null;
+  const header = request.headers.get(SYNTHETIC_HEADER);
+  if (!header) return null;
+  const identity = SYNTHETIC_IDENTITIES[header];
+  if (!identity) return null;
+  return {
+    ...identity,
+    seasonId: env.SANDBOX_SEASON_ID ?? 'season-1'
+  };
 }
 
 export async function resolveActor(request, env) {
-  if (!isLocalRuntime(env)) return null; // production fail-closed
-  const header = request.headers.get(SYNTHETIC_HEADER);
-  if (!header) return null;
-  const identity = SYNTHETIC_IDENTITIES.find((entry) => entry.id === header);
-  if (!identity) return null;
-  return { ...identity, synthetic: true };
+  // 1. Real session cookie (database-backed). Takes precedence whenever a
+  //    valid session exists.
+  const token = parseCookies(request)[SESSION_COOKIE];
+  if (token && env?.DB) {
+    const actor = await getActorFromSession(env.DB, env, token);
+    if (actor) return actor;
+    // A presented but invalid/expired/revoked session must never silently
+    // fall back to another identity in production.
+    if (env?.ENVIRONMENT === 'production') return null;
+  }
+
+  // 2. Synthetic test identity (tests and opt-in local development only).
+  return syntheticActor(request, env);
 }

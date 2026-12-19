@@ -139,8 +139,9 @@ export async function saveCaseNote({
 
 export async function listCaseNotes(db, seasonId) {
   const notes = await db.all(
-    `SELECT id, author_id AS authorId, template, period_from AS periodFrom, period_to AS periodTo, body, created_at AS createdAt
-       FROM case_notes WHERE season_id = ? ORDER BY created_at DESC, id`,
+    `SELECT n.id, n.author_id AS authorId, m.alias AS authorAlias, n.template, n.period_from AS periodFrom, n.period_to AS periodTo, n.body, n.created_at AS createdAt
+       FROM case_notes n LEFT JOIN members m ON m.id = n.author_id
+      WHERE n.season_id = ? ORDER BY n.created_at DESC, n.id`,
     [seasonId]
   );
   for (const note of notes) {
@@ -152,7 +153,8 @@ export async function listCaseNotes(db, seasonId) {
       reference.snapshot = JSON.parse(reference.snapshot);
     }
     note.comments = await db.all(
-      'SELECT id, author_id AS authorId, body, created_at AS createdAt FROM comments WHERE note_id = ? ORDER BY created_at',
+      `SELECT c.id, c.author_id AS authorId, m.alias AS authorAlias, c.body, c.created_at AS createdAt
+         FROM comments c LEFT JOIN members m ON m.id = c.author_id WHERE c.note_id = ? ORDER BY c.created_at`,
       [note.id]
     );
   }
@@ -185,7 +187,8 @@ export async function recordStewardAction({ db, seasonId, actorId, action, detai
 
 export async function listStewardActions(db, seasonId) {
   return db.all(
-    'SELECT id, actor_id AS actorId, action, detail_json AS detail, created_at AS createdAt FROM steward_actions WHERE season_id = ? ORDER BY created_at',
+    `SELECT s.id, s.actor_id AS actorId, m.alias AS actorAlias, s.action, s.detail_json AS detail, s.created_at AS createdAt
+       FROM steward_actions s LEFT JOIN members m ON m.id = s.actor_id WHERE s.season_id = ? ORDER BY s.created_at`,
     [seasonId]
   );
 }
