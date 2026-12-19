@@ -79,3 +79,39 @@ Not yet verified (recorded honestly, not claimed):
 
 - Real browser rendering of root and `/sandbox/` at phone/tablet/desktop sizes, keyboard-only and screen-reader interaction, and physical-device behavior were not inspected in this environment; the checks above are command-output evidence only and do not replace human review.
 - No deployed Cloudflare runtime was tested: no Cloudflare resources have been created; deployment awaits owner approval.
+
+---
+
+## Sandbox Startover — authentication & account management
+
+Results at commit `6d26412` (branch `Startover`; main untouched):
+
+- `node --test tests/sandbox-auth-*.test.mjs` — 42 new auth tests passed
+  (registration 9, sessions 10, recovery 9, authorization/membership/admin/
+  privacy 9, crypto/isolation 5), exercising the real session-cookie path
+  with synthetic identities disabled and the test email outbox.
+- `npm test` — **522 tests, 522 passed, 0 failed (exit 0)**. This includes
+  all pre-existing sandbox, ledger, economy, research, stewardship, and
+  frontend suites; `tests/controller-navigation.test.mjs` passes under
+  `npm test` (4 GB heap). Note: running that file directly with the default
+  2 GB heap OOMs at teardown both before and after these changes — a
+  pre-existing environment limitation, not a regression.
+- `npm run verify:build` — Pages build and artifact check passed.
+- `npm run build:cloudflare` + `npm run check:sandbox-artifact` — Cloudflare
+  sandbox bundle built and artifact check passed.
+- `git diff --check` — clean.
+- All new/changed Svelte files pass `npx @sveltejs/mcp svelte-autofixer`
+  (Svelte 5.58) with zero issues.
+
+Not yet verified (recorded honestly, not claimed):
+
+- No real Cloudflare D1/Worker runtime test: tests use an in-memory SQLite
+  adapter implementing the D1-shaped db port. Production D1 compatibility
+  is not claimed.
+- Real email delivery is untested: no email provider credentials exist.
+  Unconfigured delivery fails closed with `email_not_configured` (503).
+  Setup: `docs/sandbox-auth-setup.md`.
+- PBKDF2 at the 100000-iteration default may exceed Workers free-tier CPU
+  limits; `PASSWORD_ITERATIONS` can be tuned (min 10000).
+- No deployment or Cloudflare resource changes were made; these await
+  separate owner approval.
