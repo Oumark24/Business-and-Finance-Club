@@ -62,3 +62,25 @@ GitHub Pages is the host, with `/Business-and-Finance-Club/` as the Vite base pa
 - [`DESIGN.md`](DESIGN.md) — design implementation guidance and token usage.
 - [`blocker.md`](blocker.md) — known limits and operating constraints.
 - [`QA_CHECKLIST.md`](QA_CHECKLIST.md) — current verification evidence.
+
+## NYC Economy Sandbox companion (Startover branch only)
+
+The `Startover` branch adds an isolated companion app at `/sandbox/` (entry
+`sandbox/index.html`, sources in `src/sandbox/`): a shared fictional NYC
+economy using simulated Orbs with an immutable double-entry ledger, financial
+statements, ventures, research notes, and a server-run economy clock. It is a
+financial-literacy sandbox — not the club admin dashboard, a bank, or a
+real-money product — and it is **not** part of the approved GitHub Pages
+product above.
+
+- The root MH Orbs app, its Pages base `/Business-and-Finance-Club/`, and its
+  `dist/` artifact contract are unchanged (`npm run build` /
+  `npm run verify:build` still validate only the Pages app).
+- A separate Cloudflare build (`npm run build:cloudflare`, verified with
+  `npm run check:sandbox-artifact`) targets Cloudflare Workers + D1 with
+  SQLite semantics, using the official `@cloudflare/vite-plugin`.
+- Synthetic local test identities only; production requests fail closed.
+  No real members, emails, Cloudflare resources, or deployment without
+  explicit owner approval. See
+  [`docs/sandbox-implementation-notes.md`](docs/sandbox-implementation-notes.md)
+  and [`NYC_Economy_Sandbox_Blueprint.md`](NYC_Economy_Sandbox_Blueprint.md).

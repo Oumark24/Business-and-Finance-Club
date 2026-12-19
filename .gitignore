@@ -20,5 +20,6 @@ node_modules/
 dist/
 dist-cloudflare/
 .cloudflare/output/
+.cloudflare/state/
 coverage/
 public/icons/

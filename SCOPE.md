@@ -112,3 +112,14 @@ The roster and insights are not secure authorization and are not shared across d
 - cross-device sync or shared class analytics;
 - install promotion or a native wrapper;
 - ranking or comparative student analytics across real participants.
+
+## Startover branch companion (not part of the approved Pages product)
+
+The `Startover` branch additionally contains the NYC Economy Sandbox
+companion under `/sandbox/` (see `README.md` and
+`docs/sandbox-implementation-notes.md`). It is an isolated educational
+simulation with simulated Orbs and synthetic test identities only. It does
+not change the approved Pages product, its routes, or its artifact contract,
+and none of the boundaries above are relaxed by it: no real identity
+mapping, no real money, no live data, and no production deployment without
+separate owner approval.
