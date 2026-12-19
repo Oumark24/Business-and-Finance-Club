@@ -51,9 +51,41 @@ function findChromium() {
 
 async function connectCdp(browserEndpoint, timeoutMs = 10000) {
   const { origin } = new URL(browserEndpoint.replace(/^ws:/, 'http:'));
-  const list = await fetch(`${origin}/json/list`, { signal: AbortSignal.timeout(timeoutMs) });
-  const targets = await list.json();
-  if (!list.ok || !Array.isArray(targets) || !targets.length) throw new Error(`no DevTools targets at ${origin}/json/list`);
+  // Chromium prints the DevTools endpoint before every target (including the
+  // initial page) is guaranteed to be listed. Under load the first /json/list
+  // response can be transiently empty, non-OK, or fail outright; retry within
+  // the deadline instead of failing on the first response. Diagnostics record
+  // the last status/body if no page target ever appears.
+  const deadline = Date.now() + timeoutMs;
+  let targets = null;
+  let lastStatus = 'none';
+  let lastBody = '';
+  while (Date.now() < deadline) {
+    try {
+      const list = await fetch(`${origin}/json/list`, { signal: AbortSignal.timeout(2000) });
+      lastStatus = String(list.status);
+      lastBody = await list.text();
+      const parsed = JSON.parse(lastBody);
+      if (list.ok && Array.isArray(parsed) && parsed.some((target) => target.type === 'page')) {
+        targets = parsed;
+        break;
+      }
+    } catch {
+      // Transient connection/startup errors: retry until the deadline.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  if (!targets) {
+    console.error(
+      `[responsive-overlap] /json/list never returned a page target at ${origin}/json/list; ` +
+        `last status=${lastStatus} body=${JSON.stringify(lastBody.slice(0, 500))}`
+    );
+    throw new Error(`no DevTools targets at ${origin}/json/list`);
+  }
+  console.error(
+    `[responsive-overlap] Chromium launched at ${origin}; /json/list returned ${targets.length} targets ` +
+      `(${[...new Set(targets.map((target) => target.type))].join(',')})`
+  );
   const page = targets.find((target) => target.type === 'page');
   if (!page) throw new Error('no page target exposed by Chromium');
   const socket = new WebSocket(page.webSocketDebuggerUrl);
