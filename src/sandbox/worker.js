@@ -1,10 +1,12 @@
 // NYC Economy Sandbox Worker entry.
 // fetch: routes /api/sandbox/* through the authenticated private API.
 // Static assets are served by the Cloudflare assets binding when deployed.
-// scheduled: Task 4 wires the idempotent economy clock here; until then the
-// scheduled handler performs no financial writes.
+// scheduled: hourly Cron Trigger checks for due simulated days and runs the
+// idempotent economy tick (catch-up processes each missed day once, in order).
 
 import { handleSandboxApi } from './server/api.js';
+import { createD1Db } from './server/d1.js';
+import { runScheduledTick } from './server/scheduled.js';
 
 export default {
   async fetch(request, env, ctx) {
@@ -16,6 +18,7 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    // Intentionally a no-op until the economy clock task lands.
+    if (!env.DB) return; // fail closed: no database binding, no financial writes
+    await runScheduledTick({ db: createD1Db(env.DB), nowUtc: new Date().toISOString() });
   }
 };

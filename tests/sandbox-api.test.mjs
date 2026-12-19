@@ -219,6 +219,44 @@ test('unknown routes return 404 and missing owner parameter returns 400', async 
   assert.equal(missingOwner.status, 400);
 });
 
+test('D1 adapter maps the db port onto D1 batch/prepare semantics', async () => {
+  const { createD1Db } = await import('../src/sandbox/server/d1.js');
+  const calls = [];
+  const fakeD1 = {
+    prepare(sql) {
+      return {
+        bind(...params) {
+          return {
+            sql,
+            params,
+            async first() {
+              calls.push({ sql, params, method: 'first' });
+              return { id: 'row-1' };
+            },
+            async all() {
+              calls.push({ sql, params, method: 'all' });
+              return { results: [{ id: 'row-1' }, { id: 'row-2' }] };
+            }
+          };
+        }
+      };
+    },
+    async batch(statements) {
+      calls.push({ method: 'batch', statements: statements.map((statement) => statement.sql) });
+    }
+  };
+  const db = createD1Db(fakeD1);
+  await db.batch([{ sql: 'INSERT INTO t VALUES (?)', params: [1] }]);
+  assert.equal(calls[0].method, 'batch');
+  assert.deepEqual(calls[0].statements, ['INSERT INTO t VALUES (?)']);
+
+  const row = await db.get('SELECT * FROM t WHERE id = ?', [1]);
+  assert.deepEqual(row, { id: 'row-1' });
+  const rows = await db.all('SELECT * FROM t');
+  assert.equal(rows.length, 2);
+  assert.throws(() => createD1Db(null), TypeError);
+});
+
 test('authorization helpers enforce matching-member privacy and steward aggregate-only reads', () => {
   const member = { id: ADA, role: 'member' };
   const steward = { id: STEWARD, role: 'steward' };
