@@ -33,3 +33,17 @@ On this tree:
 ## Standing limits
 
 Physical iOS and Android devices, real assistive technology, and non-Chromium browser engines have not been certified. Visual checks are measurement-based and do not replace human review. See [`blocker.md`](blocker.md) for the full list of operating constraints.
+
+## NYC Economy Sandbox (Startover branch)
+
+Companion app under `/sandbox/` with a separate Cloudflare build. Root MH Orbs app and its Pages artifact contract are unchanged.
+
+Verified at branch commits `9b567bb` (Task 1), `1de51a3` (Task 2), and the Task 3 commit:
+
+- Baseline before sandbox work: `npm test` — 413 tests passed, 0 failed (exit 0).
+- `node --test tests/sandbox-*.test.mjs tests/build-artifact.test.mjs` — 39 tests passed, 0 failed (entry/build boundary, integer-Orb ledger domain, SQLite ledger integration, Worker identity/authorization/API).
+- `npm run verify:build` — Pages build and exact artifact check passed (base `/Business-and-Finance-Club/`, `dist/`).
+- `npm run build:cloudflare` + `npm run check:sandbox-artifact` — separate Cloudflare build passed; sandbox entry at `/sandbox/`, Worker bundle emitted, deployment base `/`, output separate from `dist/`.
+- `git diff --check` — clean.
+- Privacy/authorization tests pin: production requests fail closed (401) even with forged identity headers; a synthetic member reads only their own finances; steward views are aggregate-only; non-stewards cannot call steward endpoints; sensitive operations return disabled responses without mutating state.
+- Not yet verified: real browser rendering of `/sandbox/` at phone/tablet/desktop sizes, real assistive technology, and any deployed Cloudflare runtime (no Cloudflare resources have been created; deployment awaits owner approval).

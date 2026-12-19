@@ -1,0 +1,232 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { postJournalEntry } from '../src/sandbox/server/ledger-service.js';
+import { handleSandboxApi } from '../src/sandbox/server/api.js';
+import { canReadOwner, canAccessStewardRoom } from '../src/sandbox/server/authorization.js';
+import { resolveActor } from '../src/sandbox/server/identity.js';
+import { createNodeSqliteDb } from './sandbox-test-db.mjs';
+
+const ADA = 'test-member-ada';
+const GRACE = 'test-member-grace';
+const STEWARD = 'test-steward-line';
+
+function seedApiDb() {
+  const db = createNodeSqliteDb({ migrations: ['0001_sandbox_core.sql'] });
+  db.sqlite.exec(`
+    INSERT INTO seasons (id, name, status, opening_supply, created_at)
+      VALUES ('season-1', 'Test Season', 'active', 1000, '2026-12-19T00:00:00.000Z');
+    INSERT INTO members (id, alias, created_at) VALUES
+      ('${ADA}', 'Ada (test)', '2026-12-19T00:00:00.000Z'),
+      ('${GRACE}', 'Grace (test)', '2026-12-19T00:00:00.000Z'),
+      ('${STEWARD}', 'Line (test steward)', '2026-12-19T00:00:00.000Z');
+    INSERT INTO memberships (id, member_id, season_id, role) VALUES
+      ('mship-ada', '${ADA}', 'season-1', 'member'),
+      ('mship-grace', '${GRACE}', 'season-1', 'member'),
+      ('mship-line', '${STEWARD}', 'season-1', 'steward');
+    INSERT INTO accounts (id, season_id, owner_type, owner_id, code, name, category) VALUES
+      ('acc-treasury-cash', 'season-1', 'city', 'city-treasury', 'treasury-cash', 'Treasury Cash', 'asset'),
+      ('acc-member-cash-ada', 'season-1', 'member', '${ADA}', 'member-cash', 'Member Cash', 'asset'),
+      ('acc-member-cash-grace', 'season-1', 'member', '${GRACE}', 'member-cash', 'Member Cash', 'asset'),
+      ('acc-orb-control', 'season-1', 'city', 'city-treasury', 'orb-control', 'Orb Currency Control', 'equity');
+  `);
+  return db;
+}
+
+async function seedBalances(db) {
+  await postJournalEntry(db, {
+    id: 'entry-ada-500',
+    seasonId: 'season-1',
+    idempotencyKey: 'issuance-ada-500',
+    memo: 'Ada opening issuance',
+    occurredAt: '2026-12-19T00:00:00.000Z',
+    lines: [
+      { accountId: 'acc-member-cash-ada', debit: 500, credit: 0 },
+      { accountId: 'acc-orb-control', debit: 0, credit: 500 }
+    ]
+  });
+  await postJournalEntry(db, {
+    id: 'entry-grace-300',
+    seasonId: 'season-1',
+    idempotencyKey: 'issuance-grace-300',
+    memo: 'Grace opening issuance',
+    occurredAt: '2026-12-19T00:00:00.000Z',
+    lines: [
+      { accountId: 'acc-member-cash-grace', debit: 300, credit: 0 },
+      { accountId: 'acc-orb-control', debit: 0, credit: 300 }
+    ]
+  });
+}
+
+function createEnv(t, { runtime = 'test' } = {}) {
+  const db = seedApiDb();
+  t.after(() => db.sqlite.close());
+  return { env: { SANDBOX_RUNTIME: runtime, SANDBOX_SEASON_ID: 'season-1', DB: db }, db };
+}
+
+function apiRequest(path, { method = 'GET', headers = {} } = {}) {
+  return new Request(`https://sandbox.local${path}`, { method, headers });
+}
+
+async function seedIfNeeded(env) {
+  const count = env.DB.all('SELECT COUNT(*) AS n FROM journal_entries')[0].n;
+  if (count === 0) await seedBalances(env.DB);
+}
+
+test('production rejects missing or client-forged identity', async (t) => {
+  const { env } = createEnv(t, { runtime: 'production' });
+  await seedIfNeeded(env);
+
+  const missing = await handleSandboxApi(apiRequest('/api/sandbox/finances?owner=test-member-ada'), env, {});
+  assert.equal(missing.status, 401);
+  assert.deepEqual(await missing.json(), { error: 'authentication_required' });
+
+  const forged = await handleSandboxApi(
+    apiRequest('/api/sandbox/finances?owner=test-member-ada', {
+      headers: { 'x-sandbox-test-user': ADA }
+    }),
+    env,
+    {}
+  );
+  assert.equal(forged.status, 401);
+  const body = await forged.json();
+  assert.deepEqual(body, { error: 'authentication_required' });
+  assert.ok(!JSON.stringify(body).includes('500'), 'unauthorized read must disclose no balances');
+});
+
+test('a forged x-user-id header cannot produce an authenticated actor', async (t) => {
+  const { env: prodEnv } = createEnv(t, { runtime: 'production' });
+  const actor = await resolveActor(
+    apiRequest('/api/sandbox/me', { headers: { 'x-user-id': ADA } }),
+    prodEnv
+  );
+  assert.equal(actor, null);
+
+  const { env: testEnv } = createEnv(t, { runtime: 'test' });
+  // Even in the local runtime, only the explicit synthetic test header counts;
+  // a generic identity header is ignored.
+  const testActor = await resolveActor(
+    apiRequest('/api/sandbox/me', { headers: { 'x-user-id': ADA } }),
+    testEnv
+  );
+  assert.equal(testActor, null);
+});
+
+test('local synthetic member can read only matching member finances', async (t) => {
+  const { env } = createEnv(t);
+  await seedIfNeeded(env);
+
+  const own = await handleSandboxApi(
+    apiRequest(`/api/sandbox/finances?owner=${ADA}`, { headers: { 'x-sandbox-test-user': ADA } }),
+    env,
+    {}
+  );
+  assert.equal(own.status, 200);
+  const ownBody = await own.json();
+  assert.equal(ownBody.ownerId, ADA);
+  assert.equal(ownBody.availableCash, 500);
+
+  const other = await handleSandboxApi(
+    apiRequest(`/api/sandbox/finances?owner=${GRACE}`, { headers: { 'x-sandbox-test-user': ADA } }),
+    env,
+    {}
+  );
+  assert.equal(other.status, 403);
+  const otherBody = await other.json();
+  assert.deepEqual(otherBody, { error: 'forbidden' });
+  const serialized = JSON.stringify(otherBody);
+  assert.ok(!serialized.includes('300'), 'cross-member read must disclose no balances');
+  assert.ok(!serialized.includes('journal'), 'cross-member read must disclose no journal details');
+});
+
+test('stewards receive aggregate projections only', async (t) => {
+  const { env } = createEnv(t);
+  await seedIfNeeded(env);
+
+  const pulse = await handleSandboxApi(
+    apiRequest('/api/sandbox/steward/overview', { headers: { 'x-sandbox-test-user': STEWARD } }),
+    env,
+    {}
+  );
+  assert.equal(pulse.status, 200);
+  const pulseBody = await pulse.json();
+  assert.equal(pulseBody.aggregateOnly, true);
+  assert.ok(Array.isArray(pulseBody.cashByOwnerType));
+  const memberAggregate = pulseBody.cashByOwnerType.find((row) => row.ownerType === 'member');
+  assert.equal(memberAggregate.netCash, 800, 'aggregate member cash = 500 + 300');
+  const serialized = JSON.stringify(pulseBody);
+  assert.ok(!serialized.includes(ADA), 'steward payload must not include member identifiers');
+  assert.ok(!serialized.includes('acc-member-cash'), 'steward payload must not include member accounts');
+
+  // Stewards still cannot read individual member finances (open owner decision).
+  const individual = await handleSandboxApi(
+    apiRequest(`/api/sandbox/finances?owner=${ADA}`, { headers: { 'x-sandbox-test-user': STEWARD } }),
+    env,
+    {}
+  );
+  assert.equal(individual.status, 403);
+});
+
+test('non-steward cannot call steward endpoints', async (t) => {
+  const { env } = createEnv(t);
+  await seedIfNeeded(env);
+
+  const response = await handleSandboxApi(
+    apiRequest('/api/sandbox/steward/overview', { headers: { 'x-sandbox-test-user': ADA } }),
+    env,
+    {}
+  );
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), { error: 'forbidden' });
+});
+
+test('sensitive live operations remain disabled', async (t) => {
+  const { env } = createEnv(t);
+  await seedIfNeeded(env);
+
+  const reset = await handleSandboxApi(
+    apiRequest('/api/sandbox/steward/season-reset', {
+      method: 'POST',
+      headers: { 'x-sandbox-test-user': STEWARD, 'content-type': 'application/json' },
+      body: '{}'
+    }),
+    env,
+    {}
+  );
+  assert.equal(reset.status, 403);
+  assert.deepEqual(await reset.json(), { error: 'operation_disabled_pending_owner_approval' });
+
+  const entriesBefore = env.DB.all('SELECT COUNT(*) AS n FROM journal_entries')[0].n;
+  assert.equal(entriesBefore, 2, 'disabled operation must not mutate state');
+});
+
+test('unknown routes return 404 and missing owner parameter returns 400', async (t) => {
+  const { env } = createEnv(t);
+  await seedIfNeeded(env);
+
+  const unknown = await handleSandboxApi(
+    apiRequest('/api/sandbox/does-not-exist', { headers: { 'x-sandbox-test-user': ADA } }),
+    env,
+    {}
+  );
+  assert.equal(unknown.status, 404);
+
+  const missingOwner = await handleSandboxApi(
+    apiRequest('/api/sandbox/finances', { headers: { 'x-sandbox-test-user': ADA } }),
+    env,
+    {}
+  );
+  assert.equal(missingOwner.status, 400);
+});
+
+test('authorization helpers enforce matching-member privacy and steward aggregate-only reads', () => {
+  const member = { id: ADA, role: 'member' };
+  const steward = { id: STEWARD, role: 'steward' };
+  assert.equal(canReadOwner(member, ADA), true);
+  assert.equal(canReadOwner(member, GRACE), false);
+  assert.equal(canReadOwner(steward, ADA), false, 'stewards never read individual owner records');
+  assert.equal(canReadOwner(null, ADA), false);
+  assert.equal(canAccessStewardRoom(steward), true);
+  assert.equal(canAccessStewardRoom(member), false);
+  assert.equal(canAccessStewardRoom(null), false);
+});

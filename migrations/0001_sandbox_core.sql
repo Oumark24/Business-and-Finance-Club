@@ -49,7 +49,9 @@ CREATE TABLE accounts (
   code TEXT NOT NULL CHECK (length(code) > 0 AND length(code) <= 60),
   name TEXT NOT NULL CHECK (length(name) > 0 AND length(name) <= 120),
   category TEXT NOT NULL CHECK (category IN ('asset', 'liability', 'equity', 'revenue', 'expense')),
-  UNIQUE (season_id, code)
+  -- Account codes are unique per owner (each member has their own
+  -- 'member-cash' code, for example).
+  UNIQUE (season_id, owner_type, owner_id, code)
 );
 
 CREATE TABLE journal_entries (

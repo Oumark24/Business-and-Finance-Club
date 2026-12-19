@@ -1,44 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
-import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 import { postJournalEntry } from '../src/sandbox/server/ledger-service.js';
-
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const schema = readFileSync(path.join(root, 'migrations/0001_sandbox_core.sql'), 'utf8');
-
-// Minimal db port matching the D1-shaped contract used by the posting service:
-//   batch([{ sql, params }])  -> atomic all-or-nothing execution (D1 batch semantics)
-//   get(sql, params)          -> first row or undefined
-function createNodeSqliteDb() {
-  const sqlite = new DatabaseSync(':memory:');
-  sqlite.exec('PRAGMA foreign_keys = ON;');
-  sqlite.exec(schema);
-  return {
-    sqlite,
-    async batch(statements) {
-      sqlite.exec('BEGIN');
-      try {
-        for (const { sql, params = [] } of statements) {
-          sqlite.prepare(sql).run(...params);
-        }
-        sqlite.exec('COMMIT');
-      } catch (error) {
-        sqlite.exec('ROLLBACK');
-        throw error;
-      }
-    },
-    async get(sql, params = []) {
-      return sqlite.prepare(sql).get(...params);
-    },
-    all(sql, params = []) {
-      return sqlite.prepare(sql).all(...params);
-    }
-  };
-}
+import { createNodeSqliteDb } from './sandbox-test-db.mjs';
 
 function seedCore(db) {
   db.sqlite.exec(`
@@ -73,7 +37,7 @@ function issuanceEntry(overrides = {}) {
 }
 
 function createSeededDb(t) {
-  const db = createNodeSqliteDb();
+  const db = createNodeSqliteDb({ migrations: ['0001_sandbox_core.sql'] });
   seedCore(db);
   t.after(() => db.sqlite.close());
   return db;
