@@ -89,7 +89,7 @@
     <ul class="note-list">
       {#each notes as note (note.id)}
         <li>
-          <h4>{note.template} — by {note.authorId}</h4>
+          <h4>{note.template} — by {note.authorAlias ?? note.authorId}</h4>
           <!-- Bodies render as escaped text; HTML/script-like input is inert. -->
           <p>{note.body}</p>
           <p class="note-meta">
@@ -98,7 +98,7 @@
           {#if note.comments.length > 0}
             <ul>
               {#each note.comments as comment (comment.id)}
-                <li>{comment.authorId}: {comment.body}</li>
+                <li>{comment.authorAlias ?? comment.authorId}: {comment.body}</li>
               {/each}
             </ul>
           {/if}

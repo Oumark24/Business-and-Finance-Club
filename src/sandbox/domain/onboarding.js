@@ -15,8 +15,13 @@ export function nextOnboardingStage(onboarding) {
   return ONBOARDING_STAGES.find((stage) => !completed.includes(stage)) ?? null;
 }
 
+// Auth pages must stay reachable while onboarding is locked; every other
+// destination remains gated.
+export const PUBLIC_AUTH_ROUTES = ['login', 'register', 'verify-email', 'forgot-password', 'reset-password'];
+
 export function resolveSandboxRoute({ route, onboarding }) {
   if (route === 'onboarding') return { route: 'onboarding', locked: false };
+  if (PUBLIC_AUTH_ROUTES.includes(route)) return { route, locked: false };
   if (!canAccessSandbox(onboarding)) return { route: 'onboarding', locked: true };
   return { route, locked: false };
 }

@@ -11,6 +11,7 @@ export function sandboxFetch(path, identity, { method = 'GET', body } = {}) {
   return fetch(path, {
     method,
     headers,
+    credentials: 'same-origin', // send the HttpOnly sb_session cookie
     body: body !== undefined ? JSON.stringify(body) : undefined
   }).then(async (response) => {
     const responseBody = await response.json().catch(() => null);

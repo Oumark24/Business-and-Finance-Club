@@ -114,3 +114,33 @@ secrets, paid resources, or production deployments were created. Before any
 remote setup, use `cf` to identify exact resources, limits, and cost
 implications for approval. Local code, migrations, tests, and non-secret
 configuration only were implemented.
+
+## Authentication & account management (Startover)
+
+- Real accounts: public self-registration (always `member` role, email
+  verification required), username-or-email login, HttpOnly `sb_session`
+  cookie sessions backed by D1 (hashed tokens only), logout, expiry,
+  revocation, brute-force rate limiting, and no tokens in localStorage.
+- Passwords: PBKDF2-SHA256 (Web Crypto); admins never see or choose them.
+  Member- and admin-initiated recovery both email the member a single-use,
+  expiring reset link; the member chooses the new password.
+- Password change requires the current password and revokes other sessions.
+- Admin account management: list/search members (never selects
+  `password_hash`), role changes, suspend/reactivate (suspension revokes all
+  sessions), admin-initiated recovery, and an audit trail
+  (`admin_audit_events`). Admins cannot modify their own role/status.
+- Identity resolution (`identity.js`): session cookie first; synthetic test
+  identities only under `SANDBOX_RUNTIME=test` or explicit dev opt-in, and
+  hard-disabled under `ENVIRONMENT=production`.
+- Privacy: ledger API pseudonymizes other members' lines (opaque
+  `external:<n>` labels + alias, no internal ids) while preserving
+  debit/credit/category/statementGroup for statements; research notes,
+  comments, and steward actions expose author aliases instead of raw ids.
+- Email delivery is a provider abstraction (`test` outbox / `console` dev /
+  `resend`); unconfigured delivery fails closed with
+  `email_not_configured`. See `docs/sandbox-auth-setup.md` for all environment
+  variables and the admin bootstrap procedure.
+- Tests: `tests/sandbox-auth-*.test.mjs` cover registration, sessions,
+  recovery, authorization/membership, admin, privacy, and crypto
+  (42 tests). All run against the real session-cookie path with synthetic
+  identities disabled.
