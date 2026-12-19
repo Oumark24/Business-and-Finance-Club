@@ -55,6 +55,26 @@ Verified on `Startover` (Tasks 1–7 commits `9b567bb`, `1de51a3`, `4977f12`, `4
 
 Full-suite result on the final branch: `npm test` — 480 tests, 479 passed, 1 failed. The single failure was `tests/mobile-savings-geometry.test.mjs` → "budget-stress jump keeps the monthly-bills slider clear of fixed mobile navigation", a `connectToPage` DevTools timeout (34.6s) in the pre-existing root-app browser suite. Rerunning that file in isolation: 41 passed, 0 failed — a flaky browser-connection timeout under full-suite load, not a sandbox regression (no root app code or that test was modified on this branch; the same file passed in the 413-test baseline run).
 
+### Responsive-overlap DevTools diagnosis and fix (commit `47601c2`)
+
+Reported symptom: `tests/responsive-overlap.test.mjs` failed before its responsive assertions with `no DevTools targets`.
+
+Evidence gathered (Chromium 154.0.8037.97, Linux Mint, 4 vCPU):
+
+- Chromium **launches** and prints its DevTools endpoint in every run; the test log now records `Chromium launched at http://127.0.0.1:<port>`.
+- `/json/list` **returns HTTP 200 with 4 targets** (`background_page`, `page`, `browser_ui`) whenever it succeeds — including under CPU and disk I/O load and while the full suite runs concurrently. Probes polling from endpoint appearance saw a page target within ~150–250 ms, never an empty list.
+- Every observed failure occurs during DevTools setup, **before any page navigation**, so app behavior cannot be the cause. Failures are load-dependent test setup: under heavy load the first `/json/list` fetch can return a transiently empty/non-OK response or fail outright while Chromium's targets are still starting, and `connectCdp` treated that first response as final.
+- The test passes consistently in isolation and in three consecutive full `npm test` runs; under additional concurrent browser load it failed at several setup stages (endpoint wait, fetch), confirming setup timing rather than app behavior.
+
+Fix (test setup only, no assertion or app code changed): `connectCdp` now retries `/json/list` within the existing 10 s deadline (100 ms interval, 2 s per-attempt timeout) until a page target appears, and logs the launch origin, returned targets, and — on final failure — the last HTTP status and body.
+
+Results at commit `47601c2e248360b0e03e579cb34d05ba5a593464`:
+
+- `node --test tests/responsive-overlap.test.mjs` — 1 passed, 0 failed; log: `Chromium launched at http://127.0.0.1:32837; /json/list returned 4 targets (background_page,page,browser_ui)`.
+- `npm test` — **480 tests, 480 passed, 0 failed (exit 0)**; responsive-overlap passed (test 324) with the same launch/list log.
+- `npm run verify:build` — Pages build and exact artifact check passed.
+- `git diff --check` — clean.
+
 Not yet verified (recorded honestly, not claimed):
 
 - Real browser rendering of root and `/sandbox/` at phone/tablet/desktop sizes, keyboard-only and screen-reader interaction, and physical-device behavior were not inspected in this environment; the checks above are command-output evidence only and do not replace human review.
