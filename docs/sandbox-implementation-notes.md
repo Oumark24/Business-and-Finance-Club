@@ -144,3 +144,32 @@ configuration only were implemented.
   recovery, authorization/membership, admin, privacy, and crypto
   (42 tests). All run against the real session-cookie path with synthetic
   identities disabled.
+
+## Authentication hardening (independent corrections)
+
+- Worker fetch now adapts raw D1 bindings once before `handleSandboxApi`;
+  `createD1Db` is idempotent for existing db ports. The scheduled path remains
+  adapted and covered by `tests/sandbox-worker.test.mjs`. Real local `workerd`
+  + Miniflare D1 integration coverage is in
+  `tests/sandbox-worker-miniflare.test.mjs` (fetch, atomic rate limiting, and
+  concurrent reset redemption); deployed production compatibility remains
+  unverified.
+- Password-reset and email-verification redemption use migration `0006`'s
+  per-attempt `redemption_id` compare-and-swap in one atomic batch. A losing
+  concurrent request cannot change the password or verification state;
+  reset revokes all member sessions. Forced-race tests are in
+  `tests/sandbox-auth-atomic.test.mjs`.
+- Rate limiting now uses atomic SQL check-and-increment, hashed identifier/IP
+  buckets, separate IP limits, registration throttling, and fixed-window
+  expiry. Generic recovery/resend responses no longer reset counters. See
+  `docs/sandbox-auth-setup.md` for exact limits.
+- State-changing requests validate Origin/Referer/Sec-Fetch-Site. Cookie
+  mutations require a trusted origin or explicit same-origin fetch marker;
+  public auth without a cookie remains available to non-browser clients.
+- Email providers require a valid `APP_BASE_URL`; missing/unsafe bases fail
+  closed before recovery credentials are issued. Console delivery logs no
+  message body or token. The sandbox HTML sets `referrer: no-referrer`.
+- PBKDF2 remains at 100000 iterations by default. `npm run benchmark:passwords`
+  provides a Node.js benchmark and `npm run benchmark:passwords:worker` measures
+  the real module in local `workerd`; neither is a deployed-plan CPU guarantee.
+  Target Worker CPU validation remains a deployment requirement.

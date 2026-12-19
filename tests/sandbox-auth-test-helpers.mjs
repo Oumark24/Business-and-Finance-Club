@@ -13,7 +13,8 @@ export const MIGRATIONS = [
   '0002_sandbox_economy.sql',
   '0003_sandbox_ventures.sql',
   '0004_sandbox_research_stewardship.sql',
-  '0005_sandbox_identity.sql'
+  '0005_sandbox_identity.sql',
+  '0006_sandbox_auth_redemption.sql'
 ];
 
 export const SEED_NOW = '2026-12-19T00:00:00.000Z';
@@ -64,7 +65,12 @@ export async function createAuthContext(t) {
 
 export function apiRequest(path, { method = 'GET', headers = {}, body, cookie } = {}) {
   const finalHeaders = { ...headers };
-  if (cookie) finalHeaders.cookie = cookie;
+  if (cookie) {
+    finalHeaders.cookie = cookie;
+    // Browser same-origin mutations send Origin. Keep an explicitly supplied
+    // malicious origin intact so the CSRF tests can exercise rejection.
+    if (!finalHeaders.origin) finalHeaders.origin = 'https://sandbox.local';
+  }
   if (body !== undefined) finalHeaders['content-type'] = 'application/json';
   return new Request(`https://sandbox.local${path}`, {
     method,

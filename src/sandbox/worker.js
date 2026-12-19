@@ -12,7 +12,19 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/api/sandbox/')) {
-      return handleSandboxApi(request, env, ctx);
+      if (!env.DB) {
+        return new Response(JSON.stringify({ error: 'database_unavailable' }), {
+          status: 503,
+          headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
+        });
+      }
+      // A Cloudflare D1 binding exposes prepare/batch, not the application
+      // db port's get/all methods. Adapt once at the Worker boundary and pass
+      // the adapted port through env so every API service (including identity
+      // resolution) receives the same contract. createD1Db is idempotent for
+      // tests and for an already adapted binding.
+      const db = createD1Db(env.DB);
+      return handleSandboxApi(request, { ...env, DB: db }, ctx);
     }
     return new Response('Not found', { status: 404 });
   },

@@ -1,0 +1,170 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { Miniflare } from 'miniflare';
+import { checkRateLimit } from '../src/sandbox/server/rate-limit.js';
+import { createD1Db } from '../src/sandbox/server/d1.js';
+import { resetPassword } from '../src/sandbox/server/auth-service.js';
+import { hashToken } from '../src/sandbox/server/tokens.js';
+import { verifyPassword } from '../src/sandbox/server/passwords.js';
+
+const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const sandboxRoot = path.join(projectRoot, 'src/sandbox');
+
+// Miniflare's current config API accepts an explicit module manifest. Load
+// the actual Worker dependency graph rather than testing a copied handler.
+function loadWorkerModules() {
+  const modules = {};
+  function add(file) {
+    const name = path.relative(sandboxRoot, file).split(path.sep).join('/');
+    if (modules[name]) return;
+    const contents = readFileSync(file, 'utf8');
+    modules[name] = { type: 'esm', contents };
+    for (const match of contents.matchAll(/from\s+['"](\.[^'"]+)['"]/g)) {
+      let target = path.resolve(path.dirname(file), match[1]);
+      if (!path.extname(target)) target += '.js';
+      if (target.startsWith(sandboxRoot) && existsSync(target)) add(target);
+    }
+  }
+  add(path.join(sandboxRoot, 'worker.js'));
+  return modules;
+}
+
+async function createLocalWorker(t) {
+  const mf = new Miniflare({
+    workers: [
+      {
+        config: {
+          name: 'sandbox-integration-test',
+          compatibilityDate: '2026-01-01',
+          manifest: {
+            mainModule: 'worker.js',
+            modulesRoot: sandboxRoot,
+            modules: loadWorkerModules()
+          },
+          env: {
+            DB: { type: 'd1', name: 'DB' },
+            SANDBOX_RUNTIME: { type: 'json', value: 'test' },
+            SANDBOX_SEASON_ID: { type: 'json', value: 'season-1' }
+          }
+        }
+      }
+    ]
+  });
+  t.after(async () => {
+    await mf.dispose();
+  });
+  return mf;
+}
+
+test('real workerd fetch executes the API through a local D1 binding', async (t) => {
+  const mf = await createLocalWorker(t);
+  const d1 = await mf.getD1Database('DB');
+  const statements = [
+    `CREATE TABLE seasons (id TEXT PRIMARY KEY, name TEXT, status TEXT, opening_supply INTEGER, created_at TEXT)`,
+    `CREATE TABLE members (id TEXT PRIMARY KEY, alias TEXT, created_at TEXT)`,
+    `CREATE TABLE memberships (id TEXT PRIMARY KEY, member_id TEXT, season_id TEXT, role TEXT, status TEXT DEFAULT 'active')`,
+    `CREATE TABLE accounts (id TEXT PRIMARY KEY, season_id TEXT, owner_type TEXT, owner_id TEXT, code TEXT, name TEXT, category TEXT, statement_group TEXT)`,
+    `CREATE TABLE balance_cache (account_id TEXT PRIMARY KEY, debit_total INTEGER, credit_total INTEGER)`
+  ];
+  for (const sql of statements) await d1.prepare(sql).run();
+  await d1.prepare("INSERT INTO seasons (id, name, status, opening_supply, created_at) VALUES (?, ?, ?, ?, ?)")
+    .bind('season-1', 'Local D1', 'active', 1000, '2026-01-01T00:00:00.000Z').run();
+  await d1.prepare('INSERT INTO members (id, alias, created_at) VALUES (?, ?, ?)')
+    .bind('test-member-ada', 'Ada (D1)', '2026-01-01T00:00:00.000Z').run();
+  await d1.prepare('INSERT INTO memberships (id, member_id, season_id, role) VALUES (?, ?, ?, ?)')
+    .bind('mship-ada', 'test-member-ada', 'season-1', 'member').run();
+  await d1.prepare('INSERT INTO accounts (id, season_id, owner_type, owner_id, code, name, category) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind('acc-ada-cash', 'season-1', 'member', 'test-member-ada', 'member-cash', 'Member Cash', 'asset').run();
+
+  const response = await mf.dispatchFetch('https://sandbox.local/api/sandbox/finances?owner=test-member-ada', {
+    headers: { 'x-sandbox-test-user': 'test-member-ada' }
+  });
+  const responseText = await response.text();
+  assert.equal(response.status, 200, responseText);
+  const body = JSON.parse(responseText);
+  assert.equal(body.ownerId, 'test-member-ada');
+  assert.equal(body.availableCash, 0);
+});
+
+test('actual D1 executes the atomic rate-limit check and increment', async (t) => {
+  const mf = await createLocalWorker(t);
+  const d1 = await mf.getD1Database('DB');
+  await d1.prepare(`CREATE TABLE auth_rate_limits (
+    bucket TEXT NOT NULL,
+    window_start INTEGER NOT NULL,
+    count INTEGER NOT NULL,
+    PRIMARY KEY (bucket, window_start)
+  )`).run();
+  const db = createD1Db(d1);
+  const results = await Promise.all(
+    Array.from({ length: 4 }, () => checkRateLimit(db, 'real-d1:bucket', { limit: 2, now: 1000 }))
+  );
+  assert.equal(results.filter((result) => result.allowed).length, 2);
+  assert.equal(results.filter((result) => !result.allowed).length, 2);
+  const row = await db.get('SELECT count FROM auth_rate_limits WHERE bucket = ?', ['real-d1:bucket']);
+  assert.equal(row.count, 2);
+});
+
+test('actual D1 allows only one concurrent password-reset redemption', async (t) => {
+  const mf = await createLocalWorker(t);
+  const d1 = await mf.getD1Database('DB');
+  const statements = [
+    'CREATE TABLE members (id TEXT PRIMARY KEY, password_hash TEXT)',
+    `CREATE TABLE password_resets (
+      id TEXT PRIMARY KEY, member_id TEXT, token_hash TEXT UNIQUE,
+      requested_by TEXT, requested_by_admin_id TEXT, expires_at TEXT,
+      created_at TEXT, used_at TEXT, redemption_id TEXT
+    )`,
+    `CREATE TABLE sessions (
+      id TEXT PRIMARY KEY, member_id TEXT, token_hash TEXT, created_at TEXT,
+      expires_at TEXT, revoked_at TEXT, user_agent TEXT
+    )`
+  ];
+  for (const sql of statements) await d1.prepare(sql).run();
+  await d1.prepare('INSERT INTO members (id, password_hash) VALUES (?, ?)').bind('member-alice', 'old-hash').run();
+  const rawToken = 'real-d1-reset-token';
+  const tokenHash = await hashToken(rawToken);
+  await d1.prepare(`INSERT INTO password_resets
+    (id, member_id, token_hash, requested_by, expires_at, created_at)
+    VALUES (?, ?, ?, 'member', ?, ?)`)
+    .bind('reset-1', 'member-alice', tokenHash, '2099-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z').run();
+  await d1.prepare(`INSERT INTO sessions
+    (id, member_id, token_hash, created_at, expires_at)
+    VALUES (?, ?, ?, ?, ?)`)
+    .bind('session-1', 'member-alice', 'session-hash', '2026-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z').run();
+
+  const db = createD1Db(d1);
+  const originalGet = db.get.bind(db);
+  let reads = 0;
+  let release;
+  const bothRead = new Promise((resolve) => { release = resolve; });
+  db.get = async (sql, params) => {
+    const row = await originalGet(sql, params);
+    if (sql.includes('FROM password_resets WHERE token_hash')) {
+      reads += 1;
+      if (reads === 2) release();
+      await bothRead;
+    }
+    return row;
+  };
+  const env = { PASSWORD_ITERATIONS: '10000' };
+  const request = new Request('https://sandbox.local/api/sandbox/auth/reset-password', { method: 'POST' });
+  const makeBody = (newPassword) => ({ token: rawToken, newPassword, passwordConfirmation: newPassword });
+  const firstPassword = 'RealD1FirstPassword123!';
+  const secondPassword = 'RealD1SecondPassword456!';
+  const results = await Promise.all([
+    resetPassword({ db, env, request, body: makeBody(firstPassword) }),
+    resetPassword({ db, env, request, body: makeBody(secondPassword) })
+  ]);
+  assert.deepEqual(results.map((result) => result.status).sort(), [200, 400]);
+  const member = await db.get('SELECT password_hash FROM members WHERE id = ?', ['member-alice']);
+  const firstWorks = await verifyPassword(firstPassword, member.password_hash, env);
+  const secondWorks = await verifyPassword(secondPassword, member.password_hash, env);
+  assert.notEqual(firstWorks, secondWorks);
+  const session = await db.get('SELECT revoked_at FROM sessions WHERE id = ?', ['session-1']);
+  assert.ok(session.revoked_at);
+});

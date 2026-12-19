@@ -1,32 +1,38 @@
 # Sandbox authentication & account management — setup and configuration
 
-This document describes the authentication system added on the `Startover`
-branch (migration `0005_sandbox_identity.sql`). It covers configuration only;
-no Cloudflare resources, secrets, or production deployments were created.
+This document describes the authentication system on the `Startover` branch
+(migrations `0005_sandbox_identity.sql` and
+`0006_sandbox_auth_redemption.sql`). It covers configuration only; no
+Cloudflare resources, secrets, or production deployments were created.
 
 ## Architecture summary
 
-- **Passwords**: PBKDF2-SHA256 via Web Crypto (`src/sandbox/server/passwords.js`).
-  Stored format: `pbkdf2$sha256$<iterations>$<saltB64>$<hashB64>`.
-  Passwords are never stored in plaintext or reversibly encrypted, and
-  administrators can never view or choose them.
+- **Passwords**: PBKDF2-SHA256 via Web Crypto
+  (`src/sandbox/server/passwords.js`). Stored format:
+  `pbkdf2$sha256$<iterations>$<saltB64>$<hashB64>`. Passwords are never stored
+  in plaintext or reversibly encrypted, and administrators can never view or
+  choose them.
 - **Sessions**: D1-backed (`sessions` table). The raw token exists only in the
   HttpOnly `sb_session` cookie (Secure in production/HTTPS, SameSite=Lax);
   only its SHA-256 hash is stored. Tokens are never stored in localStorage.
   Sessions expire (default 7 days), and are revoked on logout, password
-  change/reset (other sessions), and account suspension.
-- **Email verification & password recovery**: single-use, expiring tokens;
-  only SHA-256 hashes are stored (`email_verifications`, `password_resets`).
-  Recovery works in two ways: member-initiated (`/api/sandbox/auth/forgot-password`)
-  and admin-initiated (`/api/sandbox/admin/members/:id/password-reset`).
-  In both cases the member chooses the new password.
-- **Roles**: `member`, `steward`, `teacher`, `admin` (memberships.role).
+  change (other sessions), password reset (all sessions), and suspension.
+- **Atomic email verification & password recovery**: tokens are single-use,
+  expiring, and stored only as SHA-256 hashes. Migration `0006` adds a unique
+  per-attempt `redemption_id`; the token compare-and-swap, account update, and
+  session revocation commit in one D1 batch. A concurrent loser changes no
+  account rows and receives `invalid_or_expired_token`.
+- **Roles**: `member`, `steward`, `teacher`, `admin` (`memberships.role`).
   Public registration always assigns `member`; the client can never submit a
   role. Steward Room = steward + teacher. Account management = admin.
 - **Synthetic test identities** (`x-sandbox-test-user`) are isolated to
   `SANDBOX_RUNTIME=test`, or `SANDBOX_RUNTIME=development` with
   `SANDBOX_ALLOW_SYNTHETIC=true`, and are hard-disabled when
   `ENVIRONMENT=production`.
+- **Worker database boundary**: `src/sandbox/worker.js` adapts a raw D1
+  binding once for fetch and scheduled requests. `createD1Db` returns an
+  existing application db port unchanged, so test adapters are not wrapped
+  twice.
 
 ## Environment variables
 
@@ -35,45 +41,110 @@ no Cloudflare resources, secrets, or production deployments were created.
 | `EMAIL_PROVIDER` | `test` (outbox array), `console` (dev only), or `resend` | required for email delivery |
 | `RESEND_API_KEY` | API key for the Resend provider | required when `EMAIL_PROVIDER=resend` |
 | `EMAIL_FROM` | Sender address, e.g. `Club <no-reply@example.com>` | required for `resend` |
-| `APP_BASE_URL` | Public base URL used in email links, e.g. `https://sandbox.example.com` | required for correct links |
+| `APP_BASE_URL` | Public HTTP(S) application-root URL used in every email link (do not include the `/sandbox` suffix) | required; HTTPS in production |
+| `ALLOW_CONSOLE_EMAIL` | Enables metadata-only console delivery in development | `true` required for `console` |
 | `SESSION_TTL_DAYS` | Session lifetime in days (1–365) | `7` |
-| `PASSWORD_ITERATIONS` | PBKDF2 iterations (min 10000) | `100000` |
+| `PASSWORD_ITERATIONS` | PBKDF2 iterations (10000–2000000) | `100000`; see benchmark warning below |
 | `SANDBOX_RUNTIME` | `test` / `development` / `production` runtime marker | unset = synthetic disabled |
 | `SANDBOX_ALLOW_SYNTHETIC` | Dev-only synthetic identities opt-in (`true`) | unset = disabled |
-| `ENVIRONMENT` | Set to `production` to hard-disable synthetic identities and mark cookies Secure | — |
+| `SANDBOX_ALLOWED_ORIGINS` | Comma-separated additional trusted browser origins | optional; no wildcard |
+| `ENVIRONMENT` | Set to `production` to hard-disable synthetic identities and require HTTPS email links | — |
 | `SANDBOX_SEASON_ID` | Pin the active season (otherwise the active season is looked up) | optional |
 
-## Email delivery setup (owner action required)
+## Rate limiting
 
-Email delivery does NOT work until a provider is configured. The API fails
-closed with `email_not_configured` (HTTP 503) instead of pretending an email
-was sent.
+`src/sandbox/server/rate-limit.js` uses atomic fixed-window database updates;
+the check and increment are one SQL statement, so concurrent requests cannot
+both pass a stale read. Buckets store SHA-256 hashes of identifiers and IPs,
+not passwords, raw tokens, raw account identifiers, or raw IPs.
+
+| Action | Identifier+IP bucket | IP-only bucket | Window |
+|---|---:|---:|---:|
+| Login | 5 attempts | 20 attempts | 15 minutes |
+| Registration (valid input) | 5 attempts | 10 attempts | 1 hour |
+| Password recovery | 3 attempts | 10 attempts | 15 minutes |
+| Verification resend | 3 attempts | 10 attempts | 15 minutes |
+
+The IP bucket is checked first and prevents identifier rotation from bypassing
+the limit. Registration validates input before consuming quota. Generic
+recovery/resend responses do **not** reset counters. A successful login clears
+only that login identifier/IP window; all windows expire automatically, so a
+legitimate member is not permanently locked out. Cloudflare's
+`cf-connecting-ip` is preferred; `x-forwarded-for` is only a local/non-production
+fallback and is ignored for production runtimes.
+
+## CSRF and origin protection
+
+`src/sandbox/server/request-security.js` rejects cross-site
+`POST`/`PUT`/`PATCH`/`DELETE` requests for public and authenticated routes.
+A request carrying `sb_session` must have a trusted `Origin`, or an explicit
+`Sec-Fetch-Site: same-origin`/`none` marker. Trusted origins are the request's
+own origin, `APP_BASE_URL`, and optional `SANDBOX_ALLOWED_ORIGINS`; no
+production domain is hardcoded. Public auth requests without a session cookie
+may omit `Origin` for non-browser clients and local tests. HttpOnly, Secure,
+and SameSite=Lax cookie attributes remain enabled.
+
+## Email delivery and link safety
+
+Email delivery does NOT work until a provider and a valid `APP_BASE_URL` are
+configured. The API fails closed with `email_not_configured` (HTTP 503)
+instead of pretending an email was sent. Recovery/resend validate configuration
+before account lookup, so known and unknown identifiers receive the same
+response when delivery is unavailable.
 
 1. **Resend (recommended for production)**: create a Resend account, an API
-   key, and a verified sender domain; then set `EMAIL_PROVIDER=resend`,
+   key, and a verified sender domain; set `EMAIL_PROVIDER=resend`,
    `RESEND_API_KEY`, `EMAIL_FROM`, and `APP_BASE_URL` as Worker secrets/vars.
-2. **Console (local development only)**: `EMAIL_PROVIDER=console` logs emails
-   to the Worker log. Requires `ALLOW_CONSOLE_EMAIL=true`; blocked when
-   `ENVIRONMENT=production`.
+2. **Console (local development only)**: `EMAIL_PROVIDER=console` requires
+   `ALLOW_CONSOLE_EMAIL=true`; it logs metadata only, never message bodies or
+   tokens. It is blocked when `ENVIRONMENT=production`.
 3. **Test provider**: `EMAIL_PROVIDER=test` with an `EMAIL_OUTBOX` array;
-   used by the automated tests; blocked when `ENVIRONMENT=production`.
+   used by automated tests and blocked when `ENVIRONMENT=production`.
+
+Verification and recovery emails always contain a complete link built from
+`APP_BASE_URL`; missing, unsafe, or non-HTTPS production bases are rejected
+before a recovery credential is issued. The sandbox HTML includes
+`<meta name="referrer" content="no-referrer">` so token-bearing pages do not
+leak tokens through referrers. Reset and verification tokens remain
+single-use and expiring.
+
+## Password-hashing performance
+
+The secure default remains **100000 PBKDF2-SHA256 iterations**. Node.js
+timings do not establish Cloudflare Workers compatibility. Run either benchmark:
+
+```sh
+PASSWORD_ITERATIONS=100000 BENCHMARK_RUNS=3 npm run benchmark:passwords
+PASSWORD_ITERATIONS=100000 BENCHMARK_RUNS=3 npm run benchmark:passwords:worker
+```
+
+The first command prints Node.js measurements. The second loads the real
+`passwords.js` module into local `workerd` through Miniflare and prints
+in-runtime measurements; it is still not a deployed-plan measurement. In this
+environment the local `workerd` benchmark measured approximately 63 ms for
+100000 iterations and 7 ms for 10000 iterations (hash and verify are similar).
+Those figures are evidence about this local runtime only. Before deployment,
+measure with the target plan's actual CPU limits and leave headroom. If the
+plan cannot meet its budget, use an owner-approved dedicated authentication
+tier/service or a different plan; do not silently lower iterations or claim
+compatibility from either benchmark. The 10000-iteration setting is for fast
+tests, not a recommended production downgrade.
 
 ## Bootstrapping the first admin
 
 Public registration always creates `member` accounts. To create the first
-administrator, either:
+administrator, either register and verify an account, then run a SQL update
+against D1 (example):
 
-- register an account normally, verify its email, then run a SQL update
-  against D1 (example):
-  ```sql
-  UPDATE memberships SET role = 'admin'
-   WHERE member_id = '<member-id>' AND season_id = '<season-id>';
-  ```
-- or insert an admin member directly with a PBKDF2 hash generated by
-  `src/sandbox/server/passwords.js` (`hashPassword`).
+```sql
+UPDATE memberships SET role = 'admin'
+ WHERE member_id = '<member-id>' AND season_id = '<season-id>';
+```
 
-Role changes after that are only possible through the admin account-management
-UI/API, and every change is recorded in `admin_audit_events`.
+or insert an admin member directly with a PBKDF2 hash generated by
+`src/sandbox/server/passwords.js` (`hashPassword`). Subsequent role changes
+require the admin account-management UI/API and are recorded in
+`admin_audit_events`.
 
 ## API routes
 
@@ -88,9 +159,11 @@ Admin (role `admin`): `GET /api/sandbox/admin/members`,
 ## Known limitations
 
 - Tests run against an in-memory SQLite adapter implementing the D1-shaped
-  db port; production D1/Worker compatibility has NOT been verified in a real
-  Cloudflare runtime.
-- PBKDF2 at 100000 iterations may exceed Cloudflare Workers CPU limits on
-  the free plan; tune `PASSWORD_ITERATIONS` (min 10000) or move hashing to a
-  different tier if needed.
+  db port, a D1-shaped fake binding, and local `workerd`/Miniflare D1 integration
+  tests for fetch, atomic rate limiting, and concurrent reset redemption.
+  Deployed Cloudflare production compatibility has NOT been verified.
+- Real Worker CPU viability of PBKDF2 is unverified; use the benchmark and a
+  target-runtime measurement before deployment.
 - Actual email delivery has not been tested without a configured provider.
+- No deployment or Cloudflare resource changes were made; these await separate
+  owner approval.

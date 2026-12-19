@@ -3,15 +3,17 @@
 // Providers (selected with env.EMAIL_PROVIDER):
 //   test      - test-only: appends messages to env.EMAIL_OUTBOX (an array).
 //               Never usable when ENVIRONMENT=production.
-//   console   - development only: logs the message (including the link) to
-//               the console. Requires env.ALLOW_CONSOLE_EMAIL === 'true' and
-//               is hard-disabled when ENVIRONMENT=production.
+//   console   - development only: logs metadata, never the message body or
+//               token-bearing link. Requires ALLOW_CONSOLE_EMAIL=true and is
+//               hard-disabled when ENVIRONMENT=production.
 //   resend    - production provider via the Resend HTTPS API using fetch.
 //               Requires env.RESEND_API_KEY and env.EMAIL_FROM.
 //
-// If no provider is configured, delivery fails closed with
-// 'email_not_configured'. The application never pretends an email was sent:
-// callers receive an explicit delivery status and setup instructions.
+// Every message currently carries a verification/recovery link. A valid
+// APP_BASE_URL is therefore required before any provider accepts the message;
+// otherwise delivery fails closed rather than sending a nonfunctional link.
+// Raw tokens are never written to server logs (the test outbox is test data,
+// not a log).
 //
 // Required environment variables for production email delivery:
 //   EMAIL_PROVIDER=resend
@@ -30,7 +32,52 @@ function isProduction(env) {
   return env?.ENVIRONMENT === 'production';
 }
 
+export function requireAppBaseUrl(env) {
+  const raw = String(env?.APP_BASE_URL ?? '').trim();
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new EmailNotConfiguredError();
+  }
+  const requireHttps = isProduction(env) || env?.EMAIL_PROVIDER === 'resend';
+  const allowedProtocol = requireHttps ? url.protocol === 'https:' : url.protocol === 'https:' || url.protocol === 'http:';
+  if (
+    !allowedProtocol ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  ) {
+    throw new EmailNotConfiguredError();
+  }
+  // Keep an optional path for subpath deployments, but never retain a query,
+  // fragment, or credentials in a link base.
+  return url.toString().replace(/\/+$/, '');
+}
+
+export function assertEmailDeliveryConfigured(env) {
+  requireAppBaseUrl(env);
+  const provider = env?.EMAIL_PROVIDER;
+  if (provider === 'test') {
+    if (isProduction(env) || !Array.isArray(env.EMAIL_OUTBOX)) throw new EmailNotConfiguredError();
+    return;
+  }
+  if (provider === 'console') {
+    if (isProduction(env) || env.ALLOW_CONSOLE_EMAIL !== 'true') throw new EmailNotConfiguredError();
+    return;
+  }
+  if (provider === 'resend') {
+    if (!env.RESEND_API_KEY || !env.EMAIL_FROM) throw new EmailNotConfiguredError();
+    return;
+  }
+  throw new EmailNotConfiguredError();
+}
+
 export async function sendEmail(env, { to, subject, text }) {
+  // All current messages contain a token-bearing link. Validate before the
+  // provider can persist or transmit the message.
+  assertEmailDeliveryConfigured(env);
   const provider = env?.EMAIL_PROVIDER;
 
   if (provider === 'test') {
@@ -42,8 +89,8 @@ export async function sendEmail(env, { to, subject, text }) {
 
   if (provider === 'console') {
     if (isProduction(env) || env.ALLOW_CONSOLE_EMAIL !== 'true') throw new EmailNotConfiguredError();
-    // Development only: printing the link is the documented local workflow.
-    console.info(`[sandbox-email:${to}] ${subject}\n${text}`);
+    // Do not print `text`: it contains the raw verification/reset token.
+    console.info(`[sandbox-email] development message to ${to}; subject: ${subject}; body omitted from logs`);
     return { delivery: 'console-log' };
   }
 
@@ -68,7 +115,8 @@ export async function sendEmail(env, { to, subject, text }) {
 export function emailSetupInstructions() {
   return (
     'Email delivery is not configured. Set EMAIL_PROVIDER=resend, RESEND_API_KEY, ' +
-    'EMAIL_FROM, and APP_BASE_URL as Cloudflare secrets/variables. ' +
-    'For local development only, set EMAIL_PROVIDER=console and ALLOW_CONSOLE_EMAIL=true.'
+    'EMAIL_FROM, and a valid APP_BASE_URL as Cloudflare secrets/variables. ' +
+    'For local development only, set EMAIL_PROVIDER=console and ALLOW_CONSOLE_EMAIL=true; ' +
+    'console logs intentionally omit message bodies and tokens.'
   );
 }

@@ -14,7 +14,7 @@
 // - Every sensitive action is written to admin_audit_events.
 
 import { randomToken, hashToken, newId } from './tokens.js';
-import { sendEmail, EmailNotConfiguredError, emailSetupInstructions } from './email.js';
+import { sendEmail, EmailNotConfiguredError, emailSetupInstructions, assertEmailDeliveryConfigured } from './email.js';
 import { revokeOtherSessions } from './sessions.js';
 
 export const ADMIN_ROLES = ['member', 'steward', 'teacher', 'admin'];
@@ -172,6 +172,15 @@ export async function initiatePasswordReset({ db, env, actor, memberId, now = ne
     return json(400, { error: 'member_email_not_verified' });
   }
 
+  let base;
+  try {
+    assertEmailDeliveryConfigured(env);
+    base = String(env.APP_BASE_URL ?? '').replace(/\/+$/, '');
+  } catch (error) {
+    if (!(error instanceof EmailNotConfiguredError)) throw error;
+    return json(503, { error: 'email_not_configured', emailSetup: emailSetupInstructions() });
+  }
+
   const token = randomToken();
   const tokenHash = await hashToken(token);
   await db.batch([
@@ -187,8 +196,7 @@ export async function initiatePasswordReset({ db, env, actor, memberId, now = ne
   ]);
 
   try {
-    const base = String(env.APP_BASE_URL ?? '').replace(/\/+$/, '');
-    const link = base ? `${base}/sandbox/reset-password?token=${encodeURIComponent(token)}` : `token: ${token}`;
+    const link = `${base}/sandbox/reset-password?token=${encodeURIComponent(token)}`;
     await sendEmail(env, {
       to: target.email,
       subject: 'A club administrator requested a password reset',

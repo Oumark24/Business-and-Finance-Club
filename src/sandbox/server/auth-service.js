@@ -14,8 +14,14 @@
 
 import { hashPassword, verifyPassword } from './passwords.js';
 import { randomToken, hashToken, newId } from './tokens.js';
-import { sendEmail, EmailNotConfiguredError, emailSetupInstructions } from './email.js';
-import { checkRateLimit, resetRateLimit, rateLimitBucket } from './rate-limit.js';
+import { sendEmail, EmailNotConfiguredError, emailSetupInstructions, requireAppBaseUrl, assertEmailDeliveryConfigured } from './email.js';
+import {
+  RATE_LIMIT_POLICIES,
+  checkRateLimitBuckets,
+  resetRateLimit,
+  rateLimitBucket,
+  rateLimitIpBucket
+} from './rate-limit.js';
 import {
   SESSION_COOKIE,
   parseCookies,
@@ -70,7 +76,56 @@ function validateNewPassword(password, confirmation) {
 }
 
 function appBaseUrl(env) {
-  return String(env.APP_BASE_URL ?? '').replace(/\/+$/, '');
+  return requireAppBaseUrl(env);
+}
+
+function requestIp(request, env) {
+  // Cloudflare sets cf-connecting-ip and overwrites client-supplied values.
+  const cloudflareIp = request.headers.get('cf-connecting-ip')?.trim();
+  if (cloudflareIp) return cloudflareIp;
+  // Forwarding headers are caller-controlled outside Cloudflare. Never trust
+  // them for a production runtime; use a shared fail-closed bucket instead.
+  if (env?.ENVIRONMENT === 'production' || env?.SANDBOX_RUNTIME === 'production') return 'unknown';
+  const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0].trim();
+  return forwarded || 'unknown';
+}
+
+function timestampMs(now) {
+  return now instanceof Date ? now.getTime() : Number(now);
+}
+
+async function checkAuthRateLimit(db, env, action, identifier, request, now) {
+  const policy = RATE_LIMIT_POLICIES[action];
+  if (!policy) throw new TypeError(`Unknown rate-limit policy: ${action}`);
+  const ip = requestIp(request, env);
+  const timestamp = timestampMs(now);
+  // IP first: an IP-limited request does not consume the identifier bucket.
+  const buckets = [
+    { bucket: await rateLimitIpBucket(action, ip), limit: policy.ipLimit, windowMs: policy.windowMs },
+    {
+      bucket: await rateLimitBucket(action, identifier || 'anonymous', ip),
+      limit: policy.identifierLimit,
+      windowMs: policy.windowMs
+    }
+  ];
+  const rate = await checkRateLimitBuckets(db, buckets, { now: timestamp });
+  return { rate, buckets, windowMs: policy.windowMs, timestamp };
+}
+
+async function clearAuthRateLimit(context, db) {
+  for (const { bucket } of context.buckets) {
+    await resetRateLimit(db, bucket, context.timestamp, context.windowMs);
+  }
+}
+
+function emailConfigurationFailure(env) {
+  try {
+    assertEmailDeliveryConfigured(env);
+    return null;
+  } catch (error) {
+    if (!(error instanceof EmailNotConfiguredError)) throw error;
+    return json(503, { error: 'email_not_configured', emailSetup: emailSetupInstructions() });
+  }
 }
 
 async function currentSeasonId(db, env) {
@@ -108,7 +163,7 @@ async function createEmailVerification(db, env, member, now) {
 
 async function deliverVerificationEmail(env, member, token) {
   const base = appBaseUrl(env);
-  const link = base ? `${base}/sandbox/verify-email?token=${encodeURIComponent(token)}` : null;
+  const link = `${base}/sandbox/verify-email?token=${encodeURIComponent(token)}`;
   await sendEmail(env, {
     to: member.email,
     subject: 'Verify your Business & Finance Club account',
@@ -116,7 +171,7 @@ async function deliverVerificationEmail(env, member, token) {
       `Hi ${member.alias},`,
       '',
       'Thanks for registering for the Business & Finance Club NYC Economy Sandbox.',
-      link ? `Verify your email address: ${link}` : 'Verify your email address using the link in this message.',
+      `Verify your email address: ${link}`,
       '',
       'This link expires in 24 hours and can only be used once.'
     ].join('\n')
@@ -145,6 +200,20 @@ export async function register({ db, env, body, request, now = new Date() }) {
       error: 'validation_failed',
       fields: { username: usernameError, email: emailError, password: passwordError }
     });
+  }
+
+  // Validate first so malformed probes do not consume registration quota;
+  // valid automated attempts are limited by both identifier and IP.
+  const registrationRate = await checkAuthRateLimit(
+    db,
+    env,
+    'registration',
+    `${username}|${email}`,
+    request,
+    now
+  );
+  if (!registrationRate.rate.allowed) {
+    return json(429, { error: 'rate_limited', retryAfterMs: registrationRate.rate.retryAfterMs });
   }
 
   const seasonId = await currentSeasonId(db, env);
@@ -229,16 +298,31 @@ export async function verifyEmail({ db, env, body, now = new Date() }) {
   if (!record || record.used_at || Date.parse(record.expires_at) <= now.getTime()) {
     return json(400, { error: 'invalid_or_expired_token' });
   }
+  const redemptionId = newId('email-verification-redemption');
+  const consumedAt = now.toISOString();
   await db.batch([
     {
-      sql: 'UPDATE email_verifications SET used_at = ? WHERE id = ? AND used_at IS NULL',
-      params: [now.toISOString(), record.id]
+      // The compare-and-swap is the first statement in the atomic batch. A
+      // concurrent winner makes this update affect zero rows.
+      sql: `UPDATE email_verifications SET used_at = ?, redemption_id = ?
+            WHERE id = ? AND used_at IS NULL AND expires_at > ?`,
+      params: [consumedAt, redemptionId, record.id, consumedAt]
     },
     {
-      sql: 'UPDATE members SET email_verified_at = ? WHERE id = ? AND email_verified_at IS NULL',
-      params: [now.toISOString(), record.member_id]
+      // Condition the account change on this attempt's marker, not merely on
+      // a stale read from before the batch. A losing request changes nothing.
+      sql: `UPDATE members SET email_verified_at = ?
+            WHERE id = (
+              SELECT member_id FROM email_verifications
+              WHERE id = ? AND redemption_id = ?
+            ) AND email_verified_at IS NULL`,
+      params: [consumedAt, record.id, redemptionId]
     }
   ]);
+  const redeemed = await db.get('SELECT redemption_id FROM email_verifications WHERE id = ?', [record.id]);
+  if (redeemed?.redemption_id !== redemptionId) {
+    return json(400, { error: 'invalid_or_expired_token' });
+  }
   return json(200, { verified: true });
 }
 
@@ -246,16 +330,20 @@ export async function verifyEmail({ db, env, body, now = new Date() }) {
 // Generic response; rate limited.
 export async function resendVerification({ db, env, body, request, now = new Date() }) {
   const identifier = normalizeIdentifier(body.identifier);
-  const ip = request.headers.get('cf-connecting-ip') ?? request.headers.get('x-forwarded-for') ?? 'unknown';
-  const bucket = rateLimitBucket('resend-verification', identifier || ip, ip);
-  const rate = await checkRateLimit(db, bucket, { now: now.getTime() });
-  if (!rate.allowed) return json(429, { error: 'rate_limited', retryAfterMs: rate.retryAfterMs });
+  const rateContext = await checkAuthRateLimit(db, env, 'resend', identifier, request, now);
+  if (!rateContext.rate.allowed) {
+    return json(429, { error: 'rate_limited', retryAfterMs: rateContext.rate.retryAfterMs });
+  }
+  const configurationFailure = emailConfigurationFailure(env);
+  if (configurationFailure) return configurationFailure;
 
   const member = await findMemberByIdentifier(db, identifier);
   let emailSent = false;
   let emailError = null;
   if (member && !member.email_verified_at && member.email) {
     try {
+      // Fail before issuing a fresh credential if links cannot be built.
+      appBaseUrl(env);
       const token = await createEmailVerification(db, env, member, now);
       await deliverVerificationEmail(env, member, token);
       emailSent = true;
@@ -269,7 +357,6 @@ export async function resendVerification({ db, env, body, request, now = new Dat
     // pretending an email was sent.
     return json(503, { error: 'email_not_configured', emailSetup: emailSetupInstructions() });
   }
-  await resetRateLimit(db, bucket, now.getTime());
   return json(200, { message: 'If the account exists and needs verification, a new email has been sent.' });
 }
 
@@ -277,10 +364,10 @@ export async function resendVerification({ db, env, body, request, now = new Dat
 export async function login({ db, env, body, request, now = new Date() }) {
   const identifier = normalizeIdentifier(body.identifier);
   const password = String(body.password ?? '');
-  const ip = request.headers.get('cf-connecting-ip') ?? request.headers.get('x-forwarded-for') ?? 'unknown';
-  const bucket = rateLimitBucket('login', identifier || ip, ip);
-  const rate = await checkRateLimit(db, bucket, { now: now.getTime() });
-  if (!rate.allowed) return json(429, { error: 'rate_limited', retryAfterMs: rate.retryAfterMs });
+  const rateContext = await checkAuthRateLimit(db, env, 'login', identifier, request, now);
+  if (!rateContext.rate.allowed) {
+    return json(429, { error: 'rate_limited', retryAfterMs: rateContext.rate.retryAfterMs });
+  }
 
   const member = await findMemberByIdentifier(db, identifier);
   const passwordOk = member?.password_hash ? await verifyPassword(password, member.password_hash, env) : false;
@@ -298,7 +385,9 @@ export async function login({ db, env, body, request, now = new Date() }) {
   if (membership.status === 'suspended') return json(403, { error: 'account_suspended' });
 
   const session = await createSession(db, { memberId: member.id, env, request, now });
-  await resetRateLimit(db, bucket, now.getTime());
+  // A successful login clears only this identifier/IP window. Failed attempts
+  // remain counted; fixed windows expire even without a successful login.
+  await clearAuthRateLimit(rateContext, db);
   return json(200, {
     member: {
       id: member.id,
@@ -368,13 +457,24 @@ export async function changePassword({ db, env, body, request, now = new Date() 
 // email delivery is not configured the endpoint fails closed instead.
 export async function forgotPassword({ db, env, body, request, now = new Date() }) {
   const identifier = normalizeIdentifier(body.identifier);
-  const ip = request.headers.get('cf-connecting-ip') ?? request.headers.get('x-forwarded-for') ?? 'unknown';
-  const bucket = rateLimitBucket('forgot-password', identifier || ip, ip);
-  const rate = await checkRateLimit(db, bucket, { now: now.getTime() });
-  if (!rate.allowed) return json(429, { error: 'rate_limited', retryAfterMs: rate.retryAfterMs });
+  const rateContext = await checkAuthRateLimit(db, env, 'recovery', identifier, request, now);
+  if (!rateContext.rate.allowed) {
+    return json(429, { error: 'rate_limited', retryAfterMs: rateContext.rate.retryAfterMs });
+  }
+  const configurationFailure = emailConfigurationFailure(env);
+  if (configurationFailure) return configurationFailure;
 
   const member = await findMemberByIdentifier(db, identifier);
   if (member && member.email_verified_at && member.email) {
+    let base;
+    try {
+      // Validate before creating a credential so a missing/invalid base URL
+      // cannot leave an unusable recovery link or an orphaned token.
+      base = appBaseUrl(env);
+    } catch (error) {
+      if (!(error instanceof EmailNotConfiguredError)) throw error;
+      return json(503, { error: 'email_not_configured', emailSetup: emailSetupInstructions() });
+    }
     const token = randomToken();
     const tokenHash = await hashToken(token);
     await db.batch([
@@ -389,8 +489,7 @@ export async function forgotPassword({ db, env, body, request, now = new Date() 
       }
     ]);
     try {
-      const base = appBaseUrl(env);
-      const link = base ? `${base}/sandbox/reset-password?token=${encodeURIComponent(token)}` : `token: ${token}`;
+      const link = `${base}/sandbox/reset-password?token=${encodeURIComponent(token)}`;
       await sendEmail(env, {
         to: member.email,
         subject: 'Reset your Business & Finance Club password',
@@ -409,13 +508,13 @@ export async function forgotPassword({ db, env, body, request, now = new Date() 
       return json(503, { error: 'email_not_configured', emailSetup: emailSetupInstructions() });
     }
   }
-  await resetRateLimit(db, bucket, now.getTime());
   return json(200, { message: 'If the account exists, a recovery email has been sent.' });
 }
 
 // POST /api/sandbox/auth/reset-password  { token, newPassword, passwordConfirmation }
-// Single-use, expiring token. All existing sessions are revoked except the
-// current one (if it belongs to the same member).
+// Single-use, expiring token. Redemption is an atomic compare-and-swap batch:
+// only the request carrying the winning redemption marker can change the
+// password or revoke sessions. All existing sessions are revoked.
 export async function resetPassword({ db, env, body, request, now = new Date() }) {
   const token = String(body.token ?? '');
   if (!token) return json(400, { error: 'invalid_token' });
@@ -429,21 +528,34 @@ export async function resetPassword({ db, env, body, request, now = new Date() }
   }
 
   const passwordHash = await hashPassword(body.newPassword, env);
-  const currentToken = parseCookies(request)[SESSION_COOKIE];
-  let keepSessionId = '';
-  if (currentToken) {
-    const actor = await getActorFromSession(db, env, currentToken, now);
-    if (actor && actor.id === record.member_id) keepSessionId = actor.sessionId;
-  }
-
+  const redemptionId = newId('password-reset-redemption');
+  const consumedAt = now.toISOString();
   await db.batch([
-    { sql: 'UPDATE members SET password_hash = ? WHERE id = ?', params: [passwordHash, record.member_id] },
-    { sql: 'UPDATE password_resets SET used_at = ? WHERE id = ? AND used_at IS NULL', params: [now.toISOString(), record.id] },
+    {
+      sql: `UPDATE password_resets SET used_at = ?, redemption_id = ?
+            WHERE id = ? AND used_at IS NULL AND expires_at > ?`,
+      params: [consumedAt, redemptionId, record.id, consumedAt]
+    },
+    {
+      sql: `UPDATE members SET password_hash = ?
+            WHERE id = (
+              SELECT member_id FROM password_resets
+              WHERE id = ? AND redemption_id = ?
+            )`,
+      params: [passwordHash, record.id, redemptionId]
+    },
     {
       sql: `UPDATE sessions SET revoked_at = ?
-            WHERE member_id = ? AND revoked_at IS NULL AND id != ?`,
-      params: [now.toISOString(), record.member_id, keepSessionId]
+            WHERE member_id = (
+              SELECT member_id FROM password_resets
+              WHERE id = ? AND redemption_id = ?
+            ) AND revoked_at IS NULL`,
+      params: [consumedAt, record.id, redemptionId]
     }
   ]);
+  const redeemed = await db.get('SELECT redemption_id FROM password_resets WHERE id = ?', [record.id]);
+  if (redeemed?.redemption_id !== redemptionId) {
+    return json(400, { error: 'invalid_or_expired_token' });
+  }
   return json(200, { reset: true });
 }

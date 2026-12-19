@@ -6,9 +6,11 @@
 //
 // Stored format: pbkdf2$sha256$<iterations>$<saltB64>$<hashB64>
 //
-// Note: PBKDF2 with high iteration counts can exceed the Workers free-tier
-// 10 ms CPU limit. PASSWORD_ITERATIONS is configurable; production sizing
-// must be checked against the actual plan limits before deployment.
+// Note: PBKDF2 with high iteration counts can exceed Cloudflare Workers CPU
+// limits depending on the plan. PASSWORD_ITERATIONS is configurable, but the
+// secure default is not a claim of Workers compatibility. Run
+// `npm run benchmark:passwords` and measure inside the target Worker runtime
+// before deployment; Node.js timings are not a substitute for that check.
 
 const DEFAULT_ITERATIONS = 100000;
 const KEY_LENGTH = 32; // 256 bits

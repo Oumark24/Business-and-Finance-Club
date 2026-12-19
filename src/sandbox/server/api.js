@@ -12,6 +12,7 @@ import { canAccessStewardRoom, canAdminister, canReadOwner, canViewAggregate, is
 import * as authService from './auth-service.js';
 import * as adminService from './admin-service.js';
 import { resolveActor } from './identity.js';
+import { validateStateChangingRequest } from './request-security.js';
 import { getEconomyPulse, seasonIdOf } from './pulse.js';
 import {
   addComment,
@@ -163,6 +164,9 @@ async function handleAuthRoute(request, env, path) {
 export async function handleSandboxApi(request, env, ctx) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
+
+  const originError = validateStateChangingRequest(request, env);
+  if (originError) return json({ error: originError }, 403);
 
   if (path.startsWith('/api/sandbox/auth/')) {
     const response = await handleAuthRoute(request, env, path);
