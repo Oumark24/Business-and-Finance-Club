@@ -1,9 +1,12 @@
 <script>
   import { canAccessSandbox, resolveSandboxRoute } from './domain/onboarding.js';
   import OnboardingFlow from './features/onboarding/OnboardingFlow.svelte';
+  import EconomyPage from './pages/EconomyPage.svelte';
   import FinancesPage from './pages/FinancesPage.svelte';
   import MarketPage from './pages/MarketPage.svelte';
   import OverviewPage from './pages/OverviewPage.svelte';
+  import ResearchPage from './pages/ResearchPage.svelte';
+  import StewardRoomPage from './pages/StewardRoomPage.svelte';
 
   // Synthetic local test identities only. This selector exists solely in the
   // development runtime (import.meta.env.DEV) and is never rendered in a
@@ -18,8 +21,8 @@
     { id: 'overview', label: 'Overview', implemented: true },
     { id: 'finances', label: 'My Finances', implemented: true },
     { id: 'market', label: 'Market', implemented: true },
-    { id: 'economy', label: 'Economy', implemented: false },
-    { id: 'research', label: 'Research', implemented: false }
+    { id: 'economy', label: 'Economy', implemented: true },
+    { id: 'research', label: 'Research', implemented: true }
   ];
 
   let activeIdentityId = $state(syntheticIdentities[0].id);
@@ -98,6 +101,20 @@
             {/if}
           </li>
         {/each}
+        {#if activeIdentity.role === 'steward'}
+          <li>
+            <a
+              href="#/steward"
+              aria-current={resolved.route === 'steward' ? 'page' : undefined}
+              onclick={(event) => {
+                event.preventDefault();
+                selectRoute('steward');
+              }}
+            >
+              Steward Room
+            </a>
+          </li>
+        {/if}
       {/if}
     </ul>
   </nav>
@@ -109,6 +126,12 @@
       <FinancesPage identity={activeIdentity} />
     {:else if resolved.route === 'market'}
       <MarketPage identity={activeIdentity} />
+    {:else if resolved.route === 'economy'}
+      <EconomyPage identity={activeIdentity} />
+    {:else if resolved.route === 'research'}
+      <ResearchPage identity={activeIdentity} />
+    {:else if resolved.route === 'steward'}
+      <StewardRoomPage identity={activeIdentity} />
     {:else}
       <OverviewPage identity={activeIdentity} />
     {/if}

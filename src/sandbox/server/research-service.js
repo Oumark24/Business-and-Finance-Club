@@ -1,0 +1,191 @@
+// Research service: case notes with immutable data snapshots.
+// A note stores the exact data it cites at save time, so later ledger
+// postings never alter its historical meaning. References are limited to
+// the author's club scope (active membership in the season); note bodies
+// are plain text and are rendered escaped by Svelte.
+
+import { buildStatements } from '../domain/statements.js';
+import { validateCaseNote, validateComment } from '../domain/research.js';
+import { getEconomyPulse } from './pulse.js';
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+async function requireMember(db, seasonId, memberId) {
+  const membership = await db.get(
+    "SELECT * FROM memberships WHERE member_id = ? AND season_id = ? AND status = 'active'",
+    [memberId, seasonId]
+  );
+  if (!membership) throw new Error('forbidden: author is not an active club member');
+}
+
+async function captureReference(db, { seasonId, authorId, reference, period, occurredAt, env }) {
+  const base = { type: reference.type, id: reference.id, capturedAt: occurredAt };
+  if (reference.type === 'venture') {
+    const venture = await db.get('SELECT * FROM ventures WHERE id = ? AND season_id = ?', [
+      reference.id,
+      seasonId
+    ]);
+    if (!venture) throw new Error(`Unknown venture reference: ${reference.id}`);
+    const owners = await db.all(
+      'SELECT member_id, share FROM venture_owners WHERE venture_id = ? ORDER BY member_id',
+      [reference.id]
+    );
+    return {
+      ...base,
+      snapshot: {
+        venture: {
+          id: venture.id,
+          name: venture.name,
+          sector: venture.sector,
+          borough: venture.borough,
+          offer: venture.offer,
+          price: venture.price,
+          unitCost: venture.unit_cost,
+          status: venture.status
+        },
+        owners
+      }
+    };
+  }
+  if (reference.type === 'transaction') {
+    const entry = await db.get('SELECT * FROM journal_entries WHERE id = ? AND season_id = ?', [
+      reference.id,
+      seasonId
+    ]);
+    if (!entry) throw new Error(`Unknown transaction reference: ${reference.id}`);
+    const lines = await db.all('SELECT * FROM journal_lines WHERE entry_id = ? ORDER BY id', [
+      reference.id
+    ]);
+    return { ...base, snapshot: { entry, lines } };
+  }
+  if (reference.type === 'statement') {
+    // Capture the author's statement projection at save time.
+    const accounts = await db.all(
+      "SELECT id FROM accounts WHERE season_id = ? AND owner_type = 'member' AND owner_id = ?",
+      [seasonId, authorId]
+    );
+    const ownerAccountIds = accounts.map((account) => account.id);
+    const lines = await db.all(
+      `SELECT je.id AS entryId, jl.account_id AS accountId, jl.debit, jl.credit,
+              je.occurred_at AS occurredAt, a.category, a.statement_group AS statementGroup
+         FROM journal_lines jl
+         JOIN journal_entries je ON je.id = jl.entry_id
+         JOIN accounts a ON a.id = jl.account_id
+        WHERE je.season_id = ? AND a.owner_type = 'member' AND a.owner_id = ?`,
+      [seasonId, authorId]
+    );
+    const statements = buildStatements({ journalLines: lines, ownerAccountIds, period });
+    return { ...base, snapshot: { period, statements } };
+  }
+  // indicator: capture the aggregate Economy Pulse at save time.
+  const pulse = await getEconomyPulse(env);
+  return { ...base, snapshot: { pulse } };
+}
+
+export async function saveCaseNote({
+  db,
+  env,
+  authorId,
+  template,
+  period = null,
+  references,
+  body,
+  seasonId,
+  occurredAt = nowIso()
+}) {
+  const model = validateCaseNote({ template, period, references, body });
+  await requireMember(db, seasonId, authorId);
+
+  const noteId = crypto.randomUUID();
+  const captured = [];
+  for (const reference of model.references) {
+    captured.push(
+      await captureReference(db, { seasonId, authorId, reference, period: model.period, occurredAt, env })
+    );
+  }
+
+  await db.batch([
+    {
+      sql: `INSERT INTO case_notes (id, season_id, author_id, template, period_from, period_to, body, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      params: [
+        noteId,
+        seasonId,
+        authorId,
+        model.template,
+        model.period?.from ?? null,
+        model.period?.to ?? null,
+        model.body,
+        occurredAt
+      ]
+    },
+    ...captured.map((reference, index) => ({
+      sql: `INSERT INTO note_references (id, note_id, reference_type, reference_id, snapshot_json)
+            VALUES (?, ?, ?, ?, ?)`,
+      params: [
+        `${noteId}:ref:${index + 1}`,
+        noteId,
+        reference.type,
+        reference.id,
+        JSON.stringify(reference.snapshot)
+      ]
+    }))
+  ]);
+
+  return { noteId, template: model.template, references: captured.length };
+}
+
+export async function listCaseNotes(db, seasonId) {
+  const notes = await db.all(
+    `SELECT id, author_id AS authorId, template, period_from AS periodFrom, period_to AS periodTo, body, created_at AS createdAt
+       FROM case_notes WHERE season_id = ? ORDER BY created_at DESC, id`,
+    [seasonId]
+  );
+  for (const note of notes) {
+    note.references = await db.all(
+      'SELECT reference_type AS type, reference_id AS id, snapshot_json AS snapshot FROM note_references WHERE note_id = ? ORDER BY id',
+      [note.id]
+    );
+    for (const reference of note.references) {
+      reference.snapshot = JSON.parse(reference.snapshot);
+    }
+    note.comments = await db.all(
+      'SELECT id, author_id AS authorId, body, created_at AS createdAt FROM comments WHERE note_id = ? ORDER BY created_at',
+      [note.id]
+    );
+  }
+  return notes;
+}
+
+export async function addComment({ db, noteId, authorId, body, seasonId, occurredAt = nowIso() }) {
+  const text = validateComment(body);
+  await requireMember(db, seasonId, authorId);
+  const note = await db.get('SELECT id FROM case_notes WHERE id = ? AND season_id = ?', [noteId, seasonId]);
+  if (!note) throw new Error('Unknown note');
+  const commentId = crypto.randomUUID();
+  await db.batch([
+    {
+      sql: 'INSERT INTO comments (id, note_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?)',
+      params: [commentId, noteId, authorId, text, occurredAt]
+    }
+  ]);
+  return { commentId };
+}
+
+export async function recordStewardAction({ db, seasonId, actorId, action, detail = {}, occurredAt = nowIso() }) {
+  await db.batch([
+    {
+      sql: 'INSERT INTO steward_actions (id, season_id, actor_id, action, detail_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      params: [crypto.randomUUID(), seasonId, actorId, action, JSON.stringify(detail), occurredAt]
+    }
+  ]);
+}
+
+export async function listStewardActions(db, seasonId) {
+  return db.all(
+    'SELECT id, actor_id AS actorId, action, detail_json AS detail, created_at AS createdAt FROM steward_actions WHERE season_id = ? ORDER BY created_at',
+    [seasonId]
+  );
+}
