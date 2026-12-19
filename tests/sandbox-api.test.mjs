@@ -139,6 +139,32 @@ test('local synthetic member can read only matching member finances', async (t) 
   assert.ok(!serialized.includes('journal'), 'cross-member read must disclose no journal details');
 });
 
+test('member ledger endpoint returns only the matching member journal lines', async (t) => {
+  const { env } = createEnv(t);
+  await seedIfNeeded(env);
+
+  const own = await handleSandboxApi(
+    apiRequest(`/api/sandbox/finances/ledger?owner=${ADA}`, { headers: { 'x-sandbox-test-user': ADA } }),
+    env,
+    {}
+  );
+  assert.equal(own.status, 200);
+  const ownBody = await own.json();
+  assert.equal(ownBody.ownerId, ADA);
+  assert.ok(ownBody.lines.length > 0);
+  const serialized = JSON.stringify(ownBody);
+  assert.ok(!serialized.includes(GRACE), 'ledger discloses no other member identifiers');
+  assert.ok(!serialized.includes('acc-member-cash-grace'));
+
+  const other = await handleSandboxApi(
+    apiRequest(`/api/sandbox/finances/ledger?owner=${GRACE}`, { headers: { 'x-sandbox-test-user': ADA } }),
+    env,
+    {}
+  );
+  assert.equal(other.status, 403);
+  assert.deepEqual(await other.json(), { error: 'forbidden' });
+});
+
 test('stewards receive aggregate projections only', async (t) => {
   const { env } = createEnv(t);
   await seedIfNeeded(env);

@@ -116,6 +116,53 @@ export async function handleSandboxApi(request, env, ctx) {
     return json(finances);
   }
 
+  if (path === '/api/sandbox/finances/ledger' && request.method === 'GET') {
+    const owner = url.searchParams.get('owner');
+    if (!owner) return json({ error: 'owner_required' }, 400);
+    if (!canReadOwner(actor, owner)) return json(FORBIDDEN, 403);
+    const from = url.searchParams.get('from');
+    const to = url.searchParams.get('to');
+    const db = env.DB;
+    if (!db) return json({ error: 'database_unavailable' }, 503);
+    const seasonId = seasonIdOf(env);
+    const accounts = await db.all(
+      `SELECT id AS accountId, code, category, statement_group AS statementGroup
+         FROM accounts
+        WHERE season_id = ? AND owner_type = 'member' AND owner_id = ?`,
+      [seasonId, owner]
+    );
+    // Return every line of each entry that touches the owner's accounts, so
+    // statement projections can classify cash flow by counterparty. The
+    // response separately lists the owner's own account ids; calculations
+    // always restrict to those (matching-member privacy).
+    const lines = await db.all(
+      `SELECT je.id AS entryId, je.memo, je.occurred_at AS occurredAt,
+              jl.account_id AS accountId, jl.description, jl.debit, jl.credit,
+              a.category, a.statement_group AS statementGroup
+         FROM journal_lines jl
+         JOIN journal_entries je ON je.id = jl.entry_id
+         JOIN accounts a ON a.id = jl.account_id
+        WHERE je.season_id = ?
+          AND je.id IN (
+            SELECT DISTINCT jl2.entry_id
+              FROM journal_lines jl2
+              JOIN accounts a2 ON a2.id = jl2.account_id
+             WHERE a2.season_id = ? AND a2.owner_type = 'member' AND a2.owner_id = ?
+          )
+          AND (? IS NULL OR je.occurred_at >= ?)
+          AND (? IS NULL OR je.occurred_at <= ?)
+        ORDER BY je.occurred_at, je.id, jl.id`,
+      [seasonId, seasonId, owner, from, from, to, to]
+    );
+    return json({
+      ownerId: owner,
+      period: { from, to },
+      ownerAccountIds: accounts.map((account) => account.accountId),
+      accounts,
+      lines
+    });
+  }
+
   if (path === '/api/sandbox/economy/pulse' && request.method === 'GET') {
     if (!canViewAggregate(actor)) return json(FORBIDDEN, 403);
     const pulse = await getEconomyPulse(env);

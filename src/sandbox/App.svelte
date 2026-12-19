@@ -1,29 +1,48 @@
 <script>
+  import { canAccessSandbox, resolveSandboxRoute } from './domain/onboarding.js';
+  import OnboardingFlow from './features/onboarding/OnboardingFlow.svelte';
+  import FinancesPage from './pages/FinancesPage.svelte';
   import OverviewPage from './pages/OverviewPage.svelte';
 
   // Synthetic local test identities only. This selector exists solely in the
   // development runtime (import.meta.env.DEV) and is never rendered in a
   // production build; it does not grant any production permission.
   const syntheticIdentities = [
-    { id: 'test-member-ada', alias: 'Ada (test)', role: 'member' },
-    { id: 'test-member-grace', alias: 'Grace (test)', role: 'member' },
-    { id: 'test-steward-line', alias: 'Line (test steward)', role: 'steward' }
+    { id: 'test-member-ada', alias: 'Ada (test)', role: 'member', synthetic: true },
+    { id: 'test-member-grace', alias: 'Grace (test)', role: 'member', synthetic: true },
+    { id: 'test-steward-line', alias: 'Line (test steward)', role: 'steward', synthetic: true }
   ];
 
   const destinations = [
     { id: 'overview', label: 'Overview', implemented: true },
-    { id: 'finances', label: 'My Finances', implemented: false },
+    { id: 'finances', label: 'My Finances', implemented: true },
     { id: 'market', label: 'Market', implemented: false },
     { id: 'economy', label: 'Economy', implemented: false },
     { id: 'research', label: 'Research', implemented: false }
   ];
 
-  let activePage = $state('overview');
   let activeIdentityId = $state(syntheticIdentities[0].id);
   let activeIdentity = $derived(
     syntheticIdentities.find((identity) => identity.id === activeIdentityId) ?? syntheticIdentities[0]
   );
   const isDev = import.meta.env.DEV;
+
+  // Onboarding gate: normal navigation stays locked until all three required
+  // stages complete; direct route selection cannot bypass it.
+  let onboarding = $state({ completedStages: [] });
+  let requestedRoute = $state('overview');
+  let resolved = $derived(resolveSandboxRoute({ route: requestedRoute, onboarding }));
+  let unlocked = $derived(canAccessSandbox(onboarding));
+
+  function selectRoute(route) {
+    requestedRoute = route;
+  }
+
+  function completeStage(stage) {
+    if (!onboarding.completedStages.includes(stage)) {
+      onboarding.completedStages = [...onboarding.completedStages, stage];
+    }
+  }
 </script>
 
 <svelte:head>
@@ -53,34 +72,42 @@
 
   <nav class="sandbox-nav" aria-label="Sandbox destinations">
     <ul>
-      {#each destinations as destination (destination.id)}
+      {#if !unlocked}
         <li>
-          {#if destination.implemented}
-            <a
-              href="#/{destination.id}"
-              aria-current={activePage === destination.id ? 'page' : undefined}
-              onclick={(event) => {
-                event.preventDefault();
-                activePage = destination.id;
-              }}
-            >
-              {destination.label}
-            </a>
-          {:else}
-            <span class="nav-pending" aria-disabled="true" title="Coming in a later implementation task">
-              {destination.label} <span class="nav-soon">soon</span>
-            </span>
-          {/if}
+          <a href="#/onboarding" aria-current="page">Onboarding</a>
         </li>
-      {/each}
+      {:else}
+        {#each destinations as destination (destination.id)}
+          <li>
+            {#if destination.implemented}
+              <a
+                href="#/{destination.id}"
+                aria-current={resolved.route === destination.id ? 'page' : undefined}
+                onclick={(event) => {
+                  event.preventDefault();
+                  selectRoute(destination.id);
+                }}
+              >
+                {destination.label}
+              </a>
+            {:else}
+              <span class="nav-pending" aria-disabled="true" title="Coming in a later implementation task">
+                {destination.label} <span class="nav-soon">soon</span>
+              </span>
+            {/if}
+          </li>
+        {/each}
+      {/if}
     </ul>
   </nav>
 
   <main id="sandbox-main" class="sandbox-main">
-    {#if activePage === 'overview'}
-      <OverviewPage identity={activeIdentity} />
+    {#if resolved.route === 'onboarding'}
+      <OnboardingFlow {onboarding} onStageComplete={completeStage} />
+    {:else if resolved.route === 'finances'}
+      <FinancesPage identity={activeIdentity} />
     {:else}
-      <p role="status">This destination is not implemented yet.</p>
+      <OverviewPage identity={activeIdentity} />
     {/if}
   </main>
 
