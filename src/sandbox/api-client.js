@@ -2,17 +2,22 @@
 // synthetic test identity header is attached; production builds never send
 // it (the Worker fails closed without a verified identity anyway).
 
-export function sandboxFetch(path, identity) {
+export function sandboxFetch(path, identity, { method = 'GET', body } = {}) {
   const headers = {};
   if (import.meta.env.DEV && identity?.synthetic) {
     headers['x-sandbox-test-user'] = identity.id;
   }
-  return fetch(path, { headers }).then(async (response) => {
-    const body = await response.json().catch(() => null);
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  return fetch(path, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined
+  }).then(async (response) => {
+    const responseBody = await response.json().catch(() => null);
     if (!response.ok) {
-      throw new Error(body?.error ?? `Request failed with status ${response.status}`);
+      throw new Error(responseBody?.error ?? `Request failed with status ${response.status}`);
     }
-    return body;
+    return responseBody;
   });
 }
 

@@ -10,6 +10,12 @@
 
 import { canAccessStewardRoom, canReadOwner, canViewAggregate } from './authorization.js';
 import { resolveActor } from './identity.js';
+import {
+  createVenture,
+  recordDistribution,
+  recordEquityContribution,
+  recordSale
+} from './venture-service.js';
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -20,6 +26,48 @@ function json(body, status = 200) {
 
 const FORBIDDEN = { error: 'forbidden' };
 const DISABLED = { error: 'operation_disabled_pending_owner_approval' };
+
+// Safe JSON body parsing with a bounded payload size.
+async function readJsonBody(request) {
+  const text = await request.text();
+  if (text.length > 16 * 1024) {
+    const error = new Error('payload_too_large');
+    error.status = 413;
+    throw error;
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    const error = new Error('invalid_json');
+    error.status = 400;
+    throw error;
+  }
+}
+
+function ventureErrorResponse(error) {
+  const message = error?.message ?? 'request_failed';
+  if (/Unknown venture/.test(message)) return json({ error: 'not_found' }, 404);
+  if (/owners|forbidden/i.test(message)) return json(FORBIDDEN, 403);
+  if (error instanceof RangeError || error instanceof TypeError) return json({ error: message }, 400);
+  return json({ error: message }, 400);
+}
+
+async function listVentures(env) {
+  const db = env.DB;
+  if (!db) return null;
+  const ventures = await db.all(
+    `SELECT id, name, sector, borough, offer, price, unit_cost AS unitCost, operating_costs AS operatingCosts, status
+       FROM ventures WHERE season_id = ? ORDER BY created_at, id`,
+    [seasonIdOf(env)]
+  );
+  for (const venture of ventures) {
+    venture.owners = await db.all(
+      'SELECT member_id AS memberId, share FROM venture_owners WHERE venture_id = ? ORDER BY member_id',
+      [venture.id]
+    );
+  }
+  return ventures;
+}
 
 function seasonIdOf(env) {
   return env.SANDBOX_SEASON_ID ?? 'season-1';
@@ -168,6 +216,50 @@ export async function handleSandboxApi(request, env, ctx) {
     const pulse = await getEconomyPulse(env);
     if (!pulse) return json({ error: 'database_unavailable' }, 503);
     return json(pulse);
+  }
+
+  if (path === '/api/sandbox/ventures' && request.method === 'GET') {
+    const ventures = await listVentures(env);
+    if (!ventures) return json({ error: 'database_unavailable' }, 503);
+    return json({ ventures });
+  }
+
+  if (path === '/api/sandbox/ventures' && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      const result = await createVenture({
+        db: env.DB,
+        actor,
+        input: { ...body, seasonId: seasonIdOf(env) }
+      });
+      return json(result, 201);
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  const ventureAction = path.match(/^\/api\/sandbox\/ventures\/([^/]+)\/(sales|equity|distributions)$/);
+  if (ventureAction && request.method === 'POST') {
+    const [, ventureId, action] = ventureAction;
+    try {
+      const body = await readJsonBody(request);
+      const common = { db: env.DB, actor, ventureId, idempotencyKey: body.idempotencyKey };
+      let result;
+      if (action === 'sales') {
+        result = await recordSale({ ...common, quantity: body.quantity });
+      } else if (action === 'equity') {
+        result = await recordEquityContribution({
+          ...common,
+          amount: body.amount,
+          ownershipShare: body.ownershipShare
+        });
+      } else {
+        result = await recordDistribution({ ...common, amount: body.amount });
+      }
+      return json(result);
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
   }
 
   if (path.startsWith('/api/sandbox/steward/')) {

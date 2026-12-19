@@ -2,6 +2,7 @@
   import { canAccessSandbox, resolveSandboxRoute } from './domain/onboarding.js';
   import OnboardingFlow from './features/onboarding/OnboardingFlow.svelte';
   import FinancesPage from './pages/FinancesPage.svelte';
+  import MarketPage from './pages/MarketPage.svelte';
   import OverviewPage from './pages/OverviewPage.svelte';
 
   // Synthetic local test identities only. This selector exists solely in the
@@ -16,7 +17,7 @@
   const destinations = [
     { id: 'overview', label: 'Overview', implemented: true },
     { id: 'finances', label: 'My Finances', implemented: true },
-    { id: 'market', label: 'Market', implemented: false },
+    { id: 'market', label: 'Market', implemented: true },
     { id: 'economy', label: 'Economy', implemented: false },
     { id: 'research', label: 'Research', implemented: false }
   ];
@@ -106,6 +107,8 @@
       <OnboardingFlow {onboarding} onStageComplete={completeStage} />
     {:else if resolved.route === 'finances'}
       <FinancesPage identity={activeIdentity} />
+    {:else if resolved.route === 'market'}
+      <MarketPage identity={activeIdentity} />
     {:else}
       <OverviewPage identity={activeIdentity} />
     {/if}

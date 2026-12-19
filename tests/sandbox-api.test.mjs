@@ -11,8 +11,7 @@ const ADA = 'test-member-ada';
 const GRACE = 'test-member-grace';
 const STEWARD = 'test-steward-line';
 
-function seedApiDb() {
-  const db = createNodeSqliteDb({ migrations: ['0001_sandbox_core.sql'] });
+function seedApiDb(db) {
   db.sqlite.exec(`
     INSERT INTO seasons (id, name, status, opening_supply, created_at)
       VALUES ('season-1', 'Test Season', 'active', 1000, '2026-12-19T00:00:00.000Z');
@@ -59,13 +58,16 @@ async function seedBalances(db) {
 }
 
 function createEnv(t, { runtime = 'test' } = {}) {
-  const db = seedApiDb();
+  const db = createNodeSqliteDb({
+    migrations: ['0001_sandbox_core.sql', '0003_sandbox_ventures.sql']
+  });
+  seedApiDb(db);
   t.after(() => db.sqlite.close());
   return { env: { SANDBOX_RUNTIME: runtime, SANDBOX_SEASON_ID: 'season-1', DB: db }, db };
 }
 
-function apiRequest(path, { method = 'GET', headers = {} } = {}) {
-  return new Request(`https://sandbox.local${path}`, { method, headers });
+function apiRequest(path, { method = 'GET', headers = {}, body } = {}) {
+  return new Request(`https://sandbox.local${path}`, { method, headers, body });
 }
 
 async function seedIfNeeded(env) {
@@ -243,6 +245,118 @@ test('unknown routes return 404 and missing owner parameter returns 400', async 
     {}
   );
   assert.equal(missingOwner.status, 400);
+});
+
+test('members can create ventures and post sales through the API with authorization', async (t) => {
+  const { env } = createEnv(t);
+  await seedIfNeeded(env);
+  const adaCash = 'acc-member-cash-ada';
+  const orbControl = 'acc-orb-control';
+  await postJournalEntry(env.DB, {
+    id: 'entry-fund-ada',
+    seasonId: 'season-1',
+    idempotencyKey: 'fund-ada-api',
+    memo: 'Fund Ada',
+    occurredAt: '2026-12-19T00:00:00.000Z',
+    lines: [
+      { accountId: adaCash, debit: 1000, credit: 0 },
+      { accountId: orbControl, debit: 0, credit: 1000 }
+    ]
+  });
+
+  const created = await handleSandboxApi(
+    apiRequest('/api/sandbox/ventures', {
+      method: 'POST',
+      headers: { 'x-sandbox-test-user': ADA, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Ada’s Bagels',
+        sector: 'food',
+        borough: 'queens',
+        offer: 'Bagels',
+        price: 50,
+        unitCost: 20,
+        status: 'active',
+        ownership: [{ memberId: ADA, share: 100 }]
+      })
+    }),
+    env,
+    {}
+  );
+  assert.equal(created.status, 201);
+  const { ventureId } = await created.json();
+  assert.ok(ventureId);
+
+  // Fund the new venture's inventory so a sale can post COGS.
+  const inventoryId = `acc:season-1:venture:${ventureId}:inventory`;
+  await postJournalEntry(env.DB, {
+    id: 'entry-fund-inventory',
+    seasonId: 'season-1',
+    idempotencyKey: 'fund-inventory-api',
+    memo: 'Fund inventory',
+    occurredAt: '2026-12-19T00:00:00.000Z',
+    lines: [
+      { accountId: inventoryId, debit: 500, credit: 0 },
+      { accountId: orbControl, debit: 0, credit: 500 }
+    ]
+  });
+
+  const sale = await handleSandboxApi(
+    apiRequest(`/api/sandbox/ventures/${ventureId}/sales`, {
+      method: 'POST',
+      headers: { 'x-sandbox-test-user': ADA, 'content-type': 'application/json' },
+      body: JSON.stringify({ quantity: 2, idempotencyKey: 'api-sale-1' })
+    }),
+    env,
+    {}
+  );
+  assert.equal(sale.status, 200);
+  const saleBody = await sale.json();
+  assert.equal(saleBody.status, 'posted');
+  assert.equal(saleBody.amount, 100);
+
+  const directory = await handleSandboxApi(
+    apiRequest('/api/sandbox/ventures', { headers: { 'x-sandbox-test-user': GRACE } }),
+    env,
+    {}
+  );
+  assert.equal(directory.status, 200);
+  const { ventures } = await directory.json();
+  assert.equal(ventures.length, 1);
+  assert.equal(ventures[0].name, 'Ada’s Bagels');
+
+  // A non-owner cannot receive a distribution.
+  const distribution = await handleSandboxApi(
+    apiRequest(`/api/sandbox/ventures/${ventureId}/distributions`, {
+      method: 'POST',
+      headers: { 'x-sandbox-test-user': GRACE, 'content-type': 'application/json' },
+      body: JSON.stringify({ amount: 10, idempotencyKey: 'api-dist-1' })
+    }),
+    env,
+    {}
+  );
+  assert.equal(distribution.status, 403);
+
+  // Malformed JSON and unknown ventures are rejected safely.
+  const badJson = await handleSandboxApi(
+    apiRequest(`/api/sandbox/ventures/${ventureId}/sales`, {
+      method: 'POST',
+      headers: { 'x-sandbox-test-user': ADA, 'content-type': 'application/json' },
+      body: '{not json'
+    }),
+    env,
+    {}
+  );
+  assert.equal(badJson.status, 400);
+  const unknownVenture = await handleSandboxApi(
+    apiRequest('/api/sandbox/ventures/does-not-exist/sales', {
+      method: 'POST',
+      headers: { 'x-sandbox-test-user': ADA, 'content-type': 'application/json' },
+      body: JSON.stringify({ quantity: 1, idempotencyKey: 'api-sale-unknown' })
+    }),
+    env,
+    {}
+  );
+  assert.equal(unknownVenture.status, 404);
 });
 
 test('D1 adapter maps the db port onto D1 batch/prepare semantics', async () => {
