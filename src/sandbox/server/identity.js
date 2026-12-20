@@ -46,7 +46,7 @@ const SYNTHETIC_IDENTITIES = {
 };
 
 export function syntheticIdentitiesAllowed(env) {
-  if (env?.ENVIRONMENT === 'production') return false;
+  if (env?.ENVIRONMENT === 'production' || env?.SANDBOX_RUNTIME === 'production') return false;
   const runtime = env?.SANDBOX_RUNTIME;
   if (runtime === 'test') return true;
   if (runtime === 'development' && env?.SANDBOX_ALLOW_SYNTHETIC === 'true') return true;

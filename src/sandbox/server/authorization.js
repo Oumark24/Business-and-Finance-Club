@@ -37,3 +37,15 @@ export function canManageVentures(actor) {
   // are enforced per-venture in the venture service.
   return actor.role === 'member' || actor.role === 'steward' || actor.role === 'teacher' || actor.role === 'admin';
 }
+
+// Load the actor's current membership instead of trusting a stale or forged
+// role/status object. Returns null unless the actor is active in this season.
+export async function requireActiveMembership(db, actor, seasonId) {
+  if (!actor || isSuspended(actor) || typeof actor.id !== 'string' || !seasonId) return null;
+  if (actor.seasonId && actor.seasonId !== seasonId) return null;
+  const membership = await db.get(
+    "SELECT * FROM memberships WHERE member_id = ? AND season_id = ? AND status = 'active'",
+    [actor.id, seasonId]
+  );
+  return membership ?? null;
+}

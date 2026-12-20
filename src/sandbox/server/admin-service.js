@@ -16,6 +16,7 @@
 import { randomToken, hashToken, newId } from './tokens.js';
 import { sendEmail, EmailNotConfiguredError, emailSetupInstructions, assertEmailDeliveryConfigured } from './email.js';
 import { revokeOtherSessions } from './sessions.js';
+import { canAdminister, requireActiveMembership } from './authorization.js';
 
 export const ADMIN_ROLES = ['member', 'steward', 'teacher', 'admin'];
 
@@ -28,7 +29,10 @@ function forbidden() {
 }
 
 async function requireAdmin(db, env, actor) {
-  if (!actor || actor.synthetic || actor.role !== 'admin') return null;
+  if (!actor || actor.synthetic || !canAdminister(actor)) return null;
+  const seasonId = await currentSeasonId(db, env);
+  const membership = await requireActiveMembership(db, actor, seasonId);
+  if (!membership || membership.role !== 'admin') return null;
   const admin = await db.get('SELECT * FROM members WHERE id = ?', [actor.id]);
   return admin ?? null;
 }

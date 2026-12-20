@@ -9,6 +9,7 @@
 //   - unknown routes                      -> 404
 
 import { canAccessStewardRoom, canAdminister, canReadOwner, canViewAggregate, isSuspended } from './authorization.js';
+import { loadPrivacyContext, pseudonymizeLedgerLines, sanitizeClubValue } from './privacy.js';
 import * as authService from './auth-service.js';
 import * as adminService from './admin-service.js';
 import { resolveActor } from './identity.js';
@@ -55,11 +56,24 @@ async function readJsonBody(request) {
 }
 
 function ventureErrorResponse(error) {
-  const message = error?.message ?? 'request_failed';
-  if (/Unknown venture/.test(message)) return json({ error: 'not_found' }, 404);
-  if (/owners|forbidden/i.test(message)) return json(FORBIDDEN, 403);
-  if (error instanceof RangeError || error instanceof TypeError) return json({ error: message }, 400);
-  return json({ error: message }, 400);
+  if (error?.status === 413) return json({ error: 'payload_too_large' }, 413);
+  if (error?.status === 400) return json({ error: 'invalid_json' }, 400);
+  if (error instanceof RangeError || error instanceof TypeError) {
+    return json({ error: 'validation_failed' }, 400);
+  }
+  const message = error?.message ?? '';
+  if (/Unknown venture|Unknown note|Unknown transaction/.test(message)) return json({ error: 'not_found' }, 404);
+  if (/\bowners\b|forbidden|active club member/i.test(message)) return json(FORBIDDEN, 403);
+  if (/not active/.test(message)) return json({ error: 'venture_not_active' }, 400);
+  if (/Insufficient venture inventory/.test(message)) return json({ error: 'insufficient_inventory' }, 400);
+  return json({ error: 'request_failed' }, 500);
+}
+
+function scopedIdempotencyKey(actor, ventureId, action, key) {
+  if (typeof key !== 'string' || key.length === 0) return key;
+  // Encode every component so client text cannot inject separators or collide
+  // with internal suffixes such as the sale COGS entry's `:cogs` suffix.
+  return [actor.id, ventureId, action, key].map((part) => encodeURIComponent(part)).join(':');
 }
 
 async function listVentures(env) {
@@ -71,12 +85,21 @@ async function listVentures(env) {
     [seasonIdOf(env)]
   );
   for (const venture of ventures) {
-    venture.owners = await db.all(
-      'SELECT member_id AS memberId, share FROM venture_owners WHERE venture_id = ? ORDER BY member_id',
+    const owners = await db.all(
+      `SELECT vo.member_id AS memberId, vo.share, m.alias
+         FROM venture_owners vo
+         LEFT JOIN members m ON m.id = vo.member_id
+        WHERE vo.venture_id = ? ORDER BY vo.member_id`,
       [venture.id]
     );
+    venture.owners = owners.map((owner) => ({
+      memberId: null,
+      alias: owner.alias ?? 'member',
+      share: owner.share
+    }));
   }
-  return ventures;
+  const privacyContext = await loadPrivacyContext(db, seasonIdOf(env));
+  return sanitizeClubValue(ventures, privacyContext);
 }
 
 // Signed balance from a category's normal side: assets/expenses are
@@ -263,16 +286,8 @@ export async function handleSandboxApi(request, env, ctx) {
         ORDER BY je.occurred_at, je.id, jl.id`,
       [seasonId, seasonId, owner, from, from, to, to]
     );
-    const lines = rawLines.map((line, index) => {
-      const ownLine = line.ownerType === 'member' && line.ownerId === owner;
-      if (ownLine || line.ownerType !== 'member') return line;
-      return {
-        ...line,
-        accountId: `external:${index + 1}`,
-        ownerId: null,
-        ownerAlias: line.ownerAlias ?? 'member'
-      };
-    });
+    const privacyContext = await loadPrivacyContext(db, seasonId);
+    const lines = pseudonymizeLedgerLines(rawLines, owner, privacyContext);
     return json({
       ownerId: owner,
       period: { from, to },
@@ -314,7 +329,14 @@ export async function handleSandboxApi(request, env, ctx) {
     const [, ventureId, action] = ventureAction;
     try {
       const body = await readJsonBody(request);
-      const common = { db: env.DB, actor, ventureId, idempotencyKey: body.idempotencyKey };
+      const common = {
+        db: env.DB,
+        actor,
+        ventureId,
+        seasonId: seasonIdOf(env),
+        idempotencyKey: scopedIdempotencyKey(actor, ventureId, action, body.idempotencyKey),
+        legacyIdempotencyKey: body.idempotencyKey
+      };
       let result;
       if (action === 'sales') {
         result = await recordSale({ ...common, quantity: body.quantity });
@@ -326,6 +348,20 @@ export async function handleSandboxApi(request, env, ctx) {
         });
       } else {
         result = await recordDistribution({ ...common, amount: body.amount });
+      }
+      if (result?.status === 'idempotency_conflict') {
+        return json({ error: 'idempotency_conflict' }, 409);
+      }
+      if (action === 'distributions' && result?.payouts) {
+        const privacyContext = await loadPrivacyContext(env.DB, seasonIdOf(env));
+        result = sanitizeClubValue({
+          ...result,
+          payouts: result.payouts.map((payout) => ({
+            ...payout,
+            memberId: null,
+            alias: privacyContext.memberAliases.get(payout.memberId) ?? 'member'
+          }))
+        }, privacyContext);
       }
       return json(result);
     } catch (error) {

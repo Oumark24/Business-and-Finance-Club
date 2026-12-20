@@ -31,6 +31,7 @@ import {
   getActorFromSession,
   clearSessionCookie
 } from './sessions.js';
+import { isSuspended } from './authorization.js';
 
 const USERNAME_PATTERN = /^[a-zA-Z0-9_.-]{3,30}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -540,6 +541,7 @@ export async function changePassword({ db, env, body, request, now = new Date() 
   const token = parseCookies(request)[SESSION_COOKIE];
   const actor = token ? await getActorFromSession(db, env, token, now) : null;
   if (!actor) return json(401, { error: 'not_authenticated' });
+  if (isSuspended(actor)) return json(403, { error: 'account_suspended' });
 
   const currentPassword = String(body.currentPassword ?? '');
   const member = await db.get('SELECT * FROM members WHERE id = ?', [actor.id]);

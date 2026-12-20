@@ -7,6 +7,7 @@
 import { buildStatements } from '../domain/statements.js';
 import { validateCaseNote, validateComment } from '../domain/research.js';
 import { getEconomyPulse } from './pulse.js';
+import { loadPrivacyContext, pseudonymizeLedgerLines, sanitizeClubValue } from './privacy.js';
 
 function nowIso() {
   return new Date().toISOString();
@@ -20,7 +21,7 @@ async function requireMember(db, seasonId, memberId) {
   if (!membership) throw new Error('forbidden: author is not an active club member');
 }
 
-async function captureReference(db, { seasonId, authorId, reference, period, occurredAt, env }) {
+async function captureReference(db, { seasonId, authorId, reference, period, occurredAt, env, privacyContext }) {
   const base = { type: reference.type, id: reference.id, capturedAt: occurredAt };
   if (reference.type === 'venture') {
     const venture = await db.get('SELECT * FROM ventures WHERE id = ? AND season_id = ?', [
@@ -29,7 +30,10 @@ async function captureReference(db, { seasonId, authorId, reference, period, occ
     ]);
     if (!venture) throw new Error(`Unknown venture reference: ${reference.id}`);
     const owners = await db.all(
-      'SELECT member_id, share FROM venture_owners WHERE venture_id = ? ORDER BY member_id',
+      `SELECT vo.member_id, vo.share, m.alias
+         FROM venture_owners vo
+         LEFT JOIN members m ON m.id = vo.member_id
+        WHERE vo.venture_id = ? ORDER BY vo.member_id`,
       [reference.id]
     );
     return {
@@ -45,7 +49,11 @@ async function captureReference(db, { seasonId, authorId, reference, period, occ
           unitCost: venture.unit_cost,
           status: venture.status
         },
-        owners
+        owners: owners.map((owner) => ({
+          memberId: null,
+          alias: owner.alias ?? 'member',
+          share: owner.share
+        }))
       }
     };
   }
@@ -55,10 +63,34 @@ async function captureReference(db, { seasonId, authorId, reference, period, occ
       seasonId
     ]);
     if (!entry) throw new Error(`Unknown transaction reference: ${reference.id}`);
-    const lines = await db.all('SELECT * FROM journal_lines WHERE entry_id = ? ORDER BY id', [
-      reference.id
-    ]);
-    return { ...base, snapshot: { entry, lines } };
+    const lines = await db.all(
+      `SELECT je.id AS entryId, je.memo, je.occurred_at AS occurredAt,
+              jl.account_id AS accountId, jl.description, jl.debit, jl.credit,
+              a.owner_type AS ownerType, a.owner_id AS ownerId, m.alias AS ownerAlias
+         FROM journal_entries je
+         JOIN journal_lines jl ON jl.entry_id = je.id
+         JOIN accounts a ON a.id = jl.account_id
+         LEFT JOIN members m ON m.id = a.owner_id AND a.owner_type = 'member'
+        WHERE je.id = ? AND je.season_id = ? ORDER BY jl.id`,
+      [reference.id, seasonId]
+    );
+    const authorParticipated = lines.some(
+      (line) => line.ownerType === 'member' && line.ownerId === authorId
+    );
+    if (!authorParticipated) {
+      // Do not reveal whether another member's entry exists. Unknown and
+      // out-of-scope references intentionally have the same public response.
+      throw new Error('Unknown transaction reference');
+    }
+    return {
+      ...base,
+      snapshot: {
+        entry: sanitizeClubValue(entry, privacyContext),
+        // Club-wide snapshots never retain raw member or member-account IDs,
+        // including the author's own rows.
+        lines: pseudonymizeLedgerLines(lines, null, privacyContext)
+      }
+    };
   }
   if (reference.type === 'statement') {
     // Capture the author's statement projection at save time.
@@ -97,12 +129,13 @@ export async function saveCaseNote({
 }) {
   const model = validateCaseNote({ template, period, references, body });
   await requireMember(db, seasonId, authorId);
+  const privacyContext = await loadPrivacyContext(db, seasonId);
 
   const noteId = crypto.randomUUID();
   const captured = [];
   for (const reference of model.references) {
     captured.push(
-      await captureReference(db, { seasonId, authorId, reference, period: model.period, occurredAt, env })
+      await captureReference(db, { seasonId, authorId, reference, period: model.period, occurredAt, env, privacyContext })
     );
   }
 
@@ -144,6 +177,7 @@ export async function listCaseNotes(db, seasonId) {
       WHERE n.season_id = ? ORDER BY n.created_at DESC, n.id`,
     [seasonId]
   );
+  const privacyContext = await loadPrivacyContext(db, seasonId);
   for (const note of notes) {
     note.references = await db.all(
       'SELECT reference_type AS type, reference_id AS id, snapshot_json AS snapshot FROM note_references WHERE note_id = ? ORDER BY id',
@@ -158,7 +192,7 @@ export async function listCaseNotes(db, seasonId) {
       [note.id]
     );
   }
-  return notes;
+  return sanitizeClubValue(notes, privacyContext);
 }
 
 export async function addComment({ db, noteId, authorId, body, seasonId, occurredAt = nowIso() }) {
@@ -186,9 +220,11 @@ export async function recordStewardAction({ db, seasonId, actorId, action, detai
 }
 
 export async function listStewardActions(db, seasonId) {
-  return db.all(
+  const rows = await db.all(
     `SELECT s.id, s.actor_id AS actorId, m.alias AS actorAlias, s.action, s.detail_json AS detail, s.created_at AS createdAt
        FROM steward_actions s LEFT JOIN members m ON m.id = s.actor_id WHERE s.season_id = ? ORDER BY s.created_at`,
     [seasonId]
   );
+  const privacyContext = await loadPrivacyContext(db, seasonId);
+  return sanitizeClubValue(rows, privacyContext);
 }
