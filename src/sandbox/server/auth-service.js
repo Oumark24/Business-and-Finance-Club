@@ -441,12 +441,17 @@ export async function resendVerification({ db, env, body, request, now = new Dat
         });
       }
       try {
-        // Invalidate older links only after successful delivery. If this
-        // batch fails, remove the new link and leave older links intact.
+        // Invalidate older links only after successful delivery. The batch is
+        // atomic, so a failure leaves the previous tokens untouched.
         await invalidateOtherEmailVerifications(db, member.id, verificationId, now);
-      } catch (error) {
-        await discardEmailVerification(db, verificationId);
-        throw error;
+      } catch {
+        // Delivery already succeeded. Keep the delivered token usable and
+        // report the cleanup failure without misreporting provider failure.
+        return json(200, {
+          message: 'If the account exists and needs verification, a new email has been sent. Older verification links could not be invalidated and may still be usable.',
+          emailSent: true,
+          olderTokensInvalidated: false
+        });
       }
     } finally {
       try {

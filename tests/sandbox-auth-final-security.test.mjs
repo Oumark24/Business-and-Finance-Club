@@ -20,6 +20,20 @@ function failOutboxBeforeWrite(env) {
   };
 }
 
+function failOtherVerificationInvalidation(db) {
+  const originalBatch = db.batch;
+  db.batch = async (statements) => {
+    const invalidatesOthers = statements.some(({ sql }) =>
+      sql.includes('UPDATE email_verifications SET used_at') && sql.includes('id != ?')
+    );
+    if (invalidatesOthers) throw new Error('simulated invalidation failure');
+    return originalBatch.call(db, statements);
+  };
+  return () => {
+    db.batch = originalBatch;
+  };
+}
+
 test('successful login preserves the shared IP rate-limit bucket', async (t) => {
   const { db, env } = await createAuthContext(t);
   const headers = { 'cf-connecting-ip': '203.0.113.55' };
@@ -177,6 +191,97 @@ test('failed resend preserves old tokens and successful resend invalidates them'
     body: { token: newToken }
   });
   assert.equal(newVerification.status, 200);
+});
+
+test('provider failure removes only the new resend token and preserves the older link', async (t) => {
+  const { db, env } = await createAuthContext(t);
+  const registration = await callApi(env, '/api/sandbox/auth/register', {
+    method: 'POST',
+    body: {
+      username: 'provider-failure-member',
+      email: 'provider-failure-member@test.local',
+      password: 'ProviderFailurePassword123!',
+      passwordConfirmation: 'ProviderFailurePassword123!'
+    }
+  });
+  assert.equal(registration.status, 201);
+  const oldToken = latestOutboxToken(env, 'provider-failure-member@test.local');
+  const oldRecord = db.get('SELECT id, used_at FROM email_verifications WHERE member_id = ?', [registration.body.memberId]);
+
+  const restoreOutbox = failOutboxBeforeWrite(env);
+  let failed;
+  try {
+    failed = await callApi(env, '/api/sandbox/auth/resend-verification', {
+      method: 'POST',
+      body: { identifier: 'provider-failure-member' }
+    });
+  } finally {
+    restoreOutbox();
+  }
+
+  assert.equal(failed.status, 503);
+  assert.equal(failed.body.error, 'email_delivery_failed');
+  assert.equal(failed.body.emailSent, false);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM email_verifications WHERE member_id = ?', [registration.body.memberId]).n, 1);
+  assert.equal(db.get('SELECT used_at FROM email_verifications WHERE id = ?', [oldRecord.id]).used_at, null);
+
+  const oldVerification = await callApi(env, '/api/sandbox/auth/verify-email', {
+    method: 'POST',
+    body: { token: oldToken }
+  });
+  assert.equal(oldVerification.status, 200, 'the previously delivered link must remain usable');
+});
+
+test('delivered resend token survives invalidation failure and can verify the account', async (t) => {
+  const { db, env } = await createAuthContext(t);
+  const registration = await callApi(env, '/api/sandbox/auth/register', {
+    method: 'POST',
+    body: {
+      username: 'invalidation-failure-member',
+      email: 'invalidation-failure-member@test.local',
+      password: 'InvalidationFailurePassword123!',
+      passwordConfirmation: 'InvalidationFailurePassword123!'
+    }
+  });
+  assert.equal(registration.status, 201);
+  const oldToken = latestOutboxToken(env, 'invalidation-failure-member@test.local');
+
+  const restoreInvalidation = failOtherVerificationInvalidation(db);
+  let resend;
+  try {
+    resend = await callApi(env, '/api/sandbox/auth/resend-verification', {
+      method: 'POST',
+      body: { identifier: 'invalidation-failure-member' }
+    });
+  } finally {
+    restoreInvalidation();
+  }
+
+  assert.equal(resend.status, 200);
+  assert.equal(resend.body.emailSent, true, 'the provider accepted the email');
+  assert.equal(resend.body.olderTokensInvalidated, false);
+  assert.equal(resend.body.error, undefined, 'invalidation failure must not be reported as delivery failure');
+  assert.match(resend.body.message, /Older verification links could not be invalidated/);
+
+  const newToken = latestOutboxToken(env, 'invalidation-failure-member@test.local');
+  assert.notEqual(newToken, oldToken);
+  const records = db.all('SELECT id, used_at FROM email_verifications WHERE member_id = ?', [registration.body.memberId]);
+  assert.equal(records.length, 2, 'both the delivered and older tokens must be preserved');
+  assert.ok(records.every((record) => record.used_at === null), 'invalidation failure must leave both tokens unused');
+
+  const newVerification = await callApi(env, '/api/sandbox/auth/verify-email', {
+    method: 'POST',
+    body: { token: newToken }
+  });
+  assert.equal(newVerification.status, 200, 'the delivered token must remain usable');
+  const member = db.get('SELECT email_verified_at FROM members WHERE id = ?', [registration.body.memberId]);
+  assert.ok(member.email_verified_at, 'the delivered token must verify the account');
+
+  const oldVerification = await callApi(env, '/api/sandbox/auth/verify-email', {
+    method: 'POST',
+    body: { token: oldToken }
+  });
+  assert.equal(oldVerification.status, 200, 'the older token must also remain usable after invalidation failure');
 });
 
 test('D1 resend lease prevents concurrent token invalidation across requests', async (t) => {
