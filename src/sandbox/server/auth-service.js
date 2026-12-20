@@ -12,7 +12,7 @@
 //   configured the API fails closed (email_not_configured) instead of
 //   pretending an email was sent.
 
-import { hashPassword, verifyPassword } from './passwords.js';
+import { hashPassword, verifyPassword, getDummyPasswordHash } from './passwords.js';
 import { randomToken, hashToken, newId } from './tokens.js';
 import { sendEmail, EmailNotConfiguredError, emailSetupInstructions, requireAppBaseUrl, assertEmailDeliveryConfigured } from './email.js';
 import {
@@ -38,6 +38,7 @@ const MIN_PASSWORD_LENGTH = 12;
 const MAX_PASSWORD_LENGTH = 128;
 const EMAIL_TOKEN_TTL_MS = 24 * 3600 * 1000;
 const RESET_TOKEN_TTL_MS = 3600 * 1000;
+const VERIFICATION_LOCK_MS = 120 * 1000;
 
 function json(status, body, extra = {}) {
   return { status, body, ...extra };
@@ -101,8 +102,9 @@ async function checkAuthRateLimit(db, env, action, identifier, request, now) {
   const timestamp = timestampMs(now);
   // IP first: an IP-limited request does not consume the identifier bucket.
   const buckets = [
-    { bucket: await rateLimitIpBucket(action, ip), limit: policy.ipLimit, windowMs: policy.windowMs },
+    { kind: 'ip', bucket: await rateLimitIpBucket(action, ip), limit: policy.ipLimit, windowMs: policy.windowMs },
     {
+      kind: 'identifier',
       bucket: await rateLimitBucket(action, identifier || 'anonymous', ip),
       limit: policy.identifierLimit,
       windowMs: policy.windowMs
@@ -113,7 +115,11 @@ async function checkAuthRateLimit(db, env, action, identifier, request, now) {
 }
 
 async function clearAuthRateLimit(context, db) {
-  for (const { bucket } of context.buckets) {
+  // A successful login may clear only its own identifier bucket. The IP-only
+  // bucket is shared by every account and must remain intact so one member's
+  // successful login cannot reset protection for other members behind that IP.
+  for (const { kind, bucket } of context.buckets) {
+    if (kind !== 'identifier') continue;
     await resetRateLimit(db, bucket, context.timestamp, context.windowMs);
   }
 }
@@ -143,22 +149,74 @@ async function findMemberByIdentifier(db, identifier) {
   );
 }
 
-async function createEmailVerification(db, env, member, now) {
+async function createEmailVerification(db, member, now) {
   const token = randomToken();
   const tokenHash = await hashToken(token);
+  const verificationId = newId('ev');
+  // Do not invalidate older tokens yet. If delivery fails, the new token can
+  // be removed while the member retains their previous usable link.
   await db.batch([
-    {
-      sql: `UPDATE email_verifications SET used_at = ?
-            WHERE member_id = ? AND used_at IS NULL`,
-      params: [now.toISOString(), member.id]
-    },
     {
       sql: `INSERT INTO email_verifications (id, member_id, token_hash, expires_at, created_at)
             VALUES (?, ?, ?, ?, ?)`,
-      params: [newId('ev'), member.id, tokenHash, new Date(now.getTime() + EMAIL_TOKEN_TTL_MS).toISOString(), now.toISOString()]
+      params: [verificationId, member.id, tokenHash, new Date(now.getTime() + EMAIL_TOKEN_TTL_MS).toISOString(), now.toISOString()]
     }
   ]);
-  return token;
+  return { token, verificationId };
+}
+
+async function invalidateOtherEmailVerifications(db, memberId, verificationId, now) {
+  // Runs only after the new email was delivered successfully. The batch is
+  // atomic, so a failure leaves the previous tokens untouched.
+  await db.batch([
+    {
+      sql: `UPDATE email_verifications SET used_at = ?
+            WHERE member_id = ? AND id != ? AND used_at IS NULL`,
+      params: [now.toISOString(), memberId, verificationId]
+    }
+  ]);
+}
+
+async function discardEmailVerification(db, verificationId) {
+  await db.batch([
+    {
+      sql: 'DELETE FROM email_verifications WHERE id = ? AND used_at IS NULL',
+      params: [verificationId]
+    }
+  ]);
+}
+
+// Acquire a short-lived, owner-checked D1 lease. The conditional insert or
+// update is atomic across Worker isolates. If another isolate holds a fresh
+// lease, no row is returned and the caller must retry later. The lease expires
+// after two minutes, so a crashed request cannot block resend permanently.
+async function acquireVerificationLock(db, memberId, now) {
+  const ownerId = newId('verification-resend');
+  const timestamp = now.getTime();
+  const row = await db.get(
+    `INSERT INTO email_verification_locks (member_id, locked_at, owner_id)
+     VALUES (?, ?, ?)
+     ON CONFLICT(member_id) DO UPDATE SET
+       locked_at = excluded.locked_at,
+       owner_id = excluded.owner_id
+     WHERE email_verification_locks.locked_at <= ?
+     RETURNING owner_id`,
+    [memberId, timestamp, ownerId, timestamp - VERIFICATION_LOCK_MS]
+  );
+  return row ? { ownerId } : null;
+}
+
+async function releaseVerificationLock(db, memberId, ownerId) {
+  await db.batch([
+    {
+      sql: 'DELETE FROM email_verification_locks WHERE member_id = ? AND owner_id = ?',
+      params: [memberId, ownerId]
+    }
+  ]);
+}
+
+function emailDeliveryError(error) {
+  return error instanceof EmailNotConfiguredError ? error.message : 'email_delivery_failed';
 }
 
 async function deliverVerificationEmail(env, member, token) {
@@ -186,7 +244,12 @@ export async function register({ db, env, body, request, now = new Date() }) {
   if (idempotencyKey) {
     const existing = await db.get('SELECT * FROM registration_keys WHERE idempotency_key = ?', [idempotencyKey]);
     if (existing) {
-      return json(200, { duplicate: true, memberId: existing.member_id });
+      const member = await db.get('SELECT email_verified_at FROM members WHERE id = ?', [existing.member_id]);
+      return json(200, {
+        duplicate: true,
+        memberId: existing.member_id,
+        verificationRequired: !member?.email_verified_at
+      });
     }
   }
 
@@ -271,11 +334,30 @@ export async function register({ db, env, body, request, now = new Date() }) {
   let emailSent = false;
   let deliveryError = null;
   try {
-    await deliverVerificationEmail(env, { id: memberId, alias, email }, verificationToken);
-    emailSent = true;
+    // Coordinate initial delivery with resend so a concurrent token rotation
+    // cannot invalidate the link while it is being sent.
+    const lock = await acquireVerificationLock(db, memberId, now);
+    if (!lock) {
+      deliveryError = 'verification_in_progress';
+    } else {
+      try {
+        await deliverVerificationEmail(env, { id: memberId, alias, email }, verificationToken);
+        emailSent = true;
+      } catch (error) {
+        // The account and its first token are already committed. Report
+        // delivery failure honestly and leave resend verification available.
+        deliveryError = emailDeliveryError(error);
+      } finally {
+        try {
+          await releaseVerificationLock(db, memberId, lock.ownerId);
+        } catch {
+          // The lease expires automatically; cleanup failure is not a delivery
+          // failure and must not be reported as one.
+        }
+      }
+    }
   } catch (error) {
-    if (!(error instanceof EmailNotConfiguredError)) throw error;
-    deliveryError = error.message;
+    deliveryError = emailDeliveryError(error);
   }
 
   return json(201, {
@@ -284,6 +366,7 @@ export async function register({ db, env, body, request, now = new Date() }) {
     alias,
     role: 'member',
     emailVerified: false,
+    verificationRequired: true,
     emailSent,
     ...(deliveryError ? { emailError: deliveryError, emailSetup: emailSetupInstructions() } : {})
   });
@@ -338,24 +421,41 @@ export async function resendVerification({ db, env, body, request, now = new Dat
   if (configurationFailure) return configurationFailure;
 
   const member = await findMemberByIdentifier(db, identifier);
-  let emailSent = false;
-  let emailError = null;
   if (member && !member.email_verified_at && member.email) {
-    try {
-      // Fail before issuing a fresh credential if links cannot be built.
-      appBaseUrl(env);
-      const token = await createEmailVerification(db, env, member, now);
-      await deliverVerificationEmail(env, member, token);
-      emailSent = true;
-    } catch (error) {
-      if (!(error instanceof EmailNotConfiguredError)) throw error;
-      emailError = error.message;
+    const lock = await acquireVerificationLock(db, member.id, now);
+    if (!lock) {
+      return json(503, { error: 'verification_in_progress', emailSent: false });
     }
-  }
-  if (!emailSent && emailError) {
-    // Fail closed: tell the caller delivery is not configured rather than
-    // pretending an email was sent.
-    return json(503, { error: 'email_not_configured', emailSetup: emailSetupInstructions() });
+    try {
+      const { token, verificationId } = await createEmailVerification(db, member, now);
+      try {
+        await deliverVerificationEmail(env, member, token);
+      } catch (error) {
+        // The new link was not delivered. Remove only that new credential;
+        // older tokens remain valid and the member can retry or use them.
+        await discardEmailVerification(db, verificationId);
+        return json(503, {
+          error: emailDeliveryError(error),
+          emailSent: false,
+          emailSetup: emailSetupInstructions()
+        });
+      }
+      try {
+        // Invalidate older links only after successful delivery. If this
+        // batch fails, remove the new link and leave older links intact.
+        await invalidateOtherEmailVerifications(db, member.id, verificationId, now);
+      } catch (error) {
+        await discardEmailVerification(db, verificationId);
+        throw error;
+      }
+    } finally {
+      try {
+        await releaseVerificationLock(db, member.id, lock.ownerId);
+      } catch {
+        // A stale lease expires automatically; cleanup failure must not turn
+        // a completed email operation into a false delivery failure.
+      }
+    }
   }
   return json(200, { message: 'If the account exists and needs verification, a new email has been sent.' });
 }
@@ -370,7 +470,11 @@ export async function login({ db, env, body, request, now = new Date() }) {
   }
 
   const member = await findMemberByIdentifier(db, identifier);
-  const passwordOk = member?.password_hash ? await verifyPassword(password, member.password_hash, env) : false;
+  // Unknown accounts and legacy rows without a hash still perform PBKDF2
+  // verification against a cached valid dummy hash. This keeps the public
+  // 401 response while avoiding a measurable "account exists" timing path.
+  const passwordHash = member?.password_hash || await getDummyPasswordHash(env);
+  const passwordOk = await verifyPassword(password, passwordHash, env);
   if (!member || !passwordOk) {
     return json(401, { error: 'invalid_credentials' });
   }
@@ -385,8 +489,8 @@ export async function login({ db, env, body, request, now = new Date() }) {
   if (membership.status === 'suspended') return json(403, { error: 'account_suspended' });
 
   const session = await createSession(db, { memberId: member.id, env, request, now });
-  // A successful login clears only this identifier/IP window. Failed attempts
-  // remain counted; fixed windows expire even without a successful login.
+  // A successful login clears only this account's identifier bucket. The
+  // shared IP bucket remains counted; fixed windows expire without a login.
   await clearAuthRateLimit(rateContext, db);
   return json(200, {
     member: {

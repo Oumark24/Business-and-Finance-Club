@@ -14,10 +14,32 @@
   let error = $state('');
   let busy = $state(false);
   let result = $state(null);
+  let resending = $state(false);
+  let resendMessage = $state('');
+  let resendError = $state('');
+
+  async function resendVerification() {
+    resending = true;
+    resendMessage = '';
+    resendError = '';
+    try {
+      const body = await sandboxFetch('/api/sandbox/auth/resend-verification', null, {
+        method: 'POST',
+        body: { identifier: email }
+      });
+      resendMessage = body.message;
+    } catch (cause) {
+      resendError = cause.message;
+    } finally {
+      resending = false;
+    }
+  }
 
   async function submit(event) {
     event.preventDefault();
     error = '';
+    resendMessage = '';
+    resendError = '';
     busy = true;
     try {
       const response = await fetch('/api/sandbox/auth/register', {
@@ -49,21 +71,34 @@
   </p>
   {#if result}
     <div class="auth-success" role="status">
-      <h3>Account created</h3>
-      <p>
-        Welcome, {result.alias}. We sent a verification link to <strong>{email}</strong>.
-        You must verify your email before signing in.
-      </p>
+      <h3>{result.duplicate ? 'Registration already received' : 'Account created'}</h3>
       {#if result.emailSent === false}
         <p class="auth-error" role="alert">
-          The verification email could not be sent: {result.emailError}
+          Your account was created, but the verification email could not be sent: {result.emailError}
         </p>
-        {#if result.emailSetup}
-          <details>
-            <summary>Email setup instructions</summary>
-            <pre>{result.emailSetup}</pre>
-          </details>
-        {/if}
+      {:else if result.duplicate}
+        <p>
+          This registration was already received.
+          {#if result.verificationRequired}You can request a new verification link below.{/if}
+        </p>
+      {:else}
+        <p>
+          Welcome, {result.alias}. We sent a verification link to <strong>{email}</strong>.
+          You must verify your email before signing in.
+        </p>
+      {/if}
+      {#if result.emailSent === false || (result.duplicate && result.verificationRequired)}
+        <button type="button" onclick={resendVerification} disabled={resending}>
+          {resending ? 'Sending…' : 'Resend verification email'}
+        </button>
+      {/if}
+      {#if resendMessage}<p role="status">{resendMessage}</p>{/if}
+      {#if resendError}<p class="auth-error" role="alert">{resendError}</p>{/if}
+      {#if result.emailSetup}
+        <details>
+          <summary>Email setup instructions</summary>
+          <pre>{result.emailSetup}</pre>
+        </details>
       {/if}
       <p><a href="#/login">Go to sign in</a></p>
     </div>

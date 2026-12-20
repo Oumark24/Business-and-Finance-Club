@@ -1,8 +1,8 @@
 # Sandbox authentication & account management — setup and configuration
 
 This document describes the authentication system on the `Startover` branch
-(migrations `0005_sandbox_identity.sql` and
-`0006_sandbox_auth_redemption.sql`). It covers configuration only; no
+(migrations `0005_sandbox_identity.sql`,
+`0006_sandbox_auth_redemption.sql`, and `0007_sandbox_verification_lock.sql`). It covers configuration only; no
 Cloudflare resources, secrets, or production deployments were created.
 
 ## Architecture summary
@@ -68,8 +68,10 @@ not passwords, raw tokens, raw account identifiers, or raw IPs.
 The IP bucket is checked first and prevents identifier rotation from bypassing
 the limit. Registration validates input before consuming quota. Generic
 recovery/resend responses do **not** reset counters. A successful login clears
-only that login identifier/IP window; all windows expire automatically, so a
-legitimate member is not permanently locked out. Cloudflare's
+only that account's identifier-specific bucket; the shared IP-only bucket is
+never erased, so one member cannot reset protection for other members behind
+the same IP. All windows expire automatically, so a legitimate member is not
+permanently locked out. Cloudflare's
 `cf-connecting-ip` is preferred; `x-forwarded-for` is only a local/non-production
 fallback and is ignored for production runtimes.
 
@@ -103,7 +105,16 @@ response when delivery is unavailable.
 
 Verification and recovery emails always contain a complete link built from
 `APP_BASE_URL`; missing, unsafe, or non-HTTPS production bases are rejected
-before a recovery credential is issued. The sandbox HTML includes
+before a recovery credential is issued. Registration commits the account before
+attempting delivery; if delivery fails, the response explicitly reports
+`emailSent: false` and the member can use resend verification. Retries with the
+same idempotency key return the existing account rather than creating a
+duplicate. Resend inserts a new token, sends it, and only then invalidates older
+tokens; failed delivery removes the new token and leaves older tokens usable.
+A two-minute D1 lease serializes resend issuance across Worker isolates and also
+coordinates initial registration delivery; concurrent requests receive
+`verification_in_progress`, and an expired lease cannot block recovery
+permanently. The sandbox HTML includes
 `<meta name="referrer" content="no-referrer">` so token-bearing pages do not
 leak tokens through referrers. Reset and verification tokens remain
 single-use and expiring.

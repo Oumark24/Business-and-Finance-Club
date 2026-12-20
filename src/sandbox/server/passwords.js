@@ -16,6 +16,25 @@ const DEFAULT_ITERATIONS = 100000;
 const KEY_LENGTH = 32; // 256 bits
 const SALT_LENGTH = 16; // 128 bits
 
+// A public, non-secret dummy hash lets unknown-account logins perform the same
+// PBKDF2 work as real password verification. Cache one promise per iteration
+// count per isolate instead of generating a new dummy hash on every request.
+const dummyHashCache = new Map();
+
+export async function getDummyPasswordHash(env = {}) {
+  const iterations = iterationsFromEnv(env);
+  if (!dummyHashCache.has(iterations)) {
+    const pending = hashPassword('dummy-login-password-not-a-secret', {
+      PASSWORD_ITERATIONS: String(iterations)
+    }).catch((error) => {
+      dummyHashCache.delete(iterations);
+      throw error;
+    });
+    dummyHashCache.set(iterations, pending);
+  }
+  return dummyHashCache.get(iterations);
+}
+
 function iterationsFromEnv(env) {
   const raw = env?.PASSWORD_ITERATIONS;
   const parsed = Number.parseInt(raw ?? '', 10);

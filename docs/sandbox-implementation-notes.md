@@ -173,3 +173,20 @@ configuration only were implemented.
   provides a Node.js benchmark and `npm run benchmark:passwords:worker` measures
   the real module in local `workerd`; neither is a deployed-plan CPU guarantee.
   Target Worker CPU validation remains a deployment requirement.
+
+## Final authentication security corrections
+
+- Successful login now clears only the account's identifier-specific rate-limit
+  bucket; the shared IP-only bucket is preserved. Unknown accounts verify
+  against a cached valid dummy PBKDF2 hash, while returning the same generic
+  invalid-credentials response as incorrect passwords.
+- Registration reports provider delivery failure with `emailSent: false` after
+  committing the account, supports idempotent retries without duplicates, and
+  offers resend recovery. Resend issues a new token before invalidating older
+  tokens only after successful delivery; failed delivery removes the new token
+  and preserves older links. A two-minute D1 lease coordinates resend and initial
+  registration delivery across Worker isolates and expires after a crash. The
+  registration UI exposes resend and never claims a failed email was sent.
+- Added `tests/sandbox-auth-final-security.test.mjs` for shared-IP preservation,
+  dummy-hash verification on both login paths, provider-failure retries, resend
+  token invalidation, concurrent resend locking, and expired-lease recovery.
