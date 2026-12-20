@@ -266,8 +266,8 @@ Local focused and sandbox verification on the uncommitted correction tree:
 Not yet claimed:
 
 - The full root `npm test` and both build/artifact workflows for this correction
-  tree are deferred to the automatic `Startover sandbox checks` push workflow;
-  they are not represented as locally completed here.
+  tree were run by the automatic `Startover sandbox checks` push workflow; local
+  results above are not substituted for that hosted evidence.
 - Historical Phase 4 run `50573217397` remains unresolved and was not manually
   rerun. Browser, Firefox, physical-device, and real assistive-technology
   certification remain unperformed.
@@ -277,5 +277,10 @@ Not yet claimed:
   that test harness; the regex, startup timeout, and exit diagnostics were
   corrected for the next automatic run. This is a test-harness failure, not a
   financial assertion failure.
+- Final automatic run [50685225785](https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/50685225785)
+  at commit `cab366f7cc027580578c3235dac9042d7887a423` — **success**:
+  **706 passed, 0 failed, 0 skipped**. `Run tests`, `Verify application build`,
+  `Build Cloudflare sandbox`, and `Check sandbox artifact` all passed. This is
+  a new automatic run, not a manual rerun of historical Phase 4 run `50573217397`.
 - No production migration, deployment, Cloudflare provisioning, real email,
   real member account, or real financial transaction was performed.
