@@ -47,7 +47,7 @@ export async function getEconomyStatus(env) {
     : null;
   const latestCompleted = (await hasTable(db, 'engine_runs'))
     ? await db.get(
-        `SELECT day, period_ended_at, completed_at FROM engine_runs
+        `SELECT day, completed_at FROM engine_runs
           WHERE season_id = ? AND status = 'completed'
           ORDER BY day DESC LIMIT 1`,
         [seasonId]
@@ -55,8 +55,8 @@ export async function getEconomyStatus(env) {
     : null;
   const lastRun = (await hasTable(db, 'engine_runs'))
     ? await db.get(
-        `SELECT day, status, period_ended_at, completed_at, updated_at
-           FROM engine_runs WHERE season_id = ? ORDER BY updated_at DESC, day DESC LIMIT 1`,
+        `SELECT day, status, completed_at
+           FROM engine_runs WHERE season_id = ? ORDER BY completed_at DESC, day DESC LIMIT 1`,
         [seasonId]
       )
     : null;
@@ -103,9 +103,7 @@ export async function getEconomyStatus(env) {
       ? {
           day: lastRun.day,
           status: lastRun.status,
-          periodEndedAt: lastRun.period_ended_at,
-          completedAt: lastRun.completed_at,
-          updatedAt: lastRun.updated_at
+          completedAt: lastRun.completed_at
         }
       : null,
     openArrears: { count: arrears.count ?? 0, totalAmount: arrears.totalAmount ?? 0 },
