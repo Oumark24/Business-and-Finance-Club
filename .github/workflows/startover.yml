@@ -6,6 +6,17 @@ on:
   pull_request:
     branches: ["Startover"]
   workflow_dispatch:
+    inputs:
+      checks:
+        description: "Checks to run (artifact-checks includes the required builds)"
+        required: true
+        type: choice
+        options:
+          - all
+          - tests
+          - builds
+          - artifact-checks
+        default: all
 
 permissions:
   contents: read
@@ -31,13 +42,17 @@ jobs:
         run: npm ci
 
       - name: Run tests
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.checks == 'all' || inputs.checks == 'tests' }}
         run: npm test
 
       - name: Verify application build
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.checks == 'all' || inputs.checks == 'builds' || inputs.checks == 'artifact-checks' }}
         run: npm run verify:build
 
       - name: Build Cloudflare sandbox
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.checks == 'all' || inputs.checks == 'builds' || inputs.checks == 'artifact-checks' }}
         run: npm run build:cloudflare
 
       - name: Check sandbox artifact
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.checks == 'all' || inputs.checks == 'artifact-checks' }}
         run: npm run check:sandbox-artifact
