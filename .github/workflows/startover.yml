@@ -1,0 +1,43 @@
+name: Startover sandbox checks
+
+on:
+  push:
+    branches: ["Startover"]
+  pull_request:
+    branches: ["Startover"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: startover-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      - name: Verify application build
+        run: npm run verify:build
+
+      - name: Build Cloudflare sandbox
+        run: npm run build:cloudflare
+
+      - name: Check sandbox artifact
+        run: npm run check:sandbox-artifact
