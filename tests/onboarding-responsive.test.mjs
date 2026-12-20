@@ -85,12 +85,20 @@ test('onboarding flow renders without overflow, clipping, or tiny touch targets 
 
     const endpoint = await new Promise((resolve, reject) => {
       let output = '';
-      const timer = setTimeout(() => reject(new Error('Chromium did not expose a DevTools endpoint in time')), 15000);
+      const timer = setTimeout(() => reject(new Error(`Chromium did not expose a DevTools endpoint in time: ${output}`)), 60000);
       browser.stderr.setEncoding('utf8');
       browser.stderr.on('data', (chunk) => {
         output += chunk;
-        const match = output.match(/ws:\/\/[^\s]+/);
-        if (match) { clearTimeout(timer); resolve(match[0].replace('ws://', 'http://').split('/devtools')[0]); }
+        const match = output.match(/DevTools listening on ([^ ]+)/);
+        if (match) { clearTimeout(timer); resolve(match[1].replace('ws://', 'http:').split('/devtools')[0]); }
+      });
+      browser.once('error', (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
+      browser.once('exit', (code, signal) => {
+        clearTimeout(timer);
+        reject(new Error(`Chromium exited before DevTools started (${code ?? signal}): ${output}`));
       });
     });
     // Chromium can expose the DevTools endpoint before its page target is

@@ -271,5 +271,11 @@ Not yet claimed:
 - Historical Phase 4 run `50573217397` remains unresolved and was not manually
   rerun. Browser, Firefox, physical-device, and real assistive-technology
   certification remain unperformed.
+- Automatic correction run `50684523534` completed with **705 passed, 1 failed**.
+  The sole failure was `onboarding-responsive.test.mjs` failing to expose a
+  Chromium DevTools endpoint. Diagnosis found an over-escaped endpoint regex in
+  that test harness; the regex, startup timeout, and exit diagnostics were
+  corrected for the next automatic run. This is a test-harness failure, not a
+  financial assertion failure.
 - No production migration, deployment, Cloudflare provisioning, real email,
   real member account, or real financial transaction was performed.
