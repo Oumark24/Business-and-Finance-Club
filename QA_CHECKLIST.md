@@ -193,3 +193,45 @@ Not yet verified or intentionally deferred:
   history are implemented and tested.
 - Baseline City Market demand and automatic member starting allocations remain
   off; onboarding must supply member path/cash setup before participation.
+
+---
+
+## Sandbox Startover — Phases 5–8 implementation verification
+
+Code commit: `626ac71db3c7fe6ba3a412a68f4cd57aa8cae705` (branch `Startover`;
+`main` untouched). This section supersedes the older onboarding-boundary note
+only for this commit; historical entries are preserved.
+
+- `npm test` — **601 passed, 0 failed, 0 skipped** (exit 0; managed local run,
+  duration 421674.783 ms). This includes the repository's Chromium/browser
+  suites and the new ledger, venture, onboarding, research, and migration tests.
+- Focused final regression command covering ledger infrastructure, venture
+  integrity, onboarding service/API, migrations, economy clock/reliability,
+  API, research, and stewardship — **52 passed, 0 failed**.
+- `node --test tests/sandbox-migrations.test.mjs` — **1 passed**, applying all
+  migrations `0001` through `0011` in order on a fresh SQLite database.
+- `npm run verify:build` — **passed**; root Pages `dist/` artifact and base path
+  validated.
+- `npm run build:cloudflare && npm run check:sandbox-artifact` — **passed**;
+  separate Worker/static artifact validated.
+- Svelte autofixer checks on every modified sandbox component — **zero issues
+  and zero suggestions**.
+- JavaScript `node --check` over sandbox server/domain modules and
+  `git diff --check` — **passed**.
+
+Not yet verified or intentionally deferred:
+
+- Hosted GitHub Actions run `50573217397` for Phase 4 remains **unresolved**
+  (588 tests, three browser/onboarding failures). It was not manually rerun;
+  the new local 601-test pass does not clear that hosted issue.
+- No deployed production Worker/D1/Cron test, production migration, real email
+  delivery, real member account, or real financial transaction was performed.
+  Local SQLite and Miniflare/workerd evidence is not production proof.
+- Browser checks were local Chromium checks. Firefox-specific, physical-device,
+  and real assistive-technology certification were not performed.
+- The authorized reversal service is tested, but no public reversal route is
+  enabled while the owner's sensitive-operation approval matrix is undecided.
+- Owner decisions remain open for email eligibility, steward visibility into
+  individual member finances, and teacher/two-person approval requirements.
+- Baseline City Market demand remains disabled and unsupported. Starting-path
+  defaults in `DEFAULT_PATH_CONFIG` require season review before live use.
