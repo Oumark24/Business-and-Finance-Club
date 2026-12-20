@@ -235,3 +235,13 @@ Not yet verified or intentionally deferred:
   individual member finances, and teacher/two-person approval requirements.
 - Baseline City Market demand remains disabled and unsupported. Starting-path
   defaults in `DEFAULT_PATH_CONFIG` require season review before live use.
+
+### Hosted verification for commit `2665d6c2b31fcae5798a45abd339da571e5c57ab`
+
+- GitHub Actions run `50646728516` — **success** for the `Startover sandbox
+  checks` workflow: `Run tests`, `Verify application build`, `Build Cloudflare
+  sandbox`, and `Check sandbox artifact` all passed.
+- Hosted test output — **601 passed, 0 failed, 0 skipped** (duration 288453.536 ms).
+- Run URL: <https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/50646728516>.
+- This is a new automatic run for the Phases 5–8 commits, not a manual rerun of
+  unresolved Phase 4 run `50573217397`.
