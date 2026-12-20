@@ -28,6 +28,12 @@ function pathConfig(input = {}) {
 }
 
 export function normalizeEconomyConfig({ dayLengthHours = 24, paths = {}, baselineDemandEnabled = false } = {}) {
+  if (baselineDemandEnabled === true) {
+    throw new RangeError('baselineDemandEnabled=true is not supported: City Market baseline demand is not implemented');
+  }
+  if (typeof baselineDemandEnabled !== 'boolean') {
+    throw new TypeError('baselineDemandEnabled must be a boolean');
+  }
   if (!Number.isFinite(dayLengthHours) || dayLengthHours <= 0) {
     throw new RangeError('dayLengthHours must be a positive number');
   }
