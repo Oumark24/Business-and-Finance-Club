@@ -36,6 +36,69 @@ function loadWorkerModules() {
   return modules;
 }
 
+// D1's exec method accepts one statement, while migration files contain many
+// statements and trigger bodies. Split only at real statement terminators.
+function splitSqlStatements(sql) {
+  const statements = [];
+  let start = 0;
+  let quote = null;
+  let lineComment = false;
+  let blockComment = false;
+  for (let index = 0; index < sql.length; index += 1) {
+    const char = sql[index];
+    const next = sql[index + 1];
+    if (lineComment) {
+      if (char === '\n') lineComment = false;
+      continue;
+    }
+    if (blockComment) {
+      if (char === '*' && next === '/') {
+        blockComment = false;
+        index += 1;
+      }
+      continue;
+    }
+    if (quote) {
+      if (char === quote && next === quote) index += 1;
+      else if (char === quote) quote = null;
+      continue;
+    }
+    if (char === '-' && next === '-') {
+      lineComment = true;
+      index += 1;
+      continue;
+    }
+    if (char === '/' && next === '*') {
+      blockComment = true;
+      index += 1;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      continue;
+    }
+    if (char !== ';') continue;
+    const candidate = sql.slice(start, index + 1);
+    const beforeSemicolon = candidate.slice(0, -1).trim();
+    const isTrigger = /\bCREATE\s+TRIGGER\b/i.test(beforeSemicolon);
+    const endsTrigger = /\bEND\s*$/i.test(beforeSemicolon);
+    if (!isTrigger || endsTrigger) {
+      const withoutComments = candidate
+        .replace(/--[^\n]*/g, '')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .trim();
+      if (withoutComments) statements.push(candidate);
+      start = index + 1;
+    }
+  }
+  const tail = sql.slice(start)
+    .replace(/--[^\n]*/g, '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .trim();
+  if (tail) statements.push(sql.slice(start));
+  return statements;
+}
+
 async function createLocalWorker(t) {
   const mf = new Miniflare({
     workers: [
@@ -183,7 +246,9 @@ test('actual D1 applies engine migrations and completes a scheduled tick', async
     '0005_sandbox_identity.sql',
     '0008_sandbox_engine_reliability.sql'
   ]) {
-    await d1.exec(readFileSync(path.join(projectRoot, 'migrations', migration), 'utf8'));
+    for (const statement of splitSqlStatements(readFileSync(path.join(projectRoot, 'migrations', migration), 'utf8'))) {
+      await d1.prepare(statement).run();
+    }
   }
   const db = createD1Db(d1);
   const start = '2026-12-19T00:00:00.000Z';
