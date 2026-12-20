@@ -5,8 +5,8 @@
 // enforced at the Worker boundary beside each operation.
 
 import { assertOrbAmount } from '../domain/money.js';
-import { computeProRataDistribution, validateVenture } from '../domain/ventures.js';
-import { postJournalEntries, postJournalEntry } from './ledger-service.js';
+import { computeDilutedOwnership, computeProRataDistribution, validateVenture } from '../domain/ventures.js';
+import { postJournalEntries, postJournalEntry, verifyIdempotencyMatch } from './ledger-service.js';
 import { canManageVentures, requireActiveMembership } from './authorization.js';
 import { ensureAccount } from './accounts.js';
 
@@ -114,40 +114,189 @@ async function operationRecord(db, entryId, action) {
   return null;
 }
 
-// Idempotent replay short-circuit. A key is never allowed to suppress a
-// different actor, venture, or operation; ambiguous legacy distributions and
-// incomplete records fail closed instead of being repaired with new money.
-async function alreadyPosted(db, idempotencyKey, { actor, ventureId, action, legacyIdempotencyKey } = {}) {
-  if (typeof idempotencyKey !== 'string' || idempotencyKey.length === 0) return null;
-  const existing = await db.get('SELECT id FROM journal_entries WHERE idempotency_key = ?', [idempotencyKey]);
-  if (existing) {
-    const record = await operationRecord(db, existing.id, action);
-    const sameVenture = record?.venture_id === ventureId;
-    const sameActor = record?.actor_id === actor?.id;
-    if (sameVenture && sameActor) {
-      return { status: 'duplicate', entryId: existing.id };
-    }
-    return { status: 'idempotency_conflict' };
+async function legacyOperationIdentity(db, entryId, action) {
+  let metadata = null;
+  try {
+    metadata = await db.get(
+      'SELECT actor_id, entity_id FROM journal_entry_metadata WHERE entry_id = ?',
+      [entryId]
+    );
+  } catch {
+    // Older schemas do not have the metadata table.
   }
-  if (!legacyIdempotencyKey || legacyIdempotencyKey === idempotencyKey || !actor) return null;
+  if (metadata?.actor_id || metadata?.entity_id) {
+    return { actorId: metadata.actor_id, ventureId: metadata.entity_id };
+  }
+  let payload = null;
+  try {
+    payload = await db.get(
+      'SELECT canonical_payload_json FROM journal_request_payloads WHERE entry_id = ?',
+      [entryId]
+    );
+  } catch {
+    // Older schemas do not have the payload table.
+  }
+  if (payload?.canonical_payload_json) {
+    try {
+      const parsed = JSON.parse(payload.canonical_payload_json);
+      return { actorId: parsed.actorId ?? null, ventureId: parsed.ventureId ?? parsed.entityId ?? null };
+    } catch {
+      // Fall through to companion records; malformed legacy JSON is not
+      // trusted as proof of identity.
+    }
+  }
+  const record = await operationRecord(db, entryId, action);
+  return record ? { actorId: record.actor_id ?? null, ventureId: record.venture_id ?? null } : null;
+}
 
-  // API keys are actor-scoped going forward. If a pre-scoping entry exists
-  // under the raw client key, suppress only when the same actor and operation
-  // can be established. Ambiguous legacy distributions return a conflict.
-  const legacy = await db.get('SELECT id FROM journal_entries WHERE idempotency_key = ?', [legacyIdempotencyKey]);
-  if (!legacy) return null;
-  const record = await operationRecord(db, legacy.id, action);
-  const sameVenture = record?.venture_id === ventureId;
-  if (sameVenture && record?.actor_id === actor.id) return { status: 'duplicate' };
-  if (action === 'distributions' && sameVenture) return { status: 'idempotency_conflict' };
+// Idempotent replay short-circuit using canonical server-built payloads.
+// A key is never allowed to suppress a different actor, venture, operation,
+// or financially meaningful field. Ambiguous legacy records (no stored
+// payload) fail closed instead of being silently accepted.
+//
+// The authoritative comparison happens in ledger-service via
+// verifyIdempotencyMatch, which compares the complete canonical payload
+// (actor, venture, operation, quantity/amount, price/share/category/memo,
+// and all journal lines) — never a client-supplied hash.
+async function alreadyPosted(db, idempotencyKey, requestedEntry, { legacyIdempotencyKey } = {}) {
+  if (typeof idempotencyKey !== 'string' || idempotencyKey.length === 0) return null;
+
+  // Check the scoped key first.
+  const direct = await verifyIdempotencyMatch(db, idempotencyKey, requestedEntry);
+  if (direct) return direct;
+
+  // If a legacy (pre-scoping) raw key exists, establish its actor and
+  // venture before comparing payloads. Actor-scoped keys allow a different
+  // member to make a genuinely new request; ambiguous or same-venture
+  // distribution collisions fail closed.
+  if (legacyIdempotencyKey && legacyIdempotencyKey !== idempotencyKey) {
+    const legacyEntry = await db.get('SELECT id, memo FROM journal_entries WHERE idempotency_key = ?', [legacyIdempotencyKey]);
+    if (!legacyEntry) return null;
+    const operation = requestedEntry.metadata?.operation;
+    const legacyAction = ({
+      sale: 'sales',
+      sale_cogs: 'sales',
+      equity: 'equity',
+      equity_contribution: 'equity',
+      ownership_grant_acceptance: 'equity',
+      distribution: 'distributions',
+      restock: 'restock',
+      operating_expense: 'expenses'
+    })[operation] ?? operation;
+    const identity = await legacyOperationIdentity(db, legacyEntry.id, legacyAction);
+    if (!identity || !identity.actorId || !identity.ventureId) {
+      // Internal COGS entries do not have their own venture_sales row. A
+      // client key that merely resembles that internal key is not proof of
+      // an actor-scoped collision; allow a genuinely new scoped request.
+      if (legacyIdempotencyKey.endsWith(':cogs') || legacyEntry.memo?.startsWith('Cost of goods sold')) {
+        return null;
+      }
+      return { status: 'idempotency_conflict' };
+    }
+    if (identity.ventureId !== requestedEntry.metadata?.entityId) return null;
+    if (identity.actorId && identity.actorId !== requestedEntry.metadata?.actorId) {
+      if (requestedEntry.metadata?.operation === 'distribution' && identity.ventureId === requestedEntry.metadata?.entityId) {
+        return { status: 'idempotency_conflict' };
+      }
+      return null;
+    }
+    const legacy = await verifyIdempotencyMatch(db, legacyIdempotencyKey, requestedEntry);
+    if (legacy) return legacy;
+  }
   return null;
 }
 
-export async function createVenture({ db, actor, input, occurredAt = nowIso() }) {
+function canonicalizeRequest(value) {
+  if (value === null || value === undefined) return null;
+  if (Array.isArray(value)) return value.map(canonicalizeRequest);
+  if (typeof value === 'object') {
+    const result = {};
+    for (const key of Object.keys(value).sort()) {
+      result[key] = canonicalizeRequest(value[key]);
+    }
+    return result;
+  }
+  return value;
+}
+
+function canonicalRequestJson(value) {
+  return JSON.stringify(canonicalizeRequest(value));
+}
+
+function idempotencyConflict() {
+  const error = new Error('idempotency_conflict');
+  error.status = 409;
+  return error;
+}
+
+function creationRequestPayload(actor, seasonId, model) {
+  return canonicalRequestJson({
+    operation: 'create_venture',
+    actorId: actor.id,
+    seasonId,
+    name: model.name,
+    sector: model.sector,
+    borough: model.borough,
+    offer: model.offer,
+    price: model.price,
+    unitCost: model.unitCost,
+    operatingCosts: model.operatingCosts,
+    status: model.status,
+    ownership: [{ memberId: actor.id, share: 100 }]
+  });
+}
+
+async function creationResponse(db, venture, operation, initialOwnership = null) {
+  const [accounts, owners] = await Promise.all([
+    db.all(
+      `SELECT code, id FROM accounts
+        WHERE season_id = ? AND owner_type = 'venture' AND owner_id = ?`,
+      [venture.season_id, venture.id]
+    ),
+    initialOwnership ? Promise.resolve(initialOwnership) : db.all(
+      'SELECT member_id, share FROM venture_owners WHERE venture_id = ? ORDER BY member_id',
+      [venture.id]
+    )
+  ]);
+  return {
+    operation,
+    ventureId: venture.id,
+    name: venture.name,
+    sector: venture.sector,
+    borough: venture.borough,
+    offer: venture.offer,
+    price: venture.price,
+    unitCost: venture.unit_cost,
+    operatingCosts: venture.operating_costs,
+    status: venture.status,
+    ownership: initialOwnership ?? owners.map((owner) => ({ memberId: owner.member_id, share: owner.share })),
+    accounts: Object.fromEntries(accounts.map((account) => [account.code, account.id]))
+  };
+}
+
+async function existingCreationResponse(db, key, canonicalPayload, actor, seasonId) {
+  const existing = await db.get(
+    'SELECT * FROM venture_creation_requests WHERE idempotency_key = ?',
+    [key]
+  );
+  if (!existing) return null;
+  if (existing.actor_id !== actor.id || existing.season_id !== seasonId ||
+      existing.canonical_payload_json !== canonicalPayload) {
+    throw idempotencyConflict();
+  }
+  const venture = await getVenture(db, existing.venture_id);
+  // Account provisioning is idempotent and also covers a replay arriving
+  // between the winner's atomic venture batch and its account batch.
+  await ventureAccounts(db, venture.season_id, venture.id);
+  return creationResponse(db, venture, 'duplicate');
+}
+
+export async function createVenture({ db, actor, input, idempotencyKey = null, occurredAt = nowIso() }) {
   const validated = validateVenture({
     ...input,
-    // Ownership is always server-assigned; client-supplied owner arrays are
-    // ignored rather than trusted or required.
+    // Ownership is always server-assigned to the creator at 100%. Co-owners
+    // join later through the ownership grant consent flow; client-supplied
+    // owner arrays are ignored rather than trusted or required.
     ownership: [{ memberId: actor.id, share: 100 }]
   });
   const seasonId = input.seasonId;
@@ -155,12 +304,27 @@ export async function createVenture({ db, actor, input, occurredAt = nowIso() })
     throw new TypeError('input.seasonId is required');
   }
   await requireVentureAccess(db, actor, { season_id: seasonId });
-  // Initial ownership is server-assigned to the creator. Co-owners can join
-  // later through their own equity contributions; client-supplied owner IDs
-  // are never trusted to grant or transfer ownership.
+
   const model = { ...validated, ownership: [{ memberId: actor.id, share: 100 }] };
-  const ventureId = input.id ?? crypto.randomUUID();
-  await db.batch([
+  const hasKey = typeof idempotencyKey === 'string' && idempotencyKey.length > 0;
+  const hasCreationRequests = await hasTable(db, 'venture_creation_requests');
+  if (hasKey && !hasCreationRequests) {
+    throw new Error('venture creation request schema not available; run migration 0013');
+  }
+  const canonicalPayload = hasKey ? creationRequestPayload(actor, seasonId, model) : null;
+
+  // The key is evidence lookup, not an ID derivation. Actor and season are
+  // part of both the stored row and the canonical comparison, so reuse by a
+  // different actor or season is a conflict rather than a false duplicate.
+  if (hasKey) {
+    const duplicate = await existingCreationResponse(db, idempotencyKey, canonicalPayload, actor, seasonId);
+    if (duplicate) return duplicate;
+  }
+
+  // Every venture ID is a fresh server-generated UUID. Client-supplied IDs and
+  // idempotency keys never become venture identifiers.
+  const ventureId = crypto.randomUUID();
+  const statements = [
     {
       sql: `INSERT INTO ventures
               (id, season_id, name, sector, borough, offer, price, unit_cost, operating_costs, status, created_at)
@@ -179,19 +343,36 @@ export async function createVenture({ db, actor, input, occurredAt = nowIso() })
         occurredAt
       ]
     },
-    ...model.ownership.map((owner) => ({
+    {
       sql: 'INSERT INTO venture_owners (venture_id, member_id, share) VALUES (?, ?, ?)',
-      params: [ventureId, owner.memberId, owner.share]
-    }))
-  ]);
-  const accounts = await ventureAccounts(db, seasonId, ventureId);
-  return {
-    ventureId,
-    ...model,
-    accounts: Object.fromEntries(
-      Object.entries(accounts).map(([key, account]) => [key, account.id])
-    )
-  };
+      params: [ventureId, actor.id, 100]
+    }
+  ];
+  if (hasKey) {
+    statements.push({
+      sql: `INSERT INTO venture_creation_requests
+              (idempotency_key, venture_id, season_id, actor_id, canonical_payload_json, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)`,
+      params: [idempotencyKey, ventureId, seasonId, actor.id, canonicalPayload, occurredAt]
+    });
+  }
+
+  try {
+    // The venture, initial owner, and creation request commit or roll back as
+    // one batch. A concurrent same-key creator therefore cannot duplicate the
+    // venture; the loser compares the winning request below.
+    await db.batch(statements);
+  } catch (error) {
+    if (hasKey) {
+      const duplicate = await existingCreationResponse(db, idempotencyKey, canonicalPayload, actor, seasonId);
+      if (duplicate) return duplicate;
+    }
+    throw error;
+  }
+
+  await ventureAccounts(db, seasonId, ventureId);
+  const venture = await getVenture(db, ventureId);
+  return creationResponse(db, venture, 'created');
 }
 
 export async function recordRestock({
@@ -200,36 +381,50 @@ export async function recordRestock({
 }) {
   const venture = await getVenture(db, ventureId, seasonId ?? actor?.seasonId);
   await requireVentureOwner(db, actor, venture);
-  const duplicate = await alreadyPosted(db, idempotencyKey, {
-    actor, ventureId, action: 'restock', legacyIdempotencyKey
-  });
-  if (duplicate) return duplicate;
   const quantity = assertOrbAmount(amount, { allowZero: false });
   const accounts = await ventureAccounts(db, venture.season_id, ventureId);
+
+  const entry = {
+    id: `entry:${idempotencyKey}`,
+    seasonId: venture.season_id,
+    idempotencyKey,
+    memo: `Restock inventory for ${venture.name}`,
+    occurredAt,
+    metadata: {
+      actorId: actor.id,
+      operation: 'restock',
+      entityType: 'venture',
+      entityId: ventureId,
+      requestIdentity: idempotencyKey
+    },
+    requestPayload: {
+      operation: 'restock',
+      ventureId,
+      actorId: actor.id,
+      amount: quantity
+    },
+    lines: [
+      { accountId: accounts.inventory.id, description: 'Inventory purchase', debit: quantity, credit: 0 },
+      { accountId: accounts.cash.id, description: 'Inventory payment', debit: 0, credit: quantity }
+    ]
+  };
+
+  const duplicate = await alreadyPosted(db, idempotencyKey, entry, { legacyIdempotencyKey });
+  if (duplicate) return duplicate;
+
   if ((await availableCash(db, accounts.cash.id)) < quantity) {
     throw new RangeError('Insufficient venture cash for restock');
   }
-  const entryId = `entry:${idempotencyKey}`;
   const additionalStatements = [];
   if (await hasTable(db, 'venture_restocks')) {
     additionalStatements.push({
       sql: `INSERT INTO venture_restocks
               (id, venture_id, season_id, amount, requested_by, idempotency_key, journal_entry_id, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      params: [`restock:${idempotencyKey}`, ventureId, venture.season_id, quantity, actor.id, idempotencyKey, entryId, occurredAt]
+      params: [`restock:${idempotencyKey}`, ventureId, venture.season_id, quantity, actor.id, idempotencyKey, entry.id, occurredAt]
     });
   }
-  const result = await postJournalEntry(db, {
-    id: entryId,
-    seasonId: venture.season_id,
-    idempotencyKey,
-    memo: `Restock inventory for ${venture.name}`,
-    occurredAt,
-    lines: [
-      { accountId: accounts.inventory.id, description: 'Inventory purchase', debit: quantity, credit: 0 },
-      { accountId: accounts.cash.id, description: 'Inventory payment', debit: 0, credit: quantity }
-    ]
-  }, { additionalStatements });
+  const result = await postJournalEntry(db, entry, { additionalStatements });
   if (result.status === 'duplicate') return { status: 'duplicate' };
   return { status: 'posted', entryId: result.entryId, amount: quantity };
 }
@@ -240,46 +435,62 @@ export async function recordOperatingExpense({
 }) {
   const venture = await getVenture(db, ventureId, seasonId ?? actor?.seasonId);
   await requireVentureOwner(db, actor, venture);
-  const duplicate = await alreadyPosted(db, idempotencyKey, {
-    actor, ventureId, action: 'expenses', legacyIdempotencyKey
-  });
-  if (duplicate) return duplicate;
   const quantity = assertOrbAmount(amount, { allowZero: false });
   if (!['operating', 'rent', 'tax', 'wages'].includes(category)) {
     throw new RangeError('Unknown venture expense category');
   }
   if (typeof memo !== 'string' || memo.length > 500) throw new TypeError('Expense memo must be at most 500 characters');
   const accounts = await ventureAccounts(db, venture.season_id, ventureId);
-  if ((await availableCash(db, accounts.cash.id)) < quantity) {
-    throw new RangeError('Insufficient venture cash for operating expense');
-  }
   const code = category === 'tax' ? 'tax-expenses' : category === 'rent' ? 'rent-expenses' : category === 'wages' ? 'wage-expenses' : 'operating-expenses';
   const expense = await ensureAccount(db, {
     seasonId: venture.season_id, ownerType: 'venture', ownerId: ventureId, code,
     name: `Venture ${category} expenses`, category: 'expense',
     statementGroup: category === 'tax' ? 'tax' : 'operating'
   });
-  const entryId = `entry:${idempotencyKey}`;
+
+  const entry = {
+    id: `entry:${idempotencyKey}`,
+    seasonId: venture.season_id,
+    idempotencyKey,
+    memo: memo || `Venture ${category} expense for ${venture.name}`,
+    occurredAt,
+    metadata: {
+      actorId: actor.id,
+      operation: 'operating_expense',
+      entityType: 'venture',
+      entityId: ventureId,
+      requestIdentity: idempotencyKey
+    },
+    requestPayload: {
+      operation: 'operating_expense',
+      ventureId,
+      actorId: actor.id,
+      amount: quantity,
+      category,
+      memo
+    },
+    lines: [
+      { accountId: expense.id, description: `${category} expense`, debit: quantity, credit: 0 },
+      { accountId: accounts.cash.id, description: `${category} payment`, debit: 0, credit: quantity }
+    ]
+  };
+
+  const duplicate = await alreadyPosted(db, idempotencyKey, entry, { legacyIdempotencyKey });
+  if (duplicate) return duplicate;
+
+  if ((await availableCash(db, accounts.cash.id)) < quantity) {
+    throw new RangeError('Insufficient venture cash for operating expense');
+  }
   const additionalStatements = [];
   if (await hasTable(db, 'venture_expenses')) {
     additionalStatements.push({
       sql: `INSERT INTO venture_expenses
               (id, venture_id, season_id, category, amount, memo, requested_by, idempotency_key, journal_entry_id, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      params: [`expense:${idempotencyKey}`, ventureId, venture.season_id, category, quantity, memo, actor.id, idempotencyKey, entryId, occurredAt]
+      params: [`expense:${idempotencyKey}`, ventureId, venture.season_id, category, quantity, memo, actor.id, idempotencyKey, entry.id, occurredAt]
     });
   }
-  const result = await postJournalEntry(db, {
-    id: entryId,
-    seasonId: venture.season_id,
-    idempotencyKey,
-    memo: memo || `Venture ${category} expense for ${venture.name}`,
-    occurredAt,
-    lines: [
-      { accountId: expense.id, description: `${category} expense`, debit: quantity, credit: 0 },
-      { accountId: accounts.cash.id, description: `${category} payment`, debit: 0, credit: quantity }
-    ]
-  }, { additionalStatements });
+  const result = await postJournalEntry(db, entry, { additionalStatements });
   if (result.status === 'duplicate') return { status: 'duplicate' };
   return { status: 'posted', entryId: result.entryId, amount: quantity };
 }
@@ -287,11 +498,6 @@ export async function recordOperatingExpense({
 export async function recordSale({ db, actor, ventureId, quantity, idempotencyKey, seasonId = null, legacyIdempotencyKey = null, occurredAt = nowIso() }) {
   const venture = await getVenture(db, ventureId, seasonId ?? actor?.seasonId);
   await requireVentureAccess(db, actor, venture);
-  const duplicate = await alreadyPosted(db, idempotencyKey, {
-    actor, ventureId, action: 'sales', legacyIdempotencyKey
-  });
-  if (duplicate) return duplicate;
-  if (venture.status !== 'active') throw new Error(`Venture ${ventureId} is not active`);
   if (!Number.isSafeInteger(quantity) || quantity <= 0) {
     throw new RangeError('quantity must be a positive integer');
   }
@@ -303,21 +509,28 @@ export async function recordSale({ db, actor, ventureId, quantity, idempotencyKe
   const memberCash = await ensureAccount(db, { seasonId: venture.season_id, ownerType: 'member', ownerId: actor.id, code: 'member-cash', name: 'Member Cash', category: 'asset', statementGroup: 'cash' });
   const memberPurchases = await ensureAccount(db, { seasonId: venture.season_id, ownerType: 'member', ownerId: actor.id, code: 'purchases', name: 'Member Purchases', category: 'expense', statementGroup: 'operating' });
 
-  // Validate everything before posting so a rejected sale leaves no partial
-  // journal entries or sales records.
-  if ((await availableCash(db, memberCash.id)) < amount) {
-    throw new RangeError('Insufficient member cash for this sale');
-  }
-  if ((await availableCash(db, ventureInventory.id)) < cogs) {
-    throw new Error('Insufficient venture inventory for this sale');
-  }
-
   const saleEntry = {
     id: `entry:${idempotencyKey}`,
     seasonId: venture.season_id,
     idempotencyKey,
     memo: `Sale of ${quantity} × ${venture.name} to ${actor.id}`,
     occurredAt,
+    metadata: {
+      actorId: actor.id,
+      operation: 'sale',
+      entityType: 'venture',
+      entityId: ventureId,
+      requestIdentity: idempotencyKey
+    },
+    requestPayload: {
+      operation: 'sale',
+      ventureId,
+      actorId: actor.id,
+      quantity,
+      amount,
+      price: venture.price,
+      unitCost: venture.unit_cost
+    },
     lines: [
       { accountId: ventureCash.id, description: 'Sale proceeds', debit: amount, credit: 0 },
       { accountId: ventureRevenue.id, description: 'Sale revenue', debit: 0, credit: amount },
@@ -333,11 +546,47 @@ export async function recordSale({ db, actor, ventureId, quantity, idempotencyKe
       idempotencyKey: `${idempotencyKey}:cogs`,
       memo: `Cost of goods sold for sale ${idempotencyKey}`,
       occurredAt,
+      metadata: {
+        actorId: actor.id,
+        operation: 'sale_cogs',
+        entityType: 'venture',
+        entityId: ventureId,
+        requestIdentity: `${idempotencyKey}:cogs`
+      },
+      requestPayload: {
+        operation: 'sale_cogs',
+        ventureId,
+        actorId: actor.id,
+        saleIdempotencyKey: idempotencyKey,
+        quantity,
+        cogs,
+        unitCost: venture.unit_cost
+      },
       lines: [
         { accountId: ventureCogs.id, description: 'COGS', debit: cogs, credit: 0 },
         { accountId: ventureInventory.id, description: 'Inventory reduction', debit: 0, credit: cogs }
       ]
     });
+  }
+
+  // Verify the complete multi-entry operation before posting. Both the sale
+  // entry and its COGS entry must match their stored canonical payloads on
+  // replay; any changed field on either entry is a conflict.
+  const duplicate = await alreadyPosted(db, idempotencyKey, saleEntry, { legacyIdempotencyKey });
+  if (duplicate) return duplicate;
+  if (cogs > 0) {
+    const cogsDuplicate = await alreadyPosted(db, `${idempotencyKey}:cogs`, entries[1], {});
+    if (cogsDuplicate) return cogsDuplicate;
+  }
+  if (venture.status !== 'active') throw new Error(`Venture ${ventureId} is not active`);
+
+  // Validate everything before posting so a rejected sale leaves no partial
+  // journal entries or sales records.
+  if ((await availableCash(db, memberCash.id)) < amount) {
+    throw new RangeError('Insufficient member cash for this sale');
+  }
+  if ((await availableCash(db, ventureInventory.id)) < cogs) {
+    throw new Error('Insufficient venture inventory for this sale');
   }
 
   // The sale, COGS, cache updates, and sales record are one atomic D1 batch.
@@ -366,88 +615,511 @@ export async function recordSale({ db, actor, ventureId, quantity, idempotencyKe
   return { status: 'posted', entryId: result.entryId, amount, cogs };
 }
 
-export async function recordEquityContribution({
+// ---------------------------------------------------------------------------
+// Phase 6 ownership grant consent flow.
+//
+// A member requests to join a venture by creating an ownership grant with an
+// amount and a requested integer share. The request posts NO money and changes
+// NO ownership. Each recorded current owner must explicitly accept; any
+// rejection kills the grant. On unanimous acceptance the service atomically:
+//   1. posts the equity capital journal entry (member investment asset +
+//      member cash; venture cash + contributed capital),
+//   2. dilutes existing owners pro-rata with integer largest-remainder math
+//      so the total is exactly <= 100,
+//   3. inserts the grantee's ownership row,
+//   4. inserts an equity_contributions row, and
+//   5. records the accepted grant outcome and consent evidence.
+// ---------------------------------------------------------------------------
+
+async function hasTableSafe(db, table) {
+  return hasTable(db, table);
+}
+
+// Derive the current status of a grant from its outcome and consents.
+// Returns 'pending', 'accepted', or 'rejected'.
+async function getGrantStatus(db, grantId) {
+  const outcome = await db.get(
+    'SELECT decision FROM ownership_grant_outcomes WHERE grant_id = ?',
+    [grantId]
+  );
+  if (outcome) return outcome.decision;
+  const rejected = await db.get(
+    "SELECT 1 FROM ownership_grant_consents WHERE grant_id = ? AND decision = 'rejected' LIMIT 1",
+    [grantId]
+  );
+  if (rejected) return 'rejected';
+  return 'pending';
+}
+
+// Load a grant with its derived status and the current owners of its venture.
+async function getGrantWithStatus(db, grantId) {
+  const grant = await db.get('SELECT * FROM ownership_grants WHERE id = ?', [grantId]);
+  if (!grant) throw new Error(`Unknown ownership grant: ${grantId}`);
+  const outcome = await db.get(
+    'SELECT * FROM ownership_grant_outcomes WHERE grant_id = ?',
+    [grantId]
+  );
+  let status = outcome?.decision ?? 'pending';
+  if (!outcome) {
+    const rejected = await db.get(
+      "SELECT 1 FROM ownership_grant_consents WHERE grant_id = ? AND decision = 'rejected' LIMIT 1",
+      [grantId]
+    );
+    if (rejected) status = 'rejected';
+  }
+  const owners = await db.all(
+    'SELECT member_id, share FROM venture_owners WHERE venture_id = ? ORDER BY member_id',
+    [grant.venture_id]
+  );
+  const consents = await db.all(
+    'SELECT owner_id, decision FROM ownership_grant_consents WHERE grant_id = ?',
+    [grantId]
+  );
+  return { ...grant, status, outcome: outcome ?? null, owners, consents };
+}
+
+// List grants for a venture with derived status. Used by the API to show
+// pending consent requests to current owners.
+export async function listVentureGrants({ db, ventureId }) {
+  const grants = await db.all(
+    'SELECT * FROM ownership_grants WHERE venture_id = ? ORDER BY created_at, id',
+    [ventureId]
+  );
+  const result = [];
+  for (const grant of grants) {
+    const status = await getGrantStatus(db, grant.id);
+    const consents = await db.all(
+      'SELECT owner_id, decision FROM ownership_grant_consents WHERE grant_id = ?',
+      [grant.id]
+    );
+    const outcome = await db.get(
+      'SELECT * FROM ownership_grant_outcomes WHERE grant_id = ?',
+      [grant.id]
+    );
+    result.push({
+      id: grant.id,
+      ventureId: grant.venture_id,
+      granteeId: grant.grantee_id,
+      amount: grant.amount,
+      requestedShare: grant.requested_share,
+      status,
+      consents: consents.map((c) => ({ ownerId: c.owner_id, decision: c.decision })),
+      resolvedAt: outcome?.resolved_at ?? null,
+      journalEntryId: outcome?.journal_entry_id ?? null
+    });
+  }
+  return result;
+}
+
+async function existingGrantRequestResponse(db, key, { venture, actor, amount, requestedShare }) {
+  const existing = await db.get(
+    'SELECT * FROM ownership_grants WHERE idempotency_key = ?',
+    [key]
+  );
+  if (!existing) return null;
+  if (existing.venture_id !== venture.id || existing.season_id !== venture.season_id ||
+      existing.grantee_id !== actor.id || existing.amount !== amount ||
+      existing.requested_share !== requestedShare) {
+    throw idempotencyConflict();
+  }
+  const status = await getGrantStatus(db, existing.id);
+  return { status: 'duplicate', grantId: existing.id, grantStatus: status };
+}
+
+// A member requests to join a venture. Creates a pending ownership grant;
+// posts NO money and changes NO ownership. The grantee's request counts as
+// their consent. Idempotent on idempotencyKey: exact replay returns the
+// existing grant; a changed amount/share conflicts.
+export async function requestOwnershipGrant({
   db,
   actor,
   ventureId,
   amount,
-  ownershipShare,
+  requestedShare,
   idempotencyKey,
   seasonId = null,
-  legacyIdempotencyKey = null,
   occurredAt = nowIso()
 }) {
   const venture = await getVenture(db, ventureId, seasonId ?? actor?.seasonId);
   await requireVentureAccess(db, actor, venture);
-  const duplicate = await alreadyPosted(db, idempotencyKey, {
-    actor, ventureId, action: 'equity', legacyIdempotencyKey
-  });
-  if (duplicate) return duplicate;
   assertOrbAmount(amount, { allowZero: false });
-  assertOrbAmount(ownershipShare, { allowZero: false });
-  if (ownershipShare > 100) throw new RangeError('Ownership share cannot exceed 100');
+  assertOrbAmount(requestedShare, { allowZero: false });
+  if (requestedShare > 100) throw new RangeError('Requested ownership share cannot exceed 100');
+  const hasGrantsTable = await hasTableSafe(db, 'ownership_grants');
+  if (!hasGrantsTable) {
+    throw new Error('ownership grant schema not available; run migration 0013');
+  }
 
-  const totalShares = await db.get(
-    'SELECT COALESCE(SUM(share), 0) AS total FROM venture_owners WHERE venture_id = ?',
-    [ventureId]
+  // The grantee must not already be a recorded owner.
+  const existingOwner = await db.get(
+    'SELECT share FROM venture_owners WHERE venture_id = ? AND member_id = ?',
+    [ventureId, actor.id]
   );
-  const resultingTotal = totalShares.total + ownershipShare;
-  if (resultingTotal > 100) {
-    throw new RangeError(`Ownership shares would total ${resultingTotal}, exceeding 100`);
+  if (existingOwner) {
+    throw new Error('forbidden: actor is already a recorded venture owner');
   }
 
-  const accounts = await ventureAccounts(db, venture.season_id, ventureId);
-  const { cash: ventureCash, contributedCapital } = accounts;
-  const memberCash = await ensureAccount(db, { seasonId: venture.season_id, ownerType: 'member', ownerId: actor.id, code: 'member-cash', name: 'Member Cash', category: 'asset', statementGroup: 'cash' });
-  const investment = await ensureAccount(db, { seasonId: venture.season_id, ownerType: 'member', ownerId: actor.id, code: `investment-${ventureId}`, name: `Investment in venture ${ventureId}`, category: 'asset', statementGroup: 'investment' });
-
-  if ((await availableCash(db, memberCash.id)) < amount) {
-    throw new RangeError('Insufficient member cash for this equity contribution');
+  // Idempotency: replay with the same key returns the existing grant.
+  if (typeof idempotencyKey === 'string' && idempotencyKey.length > 0) {
+    const duplicate = await existingGrantRequestResponse(db, idempotencyKey, {
+      venture, actor, amount, requestedShare
+    });
+    if (duplicate) return duplicate;
   }
 
-  // Investor asset and venture contributed capital — never revenue. Ownership
-  // and the contribution record commit in the same batch as the journal entry.
-  const contributionEntryId = `entry:${idempotencyKey}`;
-  const result = await postJournalEntry(db, {
-    id: contributionEntryId,
-    seasonId: venture.season_id,
-    idempotencyKey,
-    memo: `Equity contribution of ${amount} Orbs by ${actor.id} to ${ventureId}`,
-    occurredAt,
-    lines: [
-      { accountId: investment.id, description: 'Investment asset', debit: amount, credit: 0 },
-      { accountId: memberCash.id, description: 'Investor payment', debit: 0, credit: amount },
-      { accountId: ventureCash.id, description: 'Contributed cash', debit: amount, credit: 0 },
-      { accountId: contributedCapital.id, description: 'Contributed capital', debit: 0, credit: amount }
-    ]
-  }, {
-    additionalStatements: [
+  // Grant IDs are opaque server-generated identifiers. Idempotency keys may
+  // contain scoped actor/venture text and must never leak through API rows.
+  const grantId = `grant:${crypto.randomUUID()}`;
+
+  try {
+    await db.batch([
       {
-        sql: `INSERT INTO venture_owners (venture_id, member_id, share) VALUES (?, ?, ?)
-              ON CONFLICT(venture_id, member_id) DO UPDATE SET share = venture_owners.share + excluded.share`,
-        params: [ventureId, actor.id, ownershipShare]
+        sql: `INSERT INTO ownership_grants
+                (id, venture_id, season_id, grantee_id, amount, requested_share, idempotency_key, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        params: [grantId, ventureId, venture.season_id, actor.id, amount, requestedShare, idempotencyKey ?? grantId, occurredAt]
+      }
+    ]);
+  } catch (error) {
+    if (typeof idempotencyKey === 'string' && idempotencyKey.length > 0) {
+      const duplicate = await existingGrantRequestResponse(db, idempotencyKey, {
+        venture, actor, amount, requestedShare
+      });
+      if (duplicate) return duplicate;
+    }
+    throw error;
+  }
+  return { status: 'pending', grantId, ventureId, granteeId: actor.id, amount, requestedShare };
+}
+
+function assertGrantVenture(grant, ventureId) {
+  if (ventureId !== null && ventureId !== undefined && grant.venture_id !== ventureId) {
+    const error = new Error('grant_venture_mismatch');
+    error.status = 404;
+    throw error;
+  }
+}
+
+function grantHasUnanimousAcceptance(grant) {
+  if (grant.owners.length === 0 || grant.consents.some((consent) => consent.decision === 'rejected')) {
+    return false;
+  }
+  const accepted = new Set(
+    grant.consents.filter((consent) => consent.decision === 'accepted').map((consent) => consent.owner_id)
+  );
+  return grant.owners.every((owner) => accepted.has(owner.member_id));
+}
+
+function acceptedGrantDuplicate(grant) {
+  return {
+    status: 'duplicate',
+    grantId: grant.id,
+    grantStatus: 'accepted',
+    journalEntryId: grant.outcome?.journal_entry_id ?? null
+  };
+}
+
+async function verifyAcceptedGrantReplay(db, grant, actor, idempotencyKey) {
+  if (typeof idempotencyKey !== 'string' || idempotencyKey.length === 0) return;
+  const keyedEntry = await db.get(
+    'SELECT id FROM journal_entries WHERE idempotency_key = ?',
+    [idempotencyKey]
+  );
+  if (!keyedEntry) return;
+  // A key reuse for another entry, or by a different accepting owner, is not
+  // an exact replay. Concurrent losers have no keyed entry and remain benign
+  // duplicates through the finalization race handler.
+  if (keyedEntry.id !== grant.outcome?.journal_entry_id || grant.outcome?.resolved_by !== actor.id) {
+    throw idempotencyConflict();
+  }
+}
+
+async function finalizeOwnershipGrant({ db, actor, grant, idempotencyKey, occurredAt }) {
+  const granteeId = grant.grantee_id;
+  const amount = grant.amount;
+  const requestedShare = grant.requested_share;
+  const acceptanceKey = typeof idempotencyKey === 'string' && idempotencyKey.length > 0
+    ? idempotencyKey
+    : `accept:${grant.id}`;
+  const consentStatement = {
+    sql: `INSERT INTO ownership_grant_consents (grant_id, owner_id, decision, created_at)
+          VALUES (?, ?, 'accepted', ?)
+          ON CONFLICT(grant_id, owner_id) DO NOTHING`,
+    params: [grant.id, actor.id, occurredAt]
+  };
+
+  try {
+    const venture = await getVenture(db, grant.venture_id);
+    const dilution = computeDilutedOwnership(
+      grant.owners.map((owner) => ({ memberId: owner.member_id, share: owner.share })),
+      requestedShare
+    );
+    const accounts = await ventureAccounts(db, venture.season_id, grant.venture_id);
+    const { cash: ventureCash, contributedCapital } = accounts;
+    const memberCash = await ensureAccount(db, {
+      seasonId: venture.season_id, ownerType: 'member', ownerId: granteeId,
+      code: 'member-cash', name: 'Member Cash', category: 'asset', statementGroup: 'cash'
+    });
+    const investment = await ensureAccount(db, {
+      seasonId: venture.season_id, ownerType: 'member', ownerId: granteeId,
+      code: `investment-${grant.venture_id}`, name: `Investment in venture ${grant.venture_id}`,
+      category: 'asset', statementGroup: 'investment'
+    });
+    const entry = {
+      id: `entry:${acceptanceKey}`,
+      seasonId: venture.season_id,
+      idempotencyKey: acceptanceKey,
+      memo: `Ownership grant acceptance: ${granteeId} joins ${grant.venture_id} for ${amount} Orbs at ${requestedShare}%`,
+      occurredAt,
+      metadata: {
+        actorId: actor.id,
+        operation: 'ownership_grant_acceptance',
+        entityType: 'venture',
+        entityId: grant.venture_id,
+        requestIdentity: acceptanceKey
+      },
+      requestPayload: {
+        operation: 'ownership_grant_acceptance',
+        ventureId: grant.venture_id,
+        grantId: grant.id,
+        granteeId,
+        acceptingOwnerId: actor.id,
+        amount,
+        requestedShare
+      },
+      lines: [
+        { accountId: investment.id, description: 'Investment asset', debit: amount, credit: 0 },
+        { accountId: memberCash.id, description: 'Investor payment', debit: 0, credit: amount },
+        { accountId: ventureCash.id, description: 'Contributed cash', debit: amount, credit: 0 },
+        { accountId: contributedCapital.id, description: 'Contributed capital', debit: 0, credit: amount }
+      ]
+    };
+
+    if ((await availableCash(db, memberCash.id)) < amount) {
+      throw new RangeError('Insufficient member cash for this equity contribution');
+    }
+
+    // The outcome insert is deliberately not ON CONFLICT DO NOTHING. If another
+    // finalizer wins, this batch rolls back rather than posting a second capital
+    // entry or applying a second dilution. The catch below returns the winner's
+    // accepted outcome to the loser.
+    const additionalStatements = [consentStatement];
+    const dilutedMap = new Map(dilution.diluted.map((entry) => [entry.memberId, entry.share]));
+    for (const owner of grant.owners) {
+      const newShare = dilutedMap.get(owner.member_id);
+      if (newShare === undefined || newShare === 0) {
+        additionalStatements.push({
+          sql: 'DELETE FROM venture_owners WHERE venture_id = ? AND member_id = ?',
+          params: [grant.venture_id, owner.member_id]
+        });
+      } else if (newShare !== owner.share) {
+        additionalStatements.push({
+          sql: 'UPDATE venture_owners SET share = ? WHERE venture_id = ? AND member_id = ?',
+          params: [newShare, grant.venture_id, owner.member_id]
+        });
+      }
+    }
+    additionalStatements.push(
+      {
+        sql: 'INSERT INTO venture_owners (venture_id, member_id, share) VALUES (?, ?, ?)',
+        params: [grant.venture_id, granteeId, requestedShare]
       },
       {
         sql: `INSERT INTO equity_contributions
                 (id, venture_id, season_id, investor_id, amount, ownership_share, idempotency_key, journal_entry_id, created_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-              ON CONFLICT(idempotency_key) DO NOTHING`,
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         params: [
-          `equity:${idempotencyKey}`,
-          ventureId,
+          `equity:${acceptanceKey}`,
+          grant.venture_id,
           venture.season_id,
-          actor.id,
+          granteeId,
           amount,
-          ownershipShare,
-          idempotencyKey,
-          contributionEntryId,
+          requestedShare,
+          acceptanceKey,
+          entry.id,
           occurredAt
         ]
+      },
+      {
+        sql: `INSERT INTO ownership_grant_outcomes
+                (grant_id, decision, journal_entry_id, resolved_at, resolved_by)
+              VALUES (?, 'accepted', ?, ?, ?)`,
+        params: [grant.id, entry.id, occurredAt, actor.id]
       }
-    ]
-  });
-  if (result.status === 'duplicate') return { status: 'duplicate' };
-  return { status: 'posted', entryId: result.entryId };
+    );
+
+    const result = await postJournalEntry(db, entry, { additionalStatements });
+    if (result.status === 'duplicate') {
+      const latest = await getGrantWithStatus(db, grant.id);
+      if (latest.status === 'accepted') return acceptedGrantDuplicate(latest);
+      throw idempotencyConflict();
+    }
+    return {
+      status: 'accepted',
+      grantId: grant.id,
+      grantStatus: 'accepted',
+      journalEntryId: result.entryId,
+      granteeId,
+      amount,
+      requestedShare,
+      diluted: dilution.diluted,
+      removed: dilution.removed
+    };
+  } catch (error) {
+    // A concurrent finalizer may have committed while this request was being
+    // prepared. Never turn that benign race into a second posting or a false
+    // conflict; return the single accepted outcome instead.
+    const latest = await getGrantWithStatus(db, grant.id);
+    if (latest.status === 'accepted') return acceptedGrantDuplicate(latest);
+    if (latest.status === 'rejected') throw new Error('grant_already_rejected');
+    throw error;
+  }
+}
+
+// A recorded current owner accepts a pending grant. Consent is recorded first,
+// then current consents are re-read: an already-recorded consent can therefore
+// trigger finalization after another owner's concurrent consent. Finalization
+// itself is one atomic batch and has exactly one winning outcome.
+export async function acceptOwnershipGrant({
+  db,
+  actor,
+  grantId,
+  ventureId = null,
+  idempotencyKey,
+  seasonId = null,
+  occurredAt = nowIso()
+}) {
+  if (!await hasTableSafe(db, 'ownership_grants')) {
+    throw new Error('ownership grant schema not available; run migration 0013');
+  }
+  let grant = await getGrantWithStatus(db, grantId);
+  assertGrantVenture(grant, ventureId);
+  const venture = await getVenture(db, grant.venture_id, seasonId ?? actor?.seasonId);
+  const isCurrentOwner = grant.owners.some((owner) => owner.member_id === actor.id);
+  const hasConsent = grant.consents.some((consent) => consent.owner_id === actor.id);
+
+  if (grant.status === 'pending') {
+    await requireVentureOwner(db, actor, venture);
+  } else {
+    // Replays remain owner/consent authorized even if a 100% grant later
+    // diluted the accepting owner out of the venture.
+    await requireVentureAccess(db, actor, venture);
+    if (!isCurrentOwner && !hasConsent) {
+      throw new Error('forbidden: only recorded venture owners can manage this venture');
+    }
+  }
+
+  if (grant.status === 'accepted') {
+    await verifyAcceptedGrantReplay(db, grant, actor, idempotencyKey);
+    return acceptedGrantDuplicate(grant);
+  }
+  if (grant.status === 'rejected') throw new Error('grant_already_rejected');
+
+  const priorConsent = grant.consents.find((consent) => consent.owner_id === actor.id);
+  if (priorConsent?.decision === 'rejected') throw new Error('grant_already_rejected');
+  const consentStatement = {
+    sql: `INSERT INTO ownership_grant_consents (grant_id, owner_id, decision, created_at)
+          VALUES (?, ?, 'accepted', ?)
+          ON CONFLICT(grant_id, owner_id) DO NOTHING`,
+    params: [grantId, actor.id, occurredAt]
+  };
+
+  if (!priorConsent) {
+    try {
+      await db.batch([consentStatement]);
+    } catch (error) {
+      // A concurrent consent/rejection may have won the insert race. Re-read
+      // below; only propagate if it did not resolve the grant or record us.
+      const latest = await getGrantWithStatus(db, grantId);
+      if (latest.status === 'accepted') return acceptedGrantDuplicate(latest);
+      if (latest.status === 'rejected') throw new Error('grant_already_rejected');
+      if (!latest.consents.some((consent) => consent.owner_id === actor.id)) throw error;
+    }
+  }
+
+  // Always re-read after an accept attempt, including an already-consented
+  // replay. This closes the two-owner stale-read dead end.
+  grant = await getGrantWithStatus(db, grantId);
+  assertGrantVenture(grant, ventureId);
+  if (grant.status === 'accepted') {
+    await verifyAcceptedGrantReplay(db, grant, actor, idempotencyKey);
+    return acceptedGrantDuplicate(grant);
+  }
+  if (grant.status === 'rejected') throw new Error('grant_already_rejected');
+  if (!grant.owners.some((owner) => owner.member_id === actor.id)) {
+    throw new Error('forbidden: only recorded venture owners can manage this venture');
+  }
+
+  if (!grantHasUnanimousAcceptance(grant)) {
+    return {
+      status: priorConsent ? 'duplicate' : 'consent_recorded',
+      grantId,
+      grantStatus: 'pending'
+    };
+  }
+  return finalizeOwnershipGrant({ db, actor, grant, idempotencyKey, occurredAt });
+}
+
+// A recorded current owner rejects a pending grant. The rejection is recorded
+// as a consent + outcome; nothing is posted and no ownership changes.
+export async function rejectOwnershipGrant({
+  db,
+  actor,
+  grantId,
+  ventureId = null,
+  seasonId = null,
+  occurredAt = nowIso()
+}) {
+  if (!await hasTableSafe(db, 'ownership_grants')) {
+    throw new Error('ownership grant schema not available; run migration 0013');
+  }
+  const grant = await getGrantWithStatus(db, grantId);
+  assertGrantVenture(grant, ventureId);
+  const venture = await getVenture(db, grant.venture_id, seasonId ?? actor?.seasonId);
+  const isCurrentOwner = grant.owners.some((owner) => owner.member_id === actor.id);
+  const hasConsent = grant.consents.some((consent) => consent.owner_id === actor.id);
+  if (grant.status === 'pending') {
+    await requireVentureOwner(db, actor, venture);
+  } else {
+    await requireVentureAccess(db, actor, venture);
+    if (!isCurrentOwner && !hasConsent) {
+      throw new Error('forbidden: only recorded venture owners can manage this venture');
+    }
+  }
+  if (grant.status === 'accepted') throw new Error('grant_already_accepted');
+  if (grant.status === 'rejected') return { status: 'duplicate', grantId, grantStatus: 'rejected' };
+
+  const alreadyConsented = grant.consents.find((consent) => consent.owner_id === actor.id);
+  if (alreadyConsented) {
+    if (alreadyConsented.decision === 'rejected') {
+      return { status: 'duplicate', grantId, grantStatus: 'rejected' };
+    }
+    throw new Error('grant_already_accepted_by_owner');
+  }
+
+  try {
+    // Both inserts are plain: a concurrent accept/reject decision for the same
+    // owner, or a concurrent finalization by another owner, must roll this
+    // batch back rather than leave contradictory consent/outcome evidence.
+    await db.batch([
+      {
+        sql: `INSERT INTO ownership_grant_consents (grant_id, owner_id, decision, created_at)
+              VALUES (?, ?, 'rejected', ?)`,
+        params: [grantId, actor.id, occurredAt]
+      },
+      {
+        sql: `INSERT INTO ownership_grant_outcomes (grant_id, decision, resolved_at, resolved_by)
+              VALUES (?, 'rejected', ?, ?)`,
+        params: [grantId, occurredAt, actor.id]
+      }
+    ]);
+  } catch (error) {
+    const latest = await getGrantWithStatus(db, grantId);
+    if (latest.status === 'rejected') return { status: 'duplicate', grantId, grantStatus: 'rejected' };
+    if (latest.status === 'accepted') throw new Error('grant_already_accepted');
+    throw error;
+  }
+  return { status: 'rejected', grantId, grantStatus: 'rejected' };
 }
 
 export async function recordDistribution({ db, actor, ventureId, amount, idempotencyKey, seasonId = null, legacyIdempotencyKey = null, occurredAt = nowIso() }) {
@@ -459,20 +1131,10 @@ export async function recordDistribution({ db, actor, ventureId, amount, idempot
   if (!owners.some((owner) => owner.member_id === actor.id)) {
     throw new Error('Only recorded venture owners can receive distributions');
   }
-  const duplicate = await alreadyPosted(db, idempotencyKey, {
-    actor, ventureId, action: 'distributions', legacyIdempotencyKey
-  });
-  if (duplicate) return duplicate;
   assertOrbAmount(amount, { allowZero: false });
 
   const accounts = await ventureAccounts(db, venture.season_id, ventureId);
   const { cash: ventureCash, contributedCapital } = accounts;
-  if ((await availableCash(db, ventureCash.id)) < amount) {
-    throw new RangeError('Distribution exceeds venture available cash');
-  }
-  if ((await availableVentureEquity(db, venture.season_id, ventureId)) < amount) {
-    throw new RangeError('Distribution exceeds eligible venture equity');
-  }
 
   const payouts = computeProRataDistribution(
     amount,
@@ -515,7 +1177,39 @@ export async function recordDistribution({ db, actor, ventureId, amount, idempot
     }
   }
 
-  const distributionEntryId = `entry:${idempotencyKey}`;
+  const entry = {
+    id: `entry:${idempotencyKey}`,
+    seasonId: venture.season_id,
+    idempotencyKey,
+    memo: `Distribution of ${amount} Orbs from ${ventureId} to owners`,
+    occurredAt,
+    metadata: {
+      actorId: actor.id,
+      operation: 'distribution',
+      entityType: 'venture',
+      entityId: ventureId,
+      requestIdentity: idempotencyKey
+    },
+    requestPayload: {
+      operation: 'distribution',
+      ventureId,
+      actorId: actor.id,
+      amount,
+      payouts: payouts.map((p) => ({ memberId: p.memberId, amount: p.amount }))
+    },
+    lines
+  };
+
+  const duplicate = await alreadyPosted(db, idempotencyKey, entry, { legacyIdempotencyKey });
+  if (duplicate) return duplicate;
+
+  if ((await availableCash(db, ventureCash.id)) < amount) {
+    throw new RangeError('Distribution exceeds venture available cash');
+  }
+  if ((await availableVentureEquity(db, venture.season_id, ventureId)) < amount) {
+    throw new RangeError('Distribution exceeds eligible venture equity');
+  }
+
   const hasRequester = await hasColumn(db, 'distributions', 'requested_by');
   const distributionStatement = hasRequester
     ? {
@@ -523,13 +1217,13 @@ export async function recordDistribution({ db, actor, ventureId, amount, idempot
                 (id, venture_id, season_id, amount, requested_by, idempotency_key, journal_entry_id, created_at)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?)
               ON CONFLICT(idempotency_key) DO NOTHING`,
-        params: [`distribution:${idempotencyKey}`, ventureId, venture.season_id, amount, actor.id, idempotencyKey, distributionEntryId, occurredAt]
+        params: [`distribution:${idempotencyKey}`, ventureId, venture.season_id, amount, actor.id, idempotencyKey, entry.id, occurredAt]
       }
     : {
         sql: `INSERT INTO distributions (id, venture_id, season_id, amount, idempotency_key, journal_entry_id, created_at)
               VALUES (?, ?, ?, ?, ?, ?, ?)
               ON CONFLICT(idempotency_key) DO NOTHING`,
-        params: [`distribution:${idempotencyKey}`, ventureId, venture.season_id, amount, idempotencyKey, distributionEntryId, occurredAt]
+        params: [`distribution:${idempotencyKey}`, ventureId, venture.season_id, amount, idempotencyKey, entry.id, occurredAt]
       };
   const additionalStatements = [distributionStatement];
   if (await hasTable(db, 'steward_actions')) {
@@ -545,14 +1239,7 @@ export async function recordDistribution({ db, actor, ventureId, amount, idempot
       ]
     });
   }
-  const result = await postJournalEntry(db, {
-    id: distributionEntryId,
-    seasonId: venture.season_id,
-    idempotencyKey,
-    memo: `Distribution of ${amount} Orbs from ${ventureId} to owners`,
-    occurredAt,
-    lines
-  }, { additionalStatements });
+  const result = await postJournalEntry(db, entry, { additionalStatements });
   if (result.status === 'duplicate') return { status: 'duplicate' };
   return { status: 'posted', entryId: result.entryId, payouts };
 }

@@ -1,6 +1,12 @@
 // Immutable double-entry journal domain logic. The journal is the source of
 // truth: posted entries are never edited or deleted, corrections are reversal
 // entries, and every entry balances exactly (total debits = total credits).
+//
+// Phase 5: entries may carry optional `metadata` (actor, operation, entity,
+// request identity, policy version, reversal relationship) and a canonical
+// server-built `requestPayload` used for idempotency comparison. Both are
+// persisted atomically with the journal entry when the schema supports them;
+// older migration subsets simply ignore them via feature detection.
 
 import { assertOrbAmount } from './money.js';
 
@@ -9,6 +15,45 @@ function requireNonEmptyString(value, field) {
     throw new TypeError(`Journal entry field "${field}" must be a non-empty string`);
   }
   return value;
+}
+
+function normalizeMetadata(metadata) {
+  if (metadata === undefined || metadata === null) return null;
+  if (typeof metadata !== 'object' || Array.isArray(metadata)) {
+    throw new TypeError('Journal entry metadata must be an object');
+  }
+  const out = {};
+  for (const key of ['actorId', 'operation', 'entityType', 'entityId', 'requestIdentity', 'policyVersionId']) {
+    if (metadata[key] !== undefined && metadata[key] !== null) {
+      if (typeof metadata[key] !== 'string') {
+        throw new TypeError(`Journal entry metadata "${key}" must be a string`);
+      }
+      out[key] = metadata[key];
+    }
+  }
+  if (metadata.reversesEntryId !== undefined && metadata.reversesEntryId !== null) {
+    if (typeof metadata.reversesEntryId !== 'string') {
+      throw new TypeError('Journal entry metadata "reversesEntryId" must be a string');
+    }
+    out.reversesEntryId = metadata.reversesEntryId;
+  }
+  if (metadata.extra !== undefined && metadata.extra !== null) {
+    if (typeof metadata.extra !== 'object' || Array.isArray(metadata.extra)) {
+      throw new TypeError('Journal entry metadata "extra" must be an object');
+    }
+    out.extra = metadata.extra;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+function normalizeRequestPayload(requestPayload) {
+  if (requestPayload === undefined || requestPayload === null) return null;
+  if (typeof requestPayload !== 'object' || Array.isArray(requestPayload)) {
+    throw new TypeError('Journal entry requestPayload must be an object');
+  }
+  // The payload is opaque to the domain layer; the service layer builds and
+  // compares it canonically. We only validate that it is a plain object.
+  return requestPayload;
 }
 
 export function validateJournalEntry(entry) {
@@ -79,6 +124,8 @@ export function validateJournalEntry(entry) {
     occurredAt: entry.occurredAt,
     reversesEntryId: entry.reversesEntryId ?? null,
     createdAt: entry.createdAt ?? entry.occurredAt,
+    metadata: normalizeMetadata(entry.metadata),
+    requestPayload: normalizeRequestPayload(entry.requestPayload),
     lines
   };
 }
@@ -100,6 +147,9 @@ export function createReversalEntry(original, { id, idempotencyKey, occurredAt }
     occurredAt,
     reversesEntryId: normalized.id,
     createdAt: occurredAt,
+    metadata: normalized.metadata
+      ? { ...normalized.metadata, reversesEntryId: normalized.id, operation: 'reversal' }
+      : { operation: 'reversal', reversesEntryId: normalized.id },
     lines: normalized.lines.map((line) => ({
       accountId: line.accountId,
       description: line.description,

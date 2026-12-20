@@ -5,7 +5,7 @@
 import { buildStatements } from '../domain/statements.js';
 import { assertOrbAmount } from '../domain/money.js';
 import { ensureAccount, assetBalance } from './accounts.js';
-import { requireActiveMembership } from './authorization.js';
+import { requireActiveMembership, resolveSeasonId } from './authorization.js';
 import { postJournalEntry } from './ledger-service.js';
 
 const PATHS = new Set(['earner', 'operator', 'investor']);
@@ -26,8 +26,7 @@ async function hasTable(db, table) {
 }
 
 async function context(db, env, actor) {
-  const seasonId = env.SANDBOX_SEASON_ID ?? actor?.seasonId ??
-    (await db.get("SELECT id FROM seasons WHERE status = 'active' ORDER BY created_at LIMIT 1"))?.id;
+  const seasonId = await resolveSeasonId(db, env) ?? actor?.seasonId ?? null;
   if (!seasonId) throw new Error('no_active_season');
   const membership = await requireActiveMembership(db, actor, seasonId);
   if (!membership) {
@@ -205,6 +204,14 @@ export async function completeStartingAllocation({ db, env, actor, occurredAt = 
     idempotencyKey,
     memo: `Starting ${progress.path} allocation for ${progress.alias}`,
     occurredAt,
+    metadata: {
+      actorId: actor.id,
+      operation: 'onboarding_starting_allocation',
+      entityType: 'member',
+      entityId: actor.id,
+      requestIdentity: idempotencyKey,
+      policyVersionId: policy.id
+    },
     lines: [
       { accountId: accounts.cash.id, description: 'Starting cash', debit: amount, credit: 0 },
       { accountId: accounts.capital.id, description: 'Starting capital contribution', debit: 0, credit: amount },
@@ -249,14 +256,22 @@ export async function completeDayReview({ db, env, actor, occurredAt = nowIso() 
     [seasonId, seasonId, actor.id]
   );
   const period = { from: season.created_at, to: occurredAt };
-  const statements = buildStatements({ journalLines: lines, ownerAccountIds, period });
+  let statements = null;
+  let statementError = null;
+  try {
+    statements = buildStatements({ journalLines: lines, ownerAccountIds, period });
+  } catch (error) {
+    if (error?.code !== 'ambiguous_cash_flow_entry') throw error;
+    statementError = { code: error.code, entryId: error.entryId ?? null };
+  }
   const cash = await db.get("SELECT id FROM accounts WHERE season_id = ? AND owner_type = 'member' AND owner_id = ? AND code = 'member-cash'", [seasonId, actor.id]);
   const clock = await db.get('SELECT last_completed_day FROM simulation_clock WHERE season_id = ?', [seasonId]);
   const snapshot = {
     capturedAt: occurredAt,
     economyDay: clock?.last_completed_day ?? 0,
     availableCash: cash ? await assetBalance(db, cash.id) : 0,
-    statements
+    statements,
+    statementError
   };
   await db.batch([{
     sql: `UPDATE onboarding_progress

@@ -8,6 +8,7 @@ import { dueSimulationDays } from '../domain/economy-clock.js';
 import { postJournalEntry } from './ledger-service.js';
 import { getSupplyProjection } from './supply.js';
 import { ensureAccount } from './accounts.js';
+import { runSeasonReconciliation, recordReconciliationError } from './reconciliation-service.js';
 
 const DEFAULT_MAX_DAYS_PER_TICK = 30;
 const STALE_CLAIM_MS = 15 * 60 * 1000;
@@ -216,6 +217,14 @@ async function postEvent(db, event, occurredAt) {
     idempotencyKey: event.key,
     memo: event.description,
     occurredAt,
+    metadata: {
+      actorId: 'system',
+      operation: event.eventType || event.rule,
+      entityType: event.debtorType || 'economy',
+      entityId: event.entityId,
+      requestIdentity: event.key,
+      policyVersionId: event.policyVersionId
+    },
     lines: event.lines ?? [
       { accountId: event.debitAccountId, description: event.description, debit: event.amount, credit: 0 },
       { accountId: event.creditAccountId, description: event.description, debit: 0, credit: event.amount }
@@ -476,6 +485,38 @@ async function runSeasonTick({ db, season, nowUtc, maxDaysPerTick }) {
     return { seasonId: season.id, daysProcessed: 0, eventsPosted: 0, eventsArrears: 0, reason: 'clock_not_initialized' };
   }
 
+  // Detect derived-cache drift before using balances to authorize or post
+  // new financial activity. A mismatch degrades only this season.
+  let reconciliation;
+  try {
+    reconciliation = await runSeasonReconciliation(db, season.id, { nowUtc });
+  } catch (error) {
+    await recordReconciliationError(db, season.id, error, { nowUtc }).catch(() => {});
+    return {
+      seasonId: season.id,
+      daysProcessed: 0,
+      eventsPosted: 0,
+      eventsArrears: 0,
+      reason: 'balance_cache_reconciliation_error',
+      failure: error,
+      reconciliation: { reconciled: false, status: 'error', error: error?.message }
+    };
+  }
+  if (!reconciliation.reconciled) {
+    return {
+      seasonId: season.id,
+      daysProcessed: 0,
+      eventsPosted: 0,
+      eventsArrears: 0,
+      reason: 'balance_cache_mismatch',
+      reconciliation: {
+        reconciled: false,
+        status: 'mismatch',
+        mismatchCount: reconciliation.mismatchCount
+      }
+    };
+  }
+
   const accounts = await getAccounts(db, season.id);
   const { members, setupIssues } = await getMembers(db, season.id);
   await ensureEconomyAccounts(db, season.id, members, accounts);
@@ -572,6 +613,24 @@ export async function runScheduledTick({ db, nowUtc, maxDaysPerTick = DEFAULT_MA
       result.arrearsSettled += seasonResult.arrearsSettled ?? 0;
       result.arrearsErrors.push(...(seasonResult.arrearsErrors ?? []));
       result.memberSetupIssues += seasonResult.memberSetupIssues ?? 0;
+
+      // Scheduled balance-cache reconciliation: compare the derived cache
+      // with journal lines and record a timestamped result. Mismatches are
+      // recorded for authorized operator review; they are never silently
+      // overwritten and never exposed on ordinary member responses.
+      try {
+        const reconciliation = await runSeasonReconciliation(db, season.id, { nowUtc });
+        seasonResult.reconciliation = {
+          reconciled: reconciliation.reconciled,
+          status: reconciliation.status,
+          mismatchCount: reconciliation.mismatchCount
+        };
+      } catch (reconError) {
+        // Isolate reconciliation failures so they do not fail the season.
+        await recordReconciliationError(db, season.id, reconError, { nowUtc }).catch(() => {});
+        seasonResult.reconciliation = { reconciled: false, status: 'error', error: reconError?.message };
+      }
+
       result.seasons.push(seasonResult);
       if (seasonResult.failure) {
         result.reason = 'season_processing_failed';
@@ -580,7 +639,8 @@ export async function runScheduledTick({ db, nowUtc, maxDaysPerTick = DEFAULT_MA
       }
     } catch (error) {
       // A malformed season must not prevent other active seasons from being
-      // processed. The error remains available to the Worker operator.
+      // processed. Record reconciliation/operator evidence when possible.
+      await recordReconciliationError(db, season.id, error, { nowUtc }).catch(() => {});
       result.seasons.push({ seasonId: season.id, daysProcessed: 0, eventsPosted: 0, eventsArrears: 0, error });
       result.reason = 'season_processing_failed';
     }

@@ -93,24 +93,66 @@ test('onboarding flow renders without overflow, clipping, or tiny touch targets 
         if (match) { clearTimeout(timer); resolve(match[0].replace('ws://', 'http://').split('/devtools')[0]); }
       });
     });
-    const targets = await (await fetch(`${endpoint}/json/list`)).json();
-    const page = targets.find((target) => target.type === 'page');
+    // Chromium can expose the DevTools endpoint before its page target is
+    // ready. Retry transient list responses and bound every CDP operation so
+    // startup/load flakes produce a clear error instead of a hung test.
+    const listDeadline = Date.now() + 10000;
+    let targets = null;
+    let lastListError = 'no response';
+    while (Date.now() < listDeadline && !targets) {
+      try {
+        const response = await fetch(`${endpoint}/json/list`, { signal: AbortSignal.timeout(2000) });
+        const body = await response.text();
+        const parsed = JSON.parse(body);
+        if (response.ok && Array.isArray(parsed) && parsed.some((target) => target.type === 'page')) {
+          targets = parsed;
+        } else {
+          lastListError = `status=${response.status}`;
+        }
+      } catch (error) {
+        lastListError = error?.message ?? String(error);
+      }
+      if (!targets) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    const page = targets?.find((target) => target.type === 'page');
+    if (!page) throw new Error(`no DevTools page target: ${lastListError}`);
 
     const ws = new WebSocket(page.webSocketDebuggerUrl);
-    await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('DevTools WebSocket did not open in time')), 10000);
+      ws.onopen = () => { clearTimeout(timer); resolve(); };
+      ws.onerror = () => { clearTimeout(timer); reject(new Error('DevTools WebSocket failed to open')); };
+    });
     let nextId = 0;
     const pending = new Map();
     ws.onmessage = (event) => {
       const data = JSON.parse(event.data);
-      if (data.id && pending.has(data.id)) { pending.get(data.id)(data); pending.delete(data.id); }
+      if (data.id && pending.has(data.id)) {
+        const { resolve, reject, timer } = pending.get(data.id);
+        clearTimeout(timer);
+        pending.delete(data.id);
+        if (data.error) reject(new Error(data.error.message));
+        else resolve(data);
+      }
     };
-    const send = (method, params = {}) => new Promise((resolve) => {
-      nextId += 1;
-      pending.set(nextId, resolve);
-      ws.send(JSON.stringify({ id: nextId, method, params }));
+    const send = (method, params = {}) => new Promise((resolve, reject) => {
+      const id = ++nextId;
+      const timer = setTimeout(() => {
+        if (pending.has(id)) {
+          pending.delete(id);
+          reject(new Error(`CDP ${method} timed out`));
+        }
+      }, 20000);
+      pending.set(id, { resolve, reject, timer });
+      ws.send(JSON.stringify({ id, method, params }));
     });
-    const evaluate = (expression) => send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
-      .then((result) => result.result?.result?.value);
+    const evaluate = async (expression) => {
+      const result = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+      if (result.result?.exceptionDetails) {
+        throw new Error(result.result.exceptionDetails.exception?.description ?? 'Runtime evaluation failed');
+      }
+      return result.result?.result?.value;
+    };
 
     await send('Page.enable');
     // Deliberately NO onboarding seed: a fresh profile boots the modal.
@@ -125,7 +167,7 @@ test('onboarding flow renders without overflow, clipping, or tiny touch targets 
       });
       await send('Page.navigate', { url: `http://127.0.0.1:${port}/Business-and-Finance-Club/` });
       let ready = false;
-      for (let attempt = 0; attempt < 60 && !ready; attempt += 1) {
+      for (let attempt = 0; attempt < 150 && !ready; attempt += 1) {
         await new Promise((resolve) => setTimeout(resolve, 100));
         ready = await evaluate(`(() => {
           const dialog = document.querySelector('#onboarding-dialog');

@@ -1,4 +1,5 @@
 <script>
+  import { tick } from 'svelte';
   import { ONBOARDING_STAGES, nextOnboardingStage } from '../../domain/onboarding.js';
   import { formatOrbs } from '../../api-client.js';
 
@@ -30,10 +31,15 @@
   let completed = $derived(onboarding.completedStages ?? []);
 
   async function runStage(stage, payload = {}) {
+    if (busy) return;
     busy = true;
     error = null;
     try {
       await onStageComplete(stage, payload);
+      // Stage controls are replaced when a step completes; return focus to
+      // the flow heading so keyboard focus is not dropped on the body.
+      await tick();
+      document.getElementById('onboarding-heading')?.focus();
     } catch (cause) {
       error = cause.message ?? 'Could not complete this step.';
     } finally {
@@ -48,7 +54,7 @@
 </script>
 
 <section aria-labelledby="onboarding-heading">
-  <h2 id="onboarding-heading">Welcome to the NYC Economy Sandbox</h2>
+  <h2 id="onboarding-heading" tabindex="-1">Welcome to the NYC Economy Sandbox</h2>
   <p>
     Three required steps unlock the sandbox. Your progress is saved to your club account;
     normal navigation stays locked until all steps are complete.
@@ -115,8 +121,12 @@
           <div class="review-snapshot">
             <h4>Saved day review</h4>
             <p>Available cash: {formatOrbs(onboarding.dayReview.availableCash)}</p>
-            <p>Net income: {formatOrbs(onboarding.dayReview.statements.incomeStatement.netIncome)}</p>
-            <p>Balance sheet reconciles: {onboarding.dayReview.statements.balanceSheet.reconciles ? 'yes' : 'no'}</p>
+            {#if onboarding.dayReview.statements}
+              <p>Net income: {formatOrbs(onboarding.dayReview.statements.incomeStatement.netIncome)}</p>
+              <p>Balance sheet reconciles: {onboarding.dayReview.statements.balanceSheet.reconciles ? 'yes' : 'no'}</p>
+            {:else}
+              <p role="alert">Statement totals are unavailable because an entry has an ambiguous cash-flow classification. The saved cash review is still preserved.</p>
+            {/if}
             <p>Captured {new Date(onboarding.dayReview.capturedAt).toLocaleString('en-US', { timeZone: 'America/New_York' })}</p>
           </div>
         {/if}

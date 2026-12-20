@@ -31,7 +31,7 @@ import {
   getActorFromSession,
   clearSessionCookie
 } from './sessions.js';
-import { isSuspended } from './authorization.js';
+import { isSuspended, resolveSeasonId } from './authorization.js';
 
 const USERNAME_PATTERN = /^[a-zA-Z0-9_.-]{3,30}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -136,9 +136,7 @@ function emailConfigurationFailure(env) {
 }
 
 async function currentSeasonId(db, env) {
-  if (env.SANDBOX_SEASON_ID) return env.SANDBOX_SEASON_ID;
-  const season = await db.get("SELECT id FROM seasons WHERE status = 'active' ORDER BY created_at LIMIT 1");
-  return season?.id ?? null;
+  return resolveSeasonId(db, env);
 }
 
 async function findMemberByIdentifier(db, identifier) {

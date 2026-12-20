@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { formatOrbs, sandboxFetch } from '../api-client.js';
   import TransactionReview from '../components/TransactionReview.svelte';
 
@@ -7,13 +7,18 @@
 
   let loading = $state(true);
   let error = $state(null);
+  let notice = $state('');
   let ventures = $state([]);
   let review = $state(null);
   let busy = $state(false);
+  let ventureBusy = $state(false);
+  let ventureSubmitKey = $state('');
+  let grantResponseTarget = $state('');
+  let grantResponseKey = $state('');
   let selectedVentureId = $state(null);
   let saleQuantity = $state(1);
-  let equityAmount = $state(100);
-  let ownershipShare = $state(10);
+  let grantAmount = $state(100);
+  let requestedShare = $state(10);
   let distributionAmount = $state(100);
   let restockAmount = $state(100);
   let expenseAmount = $state(25);
@@ -38,7 +43,14 @@
 
   onMount(loadVentures);
 
+  // Element that opened the current review; keyboard focus returns here on
+  // cancellation so it is not dropped on the document body.
+  let reviewReturnFocus = null;
+
   function requestReview(kind, venture, payload, summary) {
+    reviewReturnFocus = document.activeElement;
+    error = null;
+    notice = '';
     review = { kind, venture, payload, summary };
   }
 
@@ -46,29 +58,73 @@
     return crypto.randomUUID();
   }
 
+  function focusMarketHeading() {
+    document.getElementById('market-heading')?.focus({ preventScroll: true });
+  }
+
+  async function cancelReview() {
+    if (busy) return;
+    review = null;
+    await tick();
+    if (reviewReturnFocus?.isConnected) reviewReturnFocus.focus({ preventScroll: true });
+    else focusMarketHeading();
+    reviewReturnFocus = null;
+  }
+
+  const REVIEW_LABELS = {
+    sales: 'Sale',
+    grants: 'Ownership request',
+    distributions: 'Distribution',
+    restock: 'Restock',
+    expenses: 'Expense'
+  };
+
   async function confirmReview() {
-    if (!review) return;
+    if (!review || busy) return;
     busy = true;
     error = null;
+    notice = '';
+    const { kind, venture, payload } = review;
     try {
-      const { kind, venture, payload } = review;
       await sandboxFetch(`/api/sandbox/ventures/${encodeURIComponent(venture.id)}/${kind}`, identity, {
         method: 'POST',
         body: payload
       });
       review = null;
+      reviewReturnFocus = null;
+      notice = `${REVIEW_LABELS[kind] ?? kind} posted for ${venture.name}.`;
       await loadVentures();
+      await tick();
+      focusMarketHeading();
     } catch (cause) {
+      // The review stays open with the same payload and idempotency key, so a
+      // retry cannot silently post a different transaction. Return focus to
+      // the review so keyboard users can retry or cancel.
       error = cause.message;
+      await tick();
+      document.querySelector('.transaction-review')?.focus({ preventScroll: true });
     } finally {
       busy = false;
     }
   }
 
+  function resetVentureSubmitKey() {
+    // Form edits start a new logical submission; a retained key would dedupe
+    // the edited request against the original and silently drop the changes.
+    ventureSubmitKey = '';
+  }
+
   async function submitVenture(event) {
     event.preventDefault();
+    if (ventureBusy) return;
     error = null;
+    notice = '';
+    ventureBusy = true;
     try {
+      // Retain the key across retries of the same unchanged form so a lost
+      // response dedupes instead of double-posting; editing resets it.
+      if (!ventureSubmitKey) ventureSubmitKey = key();
+      const createdName = form.name;
       await sandboxFetch('/api/sandbox/ventures', identity, {
         method: 'POST',
         body: {
@@ -79,13 +135,47 @@
           price: Number(form.price),
           unitCost: Number(form.unitCost),
           operatingCosts: Number(form.operatingCosts),
-          status: 'active'
+          status: 'active',
+          idempotencyKey: ventureSubmitKey
         }
       });
+      ventureSubmitKey = '';
       form = { name: '', sector: 'food', borough: 'queens', offer: '', price: 50, unitCost: 20, operatingCosts: 0 };
+      notice = `Created venture ${createdName}.`;
       await loadVentures();
     } catch (cause) {
       error = cause.message;
+    } finally {
+      ventureBusy = false;
+    }
+  }
+
+  async function respondToGrant(venture, grant, decision) {
+    if (busy) return;
+    busy = true;
+    error = null;
+    notice = '';
+    const target = `${venture.id}:${grant.id}:${decision}`;
+    try {
+      // Retain one key per grant/decision so a retry dedupes; choosing a
+      // different response starts a new logical operation.
+      if (grantResponseTarget !== target) {
+        grantResponseTarget = target;
+        grantResponseKey = key();
+      }
+      await sandboxFetch(
+        `/api/sandbox/ventures/${encodeURIComponent(venture.id)}/grants/${encodeURIComponent(grant.id)}/${decision}`,
+        identity,
+        { method: 'POST', body: { idempotencyKey: grantResponseKey } }
+      );
+      grantResponseTarget = '';
+      grantResponseKey = '';
+      notice = `Ownership request ${decision === 'accept' ? 'accepted' : 'rejected'}.`;
+      await loadVentures();
+    } catch (cause) {
+      error = cause.message;
+    } finally {
+      busy = false;
     }
   }
 
@@ -100,13 +190,13 @@
     ]);
   }
 
-  function reviewEquity(venture) {
-    requestReview('equity', venture, { amount: Number(equityAmount), ownershipShare: Number(ownershipShare), idempotencyKey: key() }, [
-      { label: 'Investor', value: identity.alias },
+  function reviewGrantRequest(venture) {
+    requestReview('grants', venture, { amount: Number(grantAmount), requestedShare: Number(requestedShare), idempotencyKey: key() }, [
+      { label: 'Applicant', value: identity.alias },
       { label: 'Venture', value: venture.name },
-      { label: 'Contribution', value: formatOrbs(equityAmount) },
-      { label: 'Ownership share', value: `${ownershipShare}%` },
-      { label: 'Expected effect', value: 'Investment asset increases; venture cash and contributed capital increase. This is not revenue.' }
+      { label: 'Proposed contribution', value: formatOrbs(grantAmount) },
+      { label: 'Requested ownership', value: `${requestedShare}%` },
+      { label: 'What happens next', value: 'This creates a pending request only. No money moves and no ownership changes until every current owner explicitly accepts. If accepted, your cash decreases, your investment asset increases, venture cash and contributed capital increase, and existing owners are diluted pro-rata so total ownership stays at or below 100%.' }
     ]);
   }
 
@@ -137,11 +227,14 @@
 </script>
 
 <section aria-labelledby="market-heading">
-  <h2 id="market-heading">Market</h2>
+  <h2 id="market-heading" tabindex="-1">Market</h2>
 
   {#if error}
     <p role="alert">{error}</p>
     <button type="button" onclick={loadVentures}>Try again</button>
+  {/if}
+  {#if notice}
+    <p role="status">{notice}</p>
   {/if}
 
   {#if review}
@@ -149,7 +242,7 @@
       title={`Review: ${review.kind} at ${review.venture.name}`}
       summary={review.summary}
       onConfirm={confirmReview}
-      onCancel={() => (review = null)}
+      onCancel={cancelReview}
       {busy}
     />
   {/if}
@@ -177,10 +270,44 @@
             {#if venture.lowCash}<p role="status">Low cash: this venture has no available cash buffer.</p>{/if}
             <h5>Ownership</h5>
             <ul class="owner-list">
-              {#each venture.owners as owner (owner.alias)}
+              {#each venture.owners as owner, index (index)}
                 <li>{owner.alias}: {owner.share}%</li>
               {/each}
             </ul>
+            {#if venture.pendingGrants && venture.pendingGrants.length > 0}
+              <h5>Pending ownership requests</h5>
+              <ul class="grant-list">
+                {#each venture.pendingGrants as grant (grant.id)}
+                  <li class="grant-item">
+                    <p>
+                      <strong>{grant.granteeAlias}</strong> requests
+                      {formatOrbs(grant.amount)} for <strong>{grant.requestedShare}%</strong> ownership.
+                      Consent: {grant.consentsReceived}/{grant.consentsRequired} owners.
+                    </p>
+                    <p class="grant-consequences">
+                      If all owners accept: {grant.granteeAlias} pays {formatOrbs(grant.amount)},
+                      receives {grant.requestedShare}% ownership, and existing owners are diluted
+                      pro-rata so total ownership stays at or below 100%. No money moves before
+                      unanimous consent.
+                    </p>
+                    {#if grant.canRespond}
+                      <div class="grant-actions">
+                        <button type="button" disabled={busy} onclick={() => respondToGrant(venture, grant, 'accept')}>
+                          Accept
+                        </button>
+                        <button type="button" disabled={busy} onclick={() => respondToGrant(venture, grant, 'reject')}>
+                          Reject
+                        </button>
+                      </div>
+                    {:else if grant.currentMemberConsented}
+                      <p class="aggregate-note">You have consented. Waiting for other owners.</p>
+                    {:else}
+                      <p class="aggregate-note">Waiting for current owners to consent.</p>
+                    {/if}
+                  </li>
+                {/each}
+              </ul>
+            {/if}
             <button type="button" onclick={() => (selectedVentureId = venture.id)}>View details and actions</button>
           </article>
         </li>
@@ -203,12 +330,20 @@
             <label>Quantity <input type="number" min="1" step="1" bind:value={saleQuantity} required /></label>
             <button type="submit">Review sale</button>
           </form>
-          <form onsubmit={(event) => { event.preventDefault(); reviewEquity(selectedVenture); }}>
-            <h4>Invest capital</h4>
-            <label>Amount <input type="number" min="1" step="1" bind:value={equityAmount} required /></label>
-            <label>Ownership share <input type="number" min="1" max="100" step="1" bind:value={ownershipShare} required /></label>
-            <button type="submit">Review investment</button>
-          </form>
+          {#if !selectedVenture.currentMemberOwner}
+            <form onsubmit={(event) => { event.preventDefault(); reviewGrantRequest(selectedVenture); }}>
+              <h4>Request to join as co-owner</h4>
+              <label>Contribution (Orbs) <input type="number" min="1" step="1" bind:value={grantAmount} required /></label>
+              <label>Requested ownership % <input type="number" min="1" max="100" step="1" bind:value={requestedShare} required /></label>
+              <button type="submit">Review join request</button>
+              <p class="aggregate-note">
+                This creates a pending request only. Current owners must all explicitly accept
+                before any money moves or ownership changes.
+              </p>
+            </form>
+          {:else}
+            <p class="aggregate-note">You are a recorded owner of this venture.</p>
+          {/if}
         </div>
       {/if}
 
@@ -247,7 +382,7 @@
   {/if}
 
   <h3>Create a venture</h3>
-  <form onsubmit={submitVenture} class="create-form">
+  <form onsubmit={submitVenture} class="create-form" oninput={resetVentureSubmitKey} onchange={resetVentureSubmitKey}>
     <label>Name <input bind:value={form.name} required maxlength="80" /></label>
     <label>
       Sector
@@ -273,15 +408,34 @@
     <label>Price (Orbs) <input type="number" min="1" step="1" bind:value={form.price} required /></label>
     <label>Unit cost (Orbs) <input type="number" min="0" step="1" bind:value={form.unitCost} required /></label>
     <label>Operating costs (Orbs) <input type="number" min="0" step="1" bind:value={form.operatingCosts} required /></label>
-    <button type="submit">Create venture</button>
+    <button type="submit" disabled={ventureBusy}>{ventureBusy ? 'Creating…' : 'Create venture'}</button>
   </form>
 </section>
 
 <style>
   .venture-list,
-  .owner-list {
+  .owner-list,
+  .grant-list {
     list-style: none;
     padding: 0;
+  }
+  .grant-list {
+    margin-block: 0.5rem;
+  }
+  .grant-item {
+    border: 1px solid var(--sandbox-muted);
+    border-radius: var(--sandbox-radius);
+    padding: 0.5rem;
+    margin-bottom: 0.5rem;
+  }
+  .grant-consequences {
+    color: var(--sandbox-muted);
+    font-size: 0.9rem;
+  }
+  .grant-actions {
+    display: flex;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
   }
   .venture-list > li {
     border: 1px solid var(--sandbox-raised);

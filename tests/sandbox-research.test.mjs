@@ -23,6 +23,7 @@ async function createResearchDb(t) {
     INSERT INTO accounts (id, season_id, owner_type, owner_id, code, name, category, statement_group) VALUES
       ('acc-orb', 'season-1', 'city', 'city-treasury', 'orb-control', 'Orb Control', 'equity', 'other'),
       ('acc-ada-cash', 'season-1', 'member', 'ada', 'member-cash', 'Member Cash', 'asset', 'cash'),
+      ('acc-ada-equity', 'season-1', 'member', 'ada', 'contributed-capital', 'Contributed Capital', 'equity', 'contribution'),
       ('acc-grace-cash', 'season-1', 'member', 'grace', 'member-cash', 'Member Cash', 'asset', 'cash');
     INSERT INTO ventures (id, season_id, name, sector, borough, offer, price, unit_cost, operating_costs, status, created_at) VALUES
       ('v1', 'season-1', 'Bagels', 'food', 'queens', 'Bagels', 50, 20, 0, 'active', '${T0}'),
@@ -38,7 +39,7 @@ async function createResearchDb(t) {
     occurredAt: T0,
     lines: [
       { accountId: 'acc-ada-cash', debit: 500, credit: 0 },
-      { accountId: 'acc-orb', debit: 0, credit: 500 }
+      { accountId: 'acc-ada-equity', debit: 0, credit: 500 }
     ]
   });
   return db;

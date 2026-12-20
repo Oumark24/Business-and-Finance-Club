@@ -3,11 +3,12 @@ import test from 'node:test';
 
 import { postJournalEntry } from '../src/sandbox/server/ledger-service.js';
 import {
+  acceptOwnershipGrant,
   recordDistribution,
-  recordEquityContribution,
   recordOperatingExpense,
   recordRestock,
-  recordSale
+  recordSale,
+  requestOwnershipGrant
 } from '../src/sandbox/server/venture-service.js';
 import { createNodeSqliteDb } from './sandbox-test-db.mjs';
 
@@ -20,7 +21,7 @@ const accountId = (ownerType, ownerId, code) => `acc:season-1:${ownerType}:${own
 
 async function fixture(t) {
   const db = createNodeSqliteDb({
-    migrations: ['0001_sandbox_core.sql', '0003_sandbox_ventures.sql', '0009_sandbox_financial_integrity.sql']
+    migrations: ['0001_sandbox_core.sql', '0003_sandbox_ventures.sql', '0009_sandbox_financial_integrity.sql', '0012_sandbox_ledger_corrections.sql', '0013_sandbox_ownership_consent.sql']
   });
   db.sqlite.exec(`
     INSERT INTO seasons (id, name, status, created_at) VALUES ('season-1', 'Test', 'active', '${T0}');
@@ -112,7 +113,13 @@ test('restock and operating expenses are ledger-backed and idempotent', async (t
 
 test('distribution never drives investment assets negative and distinguishes earnings', async (t) => {
   const db = await fixture(t);
-  await recordEquityContribution({ db, actor: DAVE, ventureId: 'v1', amount: 300, ownershipShare: 20, idempotencyKey: 'equity-dave', occurredAt: T0 });
+  // Dave joins at 20% via grant consent (both current owners must accept).
+  const grant = await requestOwnershipGrant({
+    db, actor: DAVE, ventureId: 'v1', amount: 300, requestedShare: 20,
+    idempotencyKey: 'equity-dave', occurredAt: T0
+  });
+  await acceptOwnershipGrant({ db, actor: ADA, grantId: grant.grantId, idempotencyKey: 'ada-accept-dave-i', occurredAt: T0 });
+  await acceptOwnershipGrant({ db, actor: GRACE, grantId: grant.grantId, idempotencyKey: 'grace-accept-dave-i', occurredAt: T0 });
   const result = await recordDistribution({ db, actor: ADA, ventureId: 'v1', amount: 100, idempotencyKey: 'distribution-1', occurredAt: T0 });
   assert.equal(result.status, 'posted');
   assert.ok(balance(db, accountId('member', 'dave', 'investment-v1')) >= 0);
@@ -125,16 +132,46 @@ test('distribution never drives investment assets negative and distinguishes ear
   }
 });
 
-test('ownership cap is enforced by the database during concurrent contributions', async (t) => {
+test('ownership cap and dilution remain exact during sequential grant acceptances', async (t) => {
   const db = await fixture(t);
-  // Start at 50%, then race two 30% contributions. At most one can fit.
+  // Start at 50% (ada), remove grace to simplify.
   db.sqlite.exec('DELETE FROM venture_owners WHERE member_id = \'grace\'');
-  const results = await Promise.allSettled([
-    recordEquityContribution({ db, actor: GRACE, ventureId: 'v1', amount: 100, ownershipShare: 30, idempotencyKey: 'race-grace', occurredAt: T0 }),
-    recordEquityContribution({ db, actor: DAVE, ventureId: 'v1', amount: 100, ownershipShare: 30, idempotencyKey: 'race-dave', occurredAt: T0 })
-  ]);
+
+  // Grace and Dave both request to join at 30% each.
+  const grantGrace = await requestOwnershipGrant({
+    db, actor: GRACE, ventureId: 'v1', amount: 100, requestedShare: 30,
+    idempotencyKey: 'race-grace', occurredAt: T0
+  });
+  const grantDave = await requestOwnershipGrant({
+    db, actor: DAVE, ventureId: 'v1', amount: 100, requestedShare: 30,
+    idempotencyKey: 'race-dave', occurredAt: T0
+  });
+
+  // Ada accepts Grace's grant first. Now A=70, G=30 (total 100).
+  await acceptOwnershipGrant({
+    db, actor: ADA, grantId: grantGrace.grantId, idempotencyKey: 'ada-accept-race-grace', occurredAt: T0
+  });
+
+  // Ada accepts Dave's grant. Grace is now an owner and must also consent.
+  // Ada accepts first (partial), then Grace accepts (finalizes with dilution).
+  await acceptOwnershipGrant({
+    db, actor: ADA, grantId: grantDave.grantId, idempotencyKey: 'ada-accept-race-dave', occurredAt: T0
+  });
+  await acceptOwnershipGrant({
+    db, actor: GRACE, grantId: grantDave.grantId, idempotencyKey: 'grace-accept-race-dave', occurredAt: T0
+  });
+
+  // Total must be exactly conserved after both accepted grants.
   const total = db.all('SELECT COALESCE(SUM(share), 0) AS total FROM venture_owners WHERE venture_id = \'v1\'')[0].total;
-  assert.ok(total <= 100);
-  assert.ok(results.some((result) => result.status === 'fulfilled'));
-  assert.ok(results.some((result) => result.status === 'rejected'));
+  assert.equal(total, 100);
+  assert.deepEqual(
+    db.all('SELECT member_id, share FROM venture_owners WHERE venture_id = \'v1\' ORDER BY member_id').map((row) => ({ ...row })),
+    [
+      { member_id: 'ada', share: 44 },
+      { member_id: 'dave', share: 30 },
+      { member_id: 'grace', share: 26 }
+    ]
+  );
+  assert.equal(count(db, 'ownership_grant_outcomes'), 2);
+  assert.equal(count(db, 'equity_contributions'), 2);
 });

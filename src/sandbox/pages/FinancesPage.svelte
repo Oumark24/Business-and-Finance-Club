@@ -17,6 +17,7 @@
   // Statement totals are calculated by the Worker from posted journal lines;
   // the browser only renders the server response.
   let statements = $derived(ledger?.statements ?? null);
+  let statementError = $derived(ledger?.statementError ?? null);
   let cashAccountIds = $derived(new Set((ledger?.accounts ?? [])
     .filter((account) => account.code === 'member-cash' || account.statementGroup === 'cash')
     .map((account) => account.accountId)));
@@ -104,7 +105,11 @@
       {#if statements}
         <StatementTabs {statements} />
       {:else}
-        <p role="status">Statement totals are unavailable. Try loading this period again.</p>
+        <p role="alert">
+          {statementError?.code === 'ambiguous_cash_flow_entry'
+            ? 'This entry has an ambiguous cash-flow classification. Its ledger lines are shown, but statement totals are unavailable.'
+            : 'Statement totals are unavailable. Try loading this period again.'}
+        </p>
       {/if}
 
       <h3>Recent transactions</h3>

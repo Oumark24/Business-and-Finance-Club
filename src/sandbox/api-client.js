@@ -16,7 +16,13 @@ export function sandboxFetch(path, identity, { method = 'GET', body } = {}) {
   }).then(async (response) => {
     const responseBody = await response.json().catch(() => null);
     if (!response.ok) {
-      throw new Error(responseBody?.error ?? `Request failed with status ${response.status}`);
+      const error = new Error(responseBody?.error ?? `Request failed with status ${response.status}`);
+      error.status = response.status;
+      error.code = responseBody?.error ?? 'request_failed';
+      if (response.status === 401 && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('sandbox:unauthorized', { detail: { path } }));
+      }
+      throw error;
     }
     return responseBody;
   });

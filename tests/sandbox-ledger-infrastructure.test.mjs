@@ -100,7 +100,14 @@ test('idempotency key reuse with a different payload fails closed', async (t) =>
 });
 
 test('authorized reversal preserves history and is idempotent', async (t) => {
-  const db = fixture(t);
+  const db = fixture(t, { migrations: [
+    '0001_sandbox_core.sql', '0002_sandbox_economy.sql', '0003_sandbox_ventures.sql',
+    '0004_sandbox_research_stewardship.sql', '0005_sandbox_identity.sql',
+    '0006_sandbox_auth_redemption.sql', '0007_sandbox_verification_lock.sql',
+    '0008_sandbox_engine_reliability.sql', '0009_sandbox_financial_integrity.sql',
+    '0010_sandbox_onboarding.sql', '0011_sandbox_audit_integrity.sql',
+    '0012_sandbox_ledger_corrections.sql'
+  ] });
   await postJournalEntry(db, entry('entry-original', 'key-original', 100));
   const originalBefore = db.all('SELECT * FROM journal_entries WHERE id = ?', ['entry-original'])[0];
 
@@ -126,6 +133,7 @@ test('authorized reversal preserves history and is idempotent', async (t) => {
     { debit: 0, credit: 100 },
     { debit: 100, credit: 0 }
   ]);
+  assert.equal(db.all("SELECT COUNT(*) AS n FROM steward_actions WHERE action = 'journal_reversal'")[0].n, 1);
   const duplicate = await reverseJournalEntry({
     db,
     actor: { id: 'steward-1', role: 'steward' },

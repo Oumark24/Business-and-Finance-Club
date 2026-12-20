@@ -138,6 +138,25 @@ test('statement period filters posted journal lines', () => {
   assert.equal(statements.balanceSheet.assets, 620, 'cash 500 + 200 - 80 at period end');
 });
 
+test('owner distributions with capital return and earnings are financing', () => {
+  const lines = [
+    { entryId: 'distribution', accountId: 'acc-member-cash', debit: 100, credit: 0, occurredAt: '2026-12-20T00:00:00.000Z', category: 'asset', statementGroup: 'cash', description: 'Distribution to owner' },
+    { entryId: 'distribution', accountId: 'acc-venture-cash', debit: 0, credit: 100, occurredAt: '2026-12-20T00:00:00.000Z', category: 'asset', statementGroup: 'cash', description: 'Distribution paid to owners' },
+    { entryId: 'distribution', accountId: 'acc-member-investment', debit: 0, credit: 60, occurredAt: '2026-12-20T00:00:00.000Z', category: 'asset', statementGroup: 'investment', description: 'Return of investment to owner' },
+    { entryId: 'distribution', accountId: 'acc-member-revenue', debit: 0, credit: 40, occurredAt: '2026-12-20T00:00:00.000Z', category: 'revenue', statementGroup: 'investment-income', description: 'Investment distribution income to owner' },
+    { entryId: 'distribution', accountId: 'acc-venture-capital', debit: 60, credit: 0, occurredAt: '2026-12-20T00:00:00.000Z', category: 'equity', statementGroup: 'contribution', description: 'Distribution reduces contributed capital' }
+  ];
+  const statements = buildStatements({
+    journalLines: lines,
+    ownerAccountIds: ['acc-member-cash', 'acc-member-investment', 'acc-member-revenue']
+  });
+  assert.equal(statements.cashFlow.financing, 100);
+  assert.equal(statements.cashFlow.operating, 0);
+  assert.equal(statements.cashFlow.investing, 0);
+  assert.equal(statements.cashFlow.netChange, 100);
+  assert.equal(statements.incomeStatement.investmentIncome, 40);
+});
+
 test('every displayed total traces to the fixture journal lines', () => {
   const lines = fixtureLines();
   const statements = buildStatements({ journalLines: lines, ownerAccountIds: OWNER, period: null });

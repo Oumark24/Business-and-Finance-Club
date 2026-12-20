@@ -186,6 +186,14 @@ export async function postOrbSupplyAdjustment({
       idempotencyKey,
       memo,
       occurredAt,
+      metadata: {
+        actorId: membership.member_id,
+        operation: type === 'issuance' ? 'orb_issuance' : 'orb_destruction',
+        entityType: 'season',
+        entityId: seasonId,
+        requestIdentity: idempotencyKey,
+        policyVersionId: policy.id
+      },
       lines
     },
     { additionalStatements: [eventStatement, auditStatement] }

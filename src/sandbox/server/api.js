@@ -4,17 +4,29 @@
 //
 // Fail-closed behavior:
 //   - missing/invalid identity            -> 401, no data disclosed
+//   - no active membership in the resolved season -> 403, no data disclosed
+//   - suspended membership                -> 403 (only /api/sandbox/me allowed)
 //   - cross-member or non-steward steward reads -> 403, no data disclosed
 //   - sensitive live operations           -> 403 operation_disabled_pending_owner_approval
 //   - unknown routes                      -> 404
+//
+// Season resolution is consistent per request: env.SANDBOX_SEASON_ID when set,
+// otherwise the database's active season. Role and membership status always
+// come from the database membership row, never from client-controlled data.
 
-import { canAccessStewardRoom, canAdminister, canReadOwner, canViewAggregate, isSuspended } from './authorization.js';
+import {
+  canAccessStewardRoom,
+  canAdminister,
+  canReadOwner,
+  canViewAggregate,
+  resolveSeasonId
+} from './authorization.js';
 import { loadPrivacyContext, pseudonymizeLedgerLines, sanitizeClubValue } from './privacy.js';
 import * as authService from './auth-service.js';
 import * as adminService from './admin-service.js';
 import { resolveActor } from './identity.js';
 import { validateStateChangingRequest } from './request-security.js';
-import { getEconomyPulse, getEconomyStatus, seasonIdOf } from './pulse.js';
+import { getEconomyPulse, getEconomyStatus } from './pulse.js';
 import { buildStatements } from '../domain/statements.js';
 import { listEconomyPolicies } from './policy.js';
 import {
@@ -30,12 +42,14 @@ import {
   getOnboarding
 } from './onboarding-service.js';
 import {
+  acceptOwnershipGrant,
   createVenture,
   recordDistribution,
-  recordEquityContribution,
   recordOperatingExpense,
   recordRestock,
-  recordSale
+  recordSale,
+  rejectOwnershipGrant,
+  requestOwnershipGrant
 } from './venture-service.js';
 
 function json(body, status = 200) {
@@ -81,14 +95,37 @@ function ventureErrorResponse(error) {
   if (error?.status === 409 || error?.message === 'idempotency_conflict') {
     return json({ error: 'idempotency_conflict' }, 409);
   }
+  if (/ownership shares cannot exceed 100/.test(error?.message ?? '')) {
+    return json({ error: 'ownership_cap_exceeded' }, 409);
+  }
+  if (/insufficient_funds/.test(error?.message ?? '')) {
+    return json({ error: 'insufficient_funds' }, 409);
+  }
+  if (/UNIQUE constraint failed: journal_entries\.reverses_entry_id/.test(error?.message ?? '')) {
+    return json({ error: 'already_reversed' }, 409);
+  }
+  if (/UNIQUE constraint failed/.test(error?.message ?? '')) {
+    return json({ error: 'idempotency_conflict' }, 409);
+  }
   if (error instanceof RangeError || error instanceof TypeError) {
     return json({ error: 'validation_failed' }, 400);
   }
   const message = error?.message ?? '';
-  if (/Unknown venture|Unknown note|Unknown transaction/.test(message)) return json({ error: 'not_found' }, 404);
+  if (/Unknown venture|Unknown note|Unknown transaction|Unknown ownership grant/.test(message)) {
+    return json({ error: 'not_found' }, 404);
+  }
+  if (/grant_venture_mismatch/.test(message)) return json({ error: 'grant_venture_mismatch' }, 404);
+  if (/grant_already_rejected/.test(message)) return json({ error: 'grant_already_rejected' }, 409);
+  if (/grant_already_accepted/.test(message)) return json({ error: 'grant_already_accepted' }, 409);
+  if (/grant_already_accepted_by_owner/.test(message)) return json({ error: 'grant_already_accepted_by_owner' }, 409);
+  if (/already a recorded venture owner/.test(message)) return json({ error: 'already_owner' }, 409);
+  if (/ownership grant schema not available|venture creation request schema not available/.test(message)) {
+    return json({ error: 'schema_not_available' }, 503);
+  }
   if (/\bowners\b|forbidden|active club member/i.test(message)) return json(FORBIDDEN, 403);
   if (/not active/.test(message)) return json({ error: 'venture_not_active' }, 400);
   if (/Insufficient venture inventory/.test(message)) return json({ error: 'insufficient_inventory' }, 400);
+  if (/Insufficient member cash/.test(message)) return json({ error: 'insufficient_cash' }, 400);
   return json({ error: 'request_failed' }, 500);
 }
 
@@ -99,13 +136,17 @@ function scopedIdempotencyKey(actor, ventureId, action, key) {
   return [actor.id, ventureId, action, key].map((part) => encodeURIComponent(part)).join(':');
 }
 
-async function listVentures(env, actor) {
+async function listVentures(env, actor, seasonId) {
   const db = env.DB;
   if (!db) return null;
   const ventures = await db.all(
     `SELECT id, name, sector, borough, offer, price, unit_cost AS unitCost, operating_costs AS operatingCosts, status
        FROM ventures WHERE season_id = ? ORDER BY created_at, id`,
-    [seasonIdOf(env)]
+    [seasonId]
+  );
+  const privacyContext = await loadPrivacyContext(db, seasonId);
+  const hasGrantsTable = Boolean(
+    await db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'ownership_grants'")
   );
   for (const venture of ventures) {
     const owners = await db.all(
@@ -121,12 +162,64 @@ async function listVentures(env, actor) {
       alias: owner.alias ?? 'member',
       share: owner.share
     }));
+
+    // Pending grants are visible to current owners (for consent) and to the
+    // grantee (for their own request status). Other members receive no grant
+    // participant projection. Grant IDs are opaque server-generated values;
+    // aliases, never raw member IDs, identify participants.
+    venture.pendingGrants = [];
+    venture.currentMemberGrantee = false;
+    if (hasGrantsTable && actor?.id) {
+      const grants = await db.all(
+        `SELECT g.id, g.grantee_id, g.amount, g.requested_share, g.created_at
+           FROM ownership_grants g
+          WHERE g.venture_id = ?
+            AND NOT EXISTS (SELECT 1 FROM ownership_grant_outcomes o WHERE o.grant_id = g.id)
+            AND NOT EXISTS (
+              SELECT 1 FROM ownership_grant_consents c
+               WHERE c.grant_id = g.id AND c.decision = 'rejected'
+            )
+            AND (
+              g.grantee_id = ?
+              OR EXISTS (
+                SELECT 1 FROM venture_owners vo
+                 WHERE vo.venture_id = g.venture_id AND vo.member_id = ?
+              )
+            )
+          ORDER BY g.created_at, g.id`,
+        [venture.id, actor.id, actor.id]
+      );
+      for (const grant of grants) {
+        const consents = await db.all(
+          'SELECT owner_id, decision FROM ownership_grant_consents WHERE grant_id = ?',
+          [grant.id]
+        );
+        const acceptedFrom = new Set(
+          consents.filter((c) => c.decision === 'accepted').map((c) => c.owner_id)
+        );
+        const ownerIds = owners.map((o) => o.memberId);
+        const isGrantee = grant.grantee_id === actor.id;
+        venture.currentMemberGrantee ||= isGrantee;
+        venture.pendingGrants.push({
+          id: grant.id,
+          granteeAlias: privacyContext.memberAliases.get(grant.grantee_id) ?? 'member',
+          amount: grant.amount,
+          requestedShare: grant.requested_share,
+          createdAt: grant.created_at,
+          consentsReceived: ownerIds.filter((id) => acceptedFrom.has(id)).length,
+          consentsRequired: ownerIds.length,
+          currentMemberConsented: acceptedFrom.has(actor.id),
+          canRespond: venture.currentMemberOwner && !acceptedFrom.has(actor.id)
+        });
+      }
+    }
+
     const accounts = await db.all(
       `SELECT a.code, a.category, COALESCE(c.debit_total, 0) AS debit_total,
               COALESCE(c.credit_total, 0) AS credit_total
          FROM accounts a LEFT JOIN balance_cache c ON c.account_id = a.id
         WHERE a.season_id = ? AND a.owner_type = 'venture' AND a.owner_id = ?`,
-      [seasonIdOf(env), venture.id]
+      [seasonId, venture.id]
     );
     const byCode = new Map(accounts.map((account) => [account.code, account]));
     const balance = (code) => {
@@ -142,7 +235,6 @@ async function listVentures(env, actor) {
     venture.contributedCapital = balance('contributed-capital');
     venture.lowCash = venture.cash <= 0;
   }
-  const privacyContext = await loadPrivacyContext(db, seasonIdOf(env));
   return sanitizeClubValue(ventures, privacyContext);
 }
 
@@ -154,7 +246,7 @@ function signedBalance(category, debitTotal, creditTotal) {
   return category === 'asset' || category === 'expense' ? debit - credit : credit - debit;
 }
 
-async function getOwnerFinances(env, ownerId) {
+async function getOwnerFinances(env, ownerId, seasonId) {
   const db = env.DB;
   if (!db) return null;
   const rows = await db.all(
@@ -164,7 +256,7 @@ async function getOwnerFinances(env, ownerId) {
        FROM accounts a
        LEFT JOIN balance_cache c ON c.account_id = a.id
       WHERE a.season_id = ? AND a.owner_type = 'member' AND a.owner_id = ?`,
-    [seasonIdOf(env), ownerId]
+    [seasonId, ownerId]
   );
   const accounts = rows.map((row) => ({
     accountId: row.account_id,
@@ -229,6 +321,22 @@ async function handleAuthRoute(request, env, path) {
   }
 }
 
+async function hasRequiredOnboarding(db, seasonId, memberId) {
+  const table = await db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'onboarding_progress'");
+  // Databases before migration 0010 predate the onboarding feature. Once the
+  // schema exists, a missing or incomplete row is never treated as complete.
+  if (!table) return true;
+  const progress = await db.get(
+    'SELECT alias_path_completed_at, starting_allocation_completed_at, day_review_completed_at FROM onboarding_progress WHERE season_id = ? AND member_id = ?',
+    [seasonId, memberId]
+  );
+  return Boolean(
+    progress?.alias_path_completed_at &&
+    progress?.starting_allocation_completed_at &&
+    progress?.day_review_completed_at
+  );
+}
+
 async function handleOnboardingRoute(request, env, actor, path) {
   try {
     if (path === '/api/sandbox/onboarding' && request.method === 'GET') {
@@ -272,53 +380,85 @@ export async function handleSandboxApi(request, env, ctx) {
     return json({ error: 'not_found' }, 404);
   }
 
+  const db = env.DB;
+  if (!db) return json({ error: 'database_unavailable' }, 503);
+
   const actor = await resolveActor(request, env);
   if (!actor) return json({ error: 'authentication_required' }, 401);
 
-  // Suspended members keep only their own auth/me + logout; everything else
-  // is denied server-side.
-  if (isSuspended(actor) && path !== '/api/sandbox/me') {
-    return json({ error: 'account_suspended' }, 403);
+  // Resolve the season consistently for this request: env.SANDBOX_SEASON_ID
+  // when set, otherwise the database's active season. No silent fallback.
+  const seasonId = await resolveSeasonId(db, env);
+  if (!seasonId) return json({ error: 'season_unavailable' }, 503);
+
+  // Load the actor's membership in the resolved season from the database.
+  // Role and status come from this row — never from client-controlled actor
+  // fields (which synthetic identities or forged requests could influence).
+  const membership = await db.get(
+    'SELECT * FROM memberships WHERE member_id = ? AND season_id = ?',
+    [actor.id, seasonId]
+  );
+
+  // /api/sandbox/me stays available to any authenticated identity so members
+  // can check their own status. Every other route requires an active
+  // membership in the resolved season; non-members and cross-season members
+  // receive a non-revealing 403.
+  if (path !== '/api/sandbox/me') {
+    if (!membership) return json(FORBIDDEN, 403);
+    if (membership.status === 'suspended') return json({ error: 'account_suspended' }, 403);
+  }
+
+  // Authoritative actor: role/status/season come from the database
+  // membership. Falls back to the resolved actor only for /api/sandbox/me
+  // when no membership row exists.
+  const authActor = membership
+    ? { ...actor, role: membership.role, membershipStatus: membership.status, seasonId }
+    : actor;
+
+  const isOnboardingRoute = path.startsWith('/api/sandbox/onboarding');
+  const isAdministrativeRoute = path.startsWith('/api/sandbox/admin/');
+  if (!authActor.synthetic && !isOnboardingRoute && !isAdministrativeRoute && path !== '/api/sandbox/me') {
+    if (!await hasRequiredOnboarding(db, seasonId, actor.id)) {
+      return json({ error: 'onboarding_incomplete' }, 403);
+    }
   }
 
   if (path.startsWith('/api/sandbox/onboarding')) {
-    const response = await handleOnboardingRoute(request, env, actor, path);
+    const response = await handleOnboardingRoute(request, env, authActor, path);
     if (response) return response;
   }
 
   // Administrator account management. Every route here is guarded by a
   // server-side role check (canAdminister) and every mutation is audited.
   if (path.startsWith('/api/sandbox/admin/')) {
-    if (!canAdminister(actor)) return json(FORBIDDEN, 403);
-    const db = env.DB;
-    if (!db) return json({ error: 'database_unavailable' }, 503);
+    if (!canAdminister(authActor)) return json(FORBIDDEN, 403);
     if (path === '/api/sandbox/admin/members' && request.method === 'GET') {
-      return serviceResponse(await adminService.listMembers({ db, env, actor, query: url.searchParams.get('q') ?? '' }));
+      return serviceResponse(await adminService.listMembers({ db, env, actor: authActor, query: url.searchParams.get('q') ?? '' }));
     }
     if (path === '/api/sandbox/admin/audit' && request.method === 'GET') {
-      return serviceResponse(await adminService.listAuditEvents({ db, env, actor }));
+      return serviceResponse(await adminService.listAuditEvents({ db, env, actor: authActor }));
     }
     const adminMember = path.match(/^\/api\/sandbox\/admin\/members\/([^/]+)\/(suspend|reactivate|role|password-reset)$/);
     if (adminMember && request.method === 'POST') {
       const [, memberId, action] = adminMember;
       const body = action === 'role' ? await readJsonBody(request) : {};
-      if (action === 'suspend') return serviceResponse(await adminService.suspendMember({ db, env, actor, memberId }));
-      if (action === 'reactivate') return serviceResponse(await adminService.reactivateMember({ db, env, actor, memberId }));
-      if (action === 'role') return serviceResponse(await adminService.setRole({ db, env, actor, memberId, body }));
-      return serviceResponse(await adminService.initiatePasswordReset({ db, env, actor, memberId }));
+      if (action === 'suspend') return serviceResponse(await adminService.suspendMember({ db, env, actor: authActor, memberId }));
+      if (action === 'reactivate') return serviceResponse(await adminService.reactivateMember({ db, env, actor: authActor, memberId }));
+      if (action === 'role') return serviceResponse(await adminService.setRole({ db, env, actor: authActor, memberId, body }));
+      return serviceResponse(await adminService.initiatePasswordReset({ db, env, actor: authActor, memberId }));
     }
     return json({ error: 'not_found' }, 404);
   }
 
   if (path === '/api/sandbox/me' && request.method === 'GET') {
-    return json({ id: actor.id, alias: actor.alias, role: actor.role, synthetic: actor.synthetic === true });
+    return json({ id: authActor.id, alias: authActor.alias, role: authActor.role, synthetic: authActor.synthetic === true });
   }
 
   if (path === '/api/sandbox/finances' && request.method === 'GET') {
     const owner = url.searchParams.get('owner');
     if (!owner) return json({ error: 'owner_required' }, 400);
-    if (!canReadOwner(actor, owner)) return json(FORBIDDEN, 403);
-    const finances = await getOwnerFinances(env, owner);
+    if (!canReadOwner(authActor, owner)) return json(FORBIDDEN, 403);
+    const finances = await getOwnerFinances(env, owner, seasonId);
     if (!finances) return json({ error: 'database_unavailable' }, 503);
     return json(finances);
   }
@@ -326,16 +466,13 @@ export async function handleSandboxApi(request, env, ctx) {
   if (path === '/api/sandbox/finances/ledger' && request.method === 'GET') {
     const owner = url.searchParams.get('owner');
     if (!owner) return json({ error: 'owner_required' }, 400);
-    if (!canReadOwner(actor, owner)) return json(FORBIDDEN, 403);
+    if (!canReadOwner(authActor, owner)) return json(FORBIDDEN, 403);
     const from = url.searchParams.get('from');
     const to = url.searchParams.get('to');
     if ((from && !Number.isFinite(Date.parse(from))) || (to && !Number.isFinite(Date.parse(to))) ||
         (from && to && Date.parse(from) > Date.parse(to))) {
       return json({ error: 'invalid_period' }, 400);
     }
-    const db = env.DB;
-    if (!db) return json({ error: 'database_unavailable' }, 503);
-    const seasonId = seasonIdOf(env);
     const accounts = await db.all(
       `SELECT id AS accountId, code, category, statement_group AS statementGroup
          FROM accounts
@@ -374,11 +511,21 @@ export async function handleSandboxApi(request, env, ctx) {
     // Compute statements on the server from the authoritative raw lines
     // before applying the privacy projection. The browser receives totals,
     // not an editable balance or a client-authored statement.
-    const statements = buildStatements({
-      journalLines: rawLines,
-      ownerAccountIds,
-      period: from || to ? { from, to } : null
-    });
+    let statements = null;
+    let statementError = null;
+    try {
+      statements = buildStatements({
+        journalLines: rawLines,
+        ownerAccountIds,
+        period: from || to ? { from, to } : null
+      });
+    } catch (error) {
+      if (error?.code !== 'ambiguous_cash_flow_entry') throw error;
+      // Keep the authoritative ledger lines available and make the
+      // unclassifiable projection explicit instead of inventing a bucket or
+      // failing the entire privacy-safe ledger response.
+      statementError = { code: error.code, entryId: error.entryId ?? null };
+    }
     const privacyContext = await loadPrivacyContext(db, seasonId);
     const lines = pseudonymizeLedgerLines(rawLines, owner, privacyContext);
     return json({
@@ -387,32 +534,33 @@ export async function handleSandboxApi(request, env, ctx) {
       ownerAccountIds,
       accounts,
       statements,
+      statementError,
       lines
     });
   }
 
   if (path === '/api/sandbox/economy/pulse' && request.method === 'GET') {
-    if (!canViewAggregate(actor)) return json(FORBIDDEN, 403);
+    if (!canViewAggregate(authActor)) return json(FORBIDDEN, 403);
     const from = url.searchParams.get('from');
     const to = url.searchParams.get('to');
     if ((from && !Number.isFinite(Date.parse(from))) || (to && !Number.isFinite(Date.parse(to))) ||
         (from && to && Date.parse(from) > Date.parse(to))) {
       return json({ error: 'invalid_period' }, 400);
     }
-    const pulse = await getEconomyPulse(env, { from, to });
+    const pulse = await getEconomyPulse(env, { from, to, seasonId });
     if (!pulse) return json({ error: 'database_unavailable' }, 503);
     return json(pulse);
   }
 
   if (path === '/api/sandbox/economy/status' && request.method === 'GET') {
-    if (!canViewAggregate(actor)) return json(FORBIDDEN, 403);
-    const status = await getEconomyStatus(env);
+    if (!canViewAggregate(authActor)) return json(FORBIDDEN, 403);
+    const status = await getEconomyStatus(env, seasonId);
     if (!status) return json({ error: 'database_unavailable' }, 503);
     return json(status);
   }
 
   if (path === '/api/sandbox/ventures' && request.method === 'GET') {
-    const ventures = await listVentures(env, actor);
+    const ventures = await listVentures(env, authActor, seasonId);
     if (!ventures) return json({ error: 'database_unavailable' }, 503);
     return json({ ventures });
   }
@@ -420,39 +568,97 @@ export async function handleSandboxApi(request, env, ctx) {
   if (path === '/api/sandbox/ventures' && request.method === 'POST') {
     try {
       const body = await readJsonBody(request);
+      if (typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length === 0) {
+        return json({ error: 'idempotency_key_required' }, 400);
+      }
       const result = await createVenture({
-        db: env.DB,
-        actor,
-        input: { ...body, seasonId: seasonIdOf(env) }
+        db,
+        actor: authActor,
+        input: { ...body, seasonId },
+        idempotencyKey: typeof body.idempotencyKey === 'string'
+          ? scopedIdempotencyKey(actor, 'venture-creation', 'create', body.idempotencyKey)
+          : null
       });
-      return json(result, 201);
+      return json(result, result.operation === 'duplicate' ? 200 : 201);
     } catch (error) {
       return ventureErrorResponse(error);
     }
   }
 
-  const ventureAction = path.match(/^\/api\/sandbox\/ventures\/([^/]+)\/(sales|equity|distributions|restock|expenses)$/);
+  // Ownership grant request: a member asks to join a venture. Posts no money
+  // and changes no ownership; current owners must explicitly accept.
+  const grantRequest = path.match(/^\/api\/sandbox\/ventures\/([^/]+)\/grants$/);
+  if (grantRequest && request.method === 'POST') {
+    const [, ventureId] = grantRequest;
+    try {
+      const body = await readJsonBody(request);
+      const result = await requestOwnershipGrant({
+        db,
+        actor: authActor,
+        ventureId,
+        seasonId,
+        amount: body.amount,
+        requestedShare: body.requestedShare,
+        idempotencyKey: typeof body.idempotencyKey === 'string'
+          ? scopedIdempotencyKey(authActor, ventureId, 'grant', body.idempotencyKey)
+          : null
+      });
+      return json(result, result.status === 'duplicate' ? 200 : 201);
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  // Owner-only accept/reject of a pending ownership grant.
+  const grantConsent = path.match(/^\/api\/sandbox\/ventures\/([^/]+)\/grants\/([^/]+)\/(accept|reject)$/);
+  if (grantConsent && request.method === 'POST') {
+    const [, ventureId, grantId, decision] = grantConsent;
+    try {
+      const body = decision === 'accept' ? await readJsonBody(request) : {};
+      if (decision === 'accept') {
+        const result = await acceptOwnershipGrant({
+          db,
+          actor: authActor,
+          grantId,
+          ventureId,
+          seasonId,
+          idempotencyKey: typeof body.idempotencyKey === 'string'
+            ? scopedIdempotencyKey(authActor, ventureId, 'grant-accept', body.idempotencyKey)
+            : null
+        });
+        const privacyContext = await loadPrivacyContext(env.DB, seasonId);
+        return json(sanitizeClubValue(result, privacyContext));
+      } else {
+        const result = await rejectOwnershipGrant({
+          db,
+          actor: authActor,
+          grantId,
+          ventureId,
+          seasonId
+        });
+        return json(result);
+      }
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  const ventureAction = path.match(/^\/api\/sandbox\/ventures\/([^/]+)\/(sales|distributions|restock|expenses)$/);
   if (ventureAction && request.method === 'POST') {
     const [, ventureId, action] = ventureAction;
     try {
       const body = await readJsonBody(request);
       const common = {
-        db: env.DB,
-        actor,
+        db,
+        actor: authActor,
         ventureId,
-        seasonId: seasonIdOf(env),
-        idempotencyKey: scopedIdempotencyKey(actor, ventureId, action, body.idempotencyKey),
+        seasonId,
+        idempotencyKey: scopedIdempotencyKey(authActor, ventureId, action, body.idempotencyKey),
         legacyIdempotencyKey: body.idempotencyKey
       };
       let result;
       if (action === 'sales') {
         result = await recordSale({ ...common, quantity: body.quantity });
-      } else if (action === 'equity') {
-        result = await recordEquityContribution({
-          ...common,
-          amount: body.amount,
-          ownershipShare: body.ownershipShare
-        });
       } else if (action === 'restock') {
         result = await recordRestock({ ...common, amount: body.amount });
       } else if (action === 'expenses') {
@@ -469,7 +675,7 @@ export async function handleSandboxApi(request, env, ctx) {
         return json({ error: 'idempotency_conflict' }, 409);
       }
       if (action === 'distributions' && result?.payouts) {
-        const privacyContext = await loadPrivacyContext(env.DB, seasonIdOf(env));
+        const privacyContext = await loadPrivacyContext(db, seasonId);
         result = sanitizeClubValue({
           ...result,
           payouts: result.payouts.map((payout) => ({
@@ -486,21 +692,17 @@ export async function handleSandboxApi(request, env, ctx) {
   }
 
   if (path === '/api/sandbox/research/notes' && request.method === 'GET') {
-    const db = env.DB;
-    if (!db) return json({ error: 'database_unavailable' }, 503);
-    return json({ notes: await listCaseNotes(db, seasonIdOf(env)) });
+    return json({ notes: await listCaseNotes(db, seasonId) });
   }
 
   if (path === '/api/sandbox/research/notes' && request.method === 'POST') {
     try {
       const body = await readJsonBody(request);
-      const db = env.DB;
-      if (!db) return json({ error: 'database_unavailable' }, 503);
       const result = await saveCaseNote({
         db,
         env,
-        authorId: actor.id,
-        seasonId: seasonIdOf(env),
+        authorId: authActor.id,
+        seasonId,
         template: body.template,
         period: body.period ?? null,
         references: body.references,
@@ -516,13 +718,11 @@ export async function handleSandboxApi(request, env, ctx) {
   if (commentMatch && request.method === 'POST') {
     try {
       const body = await readJsonBody(request);
-      const db = env.DB;
-      if (!db) return json({ error: 'database_unavailable' }, 503);
       const result = await addComment({
         db,
         noteId: commentMatch[1],
-        authorId: actor.id,
-        seasonId: seasonIdOf(env),
+        authorId: authActor.id,
+        seasonId,
         body: body.body
       });
       return json(result, 201);
@@ -532,19 +732,17 @@ export async function handleSandboxApi(request, env, ctx) {
   }
 
   if (path.startsWith('/api/sandbox/steward/')) {
-    if (!canAccessStewardRoom(actor)) return json(FORBIDDEN, 403);
+    if (!canAccessStewardRoom(authActor)) return json(FORBIDDEN, 403);
     if (path === '/api/sandbox/steward/overview' && request.method === 'GET') {
       // Aggregate-only projection; individual member finances stay hidden
       // until the owner approves a different steward-visibility policy.
-      const pulse = await getEconomyPulse(env);
+      const pulse = await getEconomyPulse(env, { seasonId });
       if (!pulse) return json({ error: 'database_unavailable' }, 503);
       return json(pulse);
     }
     if (path === '/api/sandbox/steward/policies' && request.method === 'GET') {
-      const db = env.DB;
-      if (!db) return json({ error: 'database_unavailable' }, 503);
       try {
-        const policies = await listEconomyPolicies(db, seasonIdOf(env));
+        const policies = await listEconomyPolicies(db, seasonId);
         return json({
           policies: policies.map(({ configJson, ...policy }) => ({
             ...policy,
@@ -556,9 +754,7 @@ export async function handleSandboxApi(request, env, ctx) {
       }
     }
     if (path === '/api/sandbox/steward/audit' && request.method === 'GET') {
-      const db = env.DB;
-      if (!db) return json({ error: 'database_unavailable' }, 503);
-      return json({ actions: await listStewardActions(db, seasonIdOf(env)) });
+      return json({ actions: await listStewardActions(db, seasonId) });
     }
     // Sensitive season reset/close, treasury policy actions, and
     // approval-dependent operations stay disabled until the owner approves

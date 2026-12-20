@@ -63,6 +63,85 @@ export function validateVenture(input) {
   };
 }
 
+// Compute ownership shares after a new owner joins with `newShare`.
+//
+// If the existing owners' total plus the new share does not exceed 100, no
+// dilution is needed and existing shares are returned unchanged. Otherwise
+// existing owners are diluted pro-rata so their combined share becomes
+// exactly (100 - newShare), using integer largest-remainder math: each owner
+// receives floor(share * target / total); any remaining whole percentage
+// points go to the owners with the largest fractional remainder (ties broken
+// by memberId) so the diluted total is exact.
+//
+// A diluted share of 0 means that owner is fully diluted out; the caller must
+// DELETE their venture_owners row rather than UPDATE it to 0 (the schema
+// requires share > 0).
+export function computeDilutedOwnership(existingOwners, newShare) {
+  assertOrbAmount(newShare, { allowZero: false });
+  if (newShare > 100) throw new RangeError('New ownership share cannot exceed 100');
+  if (!Array.isArray(existingOwners)) {
+    throw new TypeError('Existing owners must be an array');
+  }
+  const totalExisting = existingOwners.reduce((sum, owner) => sum + owner.share, 0);
+  if (totalExisting < 0) throw new RangeError('Existing ownership shares cannot be negative');
+
+  if (existingOwners.length === 0 || totalExisting === 0) {
+    return {
+      diluted: [],
+      newShare,
+      total: newShare,
+      removed: []
+    };
+  }
+
+  const combined = totalExisting + newShare;
+  if (combined <= 100) {
+    return {
+      diluted: existingOwners.map((owner) => ({ memberId: owner.memberId, share: owner.share })),
+      newShare,
+      total: combined,
+      removed: []
+    };
+  }
+
+  // Dilute existing owners to fill exactly (100 - newShare).
+  const targetExisting = 100 - newShare;
+  const shares = existingOwners.map((owner) => {
+    const exact = (owner.share * targetExisting) / totalExisting;
+    const floor = Math.floor(exact);
+    return {
+      memberId: owner.memberId,
+      share: floor,
+      remainder: exact - floor
+    };
+  });
+
+  const distributed = shares.reduce((sum, entry) => sum + entry.share, 0);
+  const remainder = targetExisting - distributed;
+  if (remainder > 0) {
+    const sorted = [...shares].sort(
+      (a, b) => b.remainder - a.remainder || a.memberId.localeCompare(b.memberId)
+    );
+    for (let i = 0; i < remainder; i++) {
+      sorted[i % sorted.length].share += 1;
+    }
+  }
+
+  const diluted = shares
+    .map(({ memberId, share }) => ({ memberId, share }))
+    .filter((entry) => entry.share > 0);
+  const removed = shares
+    .filter((entry) => entry.share === 0)
+    .map((entry) => entry.memberId);
+
+  return {
+    diluted,
+    newShare,
+    total: targetExisting + newShare,
+    removed
+  };
+}
+
 // Pro-rata distribution with exact integer conservation: every owner receives
 // floor(amount * share / totalShares); any remainder Orbs go to the owner
 // with the largest share (ties broken by memberId) so payouts sum exactly to

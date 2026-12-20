@@ -1,7 +1,7 @@
 <script>
   import { sandboxFetch } from '../../api-client.js';
 
-  let { onLoggedIn } = $props();
+  let { onLoggedIn, notice = '' } = $props();
 
   let identifier = $state('');
   let password = $state('');
@@ -10,6 +10,7 @@
 
   async function submit(event) {
     event.preventDefault();
+    if (busy) return;
     error = '';
     busy = true;
     try {
@@ -29,6 +30,9 @@
 <section class="auth-page" aria-labelledby="login-heading">
   <h2 id="login-heading">Sign in</h2>
   <p>Use your username or email address and your password.</p>
+  {#if notice}
+    <p role="status">{notice}</p>
+  {/if}
   <form onsubmit={submit}>
     <label>
       Username or email

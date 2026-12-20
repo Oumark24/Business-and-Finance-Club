@@ -58,13 +58,18 @@
 
     {#if pulse}
       <h3>Aggregate Economy Pulse</h3>
+      <p class="aggregate-note">
+        Snapshot metrics are point-in-time readings; period metrics cover all posted history.
+      </p>
       <dl class="pulse-grid">
-        <dt>Outstanding Orbs</dt><dd class="amount">{formatOrbs(pulse.supply.outstandingOrbs)}</dd>
-        <dt>Opening supply</dt><dd class="amount">{formatOrbs(pulse.supply.opening)}</dd>
+        <dt>Outstanding Orbs <span class="scope-tag">snapshot</span></dt><dd class="amount">{formatOrbs(pulse.supply.outstandingOrbs)}</dd>
+        <dt>Opening supply <span class="scope-tag">snapshot</span></dt><dd class="amount">{formatOrbs(pulse.supply.opening)}</dd>
+        <dt>Transaction volume <span class="scope-tag">period</span></dt><dd class="amount">{formatOrbs(pulse.transactionVolume)}</dd>
+        <dt>Venture margin <span class="scope-tag">period</span></dt><dd class="amount">{formatOrbs(pulse.venturePerformance.margin)}</dd>
       </dl>
       <ul>
         {#each pulse.cashByOwnerType as row (row.ownerType)}
-          <li>{row.ownerType}: <span class="amount">{formatOrbs(row.netCash)}</span></li>
+          <li>{row.ownerType} cash <span class="scope-tag">snapshot</span>: <span class="amount">{formatOrbs(row.netCash)}</span></li>
         {/each}
       </ul>
     {/if}
@@ -108,5 +113,14 @@
   .aggregate-note {
     color: var(--sandbox-muted);
     font-size: 0.85rem;
+  }
+  .scope-tag {
+    font-size: 0.7rem;
+    color: var(--sandbox-muted);
+    border: 1px solid var(--sandbox-muted);
+    border-radius: 4px;
+    padding: 0 0.25rem;
+    margin-left: 0.25rem;
+    vertical-align: middle;
   }
 </style>

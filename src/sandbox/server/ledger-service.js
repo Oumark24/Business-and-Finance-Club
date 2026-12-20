@@ -9,10 +9,102 @@
 //
 // A browser can never reach this service directly; it is only invoked from
 // authenticated Worker handlers (see src/sandbox/server/api.js).
+//
+// Phase 5 canonical idempotency:
+//   - When the 0012 schema is present, every posted entry persists a
+//     server-built canonical request payload (financially meaningful fields
+//     only; occurredAt/id/createdAt excluded) and optional metadata
+//     atomically with the journal entry.
+//   - Exact replay returns the original result. Any change to a financially
+//     meaningful field returns 409 idempotency_conflict.
+//   - Legacy entries without payload records fail closed: if the stored
+//     payload cannot be compared, the request is treated as a conflict.
+//   - Feature detection keeps tests using older migration subsets working.
 
 import { validateJournalEntry } from '../domain/ledger.js';
 
 const IDEMPOTENCY_CONFLICT = /UNIQUE constraint failed: journal_entries\.idempotency_key/;
+
+// ---------------------------------------------------------------------------
+// Feature detection for the 0012 correction tables. Older migration subsets
+// simply skip payload/metadata persistence and use legacy line comparison.
+// ---------------------------------------------------------------------------
+async function hasTable(db, table) {
+  return Boolean(await db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", [table]));
+}
+
+async function correctionSchemaAvailable(db) {
+  const [metadata, payloads] = await Promise.all([
+    hasTable(db, 'journal_entry_metadata'),
+    hasTable(db, 'journal_request_payloads')
+  ]);
+  return { metadata, payloads };
+}
+
+// ---------------------------------------------------------------------------
+// Canonical payload construction. The payload captures every financially
+// meaningful field of the request. Generated fields (id, idempotencyKey,
+// occurredAt, createdAt) are deliberately excluded so concurrent identical
+// retries are not distinguished merely by generated timestamps.
+// ---------------------------------------------------------------------------
+function canonicalize(value) {
+  if (value === null || value === undefined) return null;
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (typeof value === 'object') {
+    const out = {};
+    for (const key of Object.keys(value).sort()) {
+      out[key] = canonicalize(value[key]);
+    }
+    return out;
+  }
+  return value;
+}
+
+function stableStringify(value) {
+  return JSON.stringify(canonicalize(value));
+}
+
+// Simple non-cryptographic hash for the payload_hash column. The authoritative
+// comparison is always done on the canonical JSON string, never on this hash
+// alone, and client-supplied hashes are never trusted.
+function simpleHash(input) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+// Build the canonical payload for an entry. Callers may supply a
+// `requestPayload` object with operation-specific financially meaningful
+// fields (quantity, price, share, category, etc.); those are merged with the
+// entry's own fields. The result is deterministic and order-independent.
+export function buildCanonicalPayload(entry) {
+  const base = {
+    seasonId: entry.seasonId,
+    operation: entry.metadata?.operation ?? null,
+    actorId: entry.metadata?.actorId ?? null,
+    entityType: entry.metadata?.entityType ?? null,
+    entityId: entry.metadata?.entityId ?? null,
+    policyVersionId: entry.policyVersionId ?? null,
+    reversesEntryId: entry.reversesEntryId ?? null,
+    memo: entry.memo,
+    lines: entry.lines.map((line) => ({
+      accountId: line.accountId,
+      description: line.description ?? '',
+      debit: line.debit,
+      credit: line.credit
+    }))
+  };
+  const extra = entry.requestPayload && typeof entry.requestPayload === 'object'
+    ? entry.requestPayload
+    : {};
+  // The journal entry is authoritative. Operation-specific fields augment
+  // the canonical request, but a caller cannot override the actual lines,
+  // actor, season, or other financial fields through requestPayload.
+  return stableStringify({ ...extra, ...base });
+}
 
 function balanceCacheStatements(entry) {
   return entry.lines.map((line) => ({
@@ -58,6 +150,51 @@ function journalEntryStatements(entry) {
   ];
 }
 
+// When the 0012 schema is present, persist metadata and the canonical
+// request payload atomically with the journal entry.
+function correctionStatements(entry, schema) {
+  const statements = [];
+  if (schema.metadata && entry.metadata) {
+    const m = entry.metadata;
+    statements.push({
+      sql: `INSERT INTO journal_entry_metadata
+              (entry_id, actor_id, operation, entity_type, entity_id, request_identity,
+               policy_version_id, occurred_at, reverses_entry_id, metadata_json, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      params: [
+        entry.id,
+        m.actorId ?? null,
+        m.operation ?? null,
+        m.entityType ?? null,
+        m.entityId ?? null,
+        m.requestIdentity ?? null,
+        m.policyVersionId ?? entry.policyVersionId ?? null,
+        entry.occurredAt,
+        m.reversesEntryId ?? entry.reversesEntryId ?? null,
+        JSON.stringify(m.extra ?? {}),
+        entry.createdAt
+      ]
+    });
+  }
+  if (schema.payloads) {
+    const canonical = buildCanonicalPayload(entry);
+    statements.push({
+      sql: `INSERT INTO journal_request_payloads
+              (entry_id, idempotency_key, canonical_payload_json, payload_hash, operation, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)`,
+      params: [
+        entry.id,
+        entry.idempotencyKey,
+        canonical,
+        simpleHash(canonical),
+        entry.metadata?.operation ?? null,
+        entry.createdAt
+      ]
+    });
+  }
+  return statements;
+}
+
 function placeholders(values) {
   return values.map(() => '?').join(', ');
 }
@@ -93,7 +230,37 @@ async function validatePostingContext(db, entries) {
   }
 }
 
-async function duplicateResult(db, entries, error) {
+// Compare a stored canonical payload with the requested one. Returns 'match',
+// 'conflict', or 'unknown' (legacy record without a stored payload).
+function comparePayloads(storedJson, requestedJson) {
+  if (storedJson === requestedJson) return 'match';
+  return 'conflict';
+}
+
+// Legacy fallback: compare the stored journal entry and lines directly.
+// This is used when the 0012 payload table is not present (older migration
+// subsets) or when a legacy entry has no payload record.
+async function legacyPayloadMatch(db, existing, entry) {
+  const lines = await db.all(
+    'SELECT account_id AS accountId, description, debit, credit FROM journal_lines WHERE entry_id = ? ORDER BY CAST(substr(id, instr(id, \':line:\') + 6) AS INTEGER)',
+    [existing.id]
+  );
+  const same = existing.season_id === entry.seasonId &&
+    existing.policy_version_id === entry.policyVersionId &&
+    existing.memo === entry.memo &&
+    existing.reverses_entry_id === entry.reversesEntryId &&
+    lines.length === entry.lines.length &&
+    lines.every((line, index) => {
+      const requested = entry.lines[index];
+      return line.accountId === requested.accountId &&
+        line.description === requested.description &&
+        line.debit === requested.debit &&
+        line.credit === requested.credit;
+    });
+  return same ? 'match' : 'conflict';
+}
+
+async function duplicateResult(db, entries, error, schema) {
   if (!IDEMPOTENCY_CONFLICT.test(error?.message ?? '')) return null;
   // A key collision is only a safe replay when every requested entry already
   // exists with the same financial payload. Never suppress a different
@@ -104,24 +271,34 @@ async function duplicateResult(db, entries, error) {
       entry.idempotencyKey
     ]);
     if (!existing) return null;
-    const lines = await db.all(
-      'SELECT account_id AS accountId, description, debit, credit FROM journal_lines WHERE entry_id = ? ORDER BY id',
-      [existing.id]
-    );
-    const same = existing.season_id === entry.seasonId &&
-      existing.policy_version_id === entry.policyVersionId &&
-      existing.memo === entry.memo &&
-      existing.occurred_at === entry.occurredAt &&
-      existing.reverses_entry_id === entry.reversesEntryId &&
-      lines.length === entry.lines.length &&
-      lines.every((line, index) => {
-        const requested = entry.lines[index];
-        return line.accountId === requested.accountId &&
-          line.description === requested.description &&
-          line.debit === requested.debit &&
-          line.credit === requested.credit;
-      });
-    if (!same) {
+
+    let comparison = 'unknown';
+    if (schema.payloads) {
+      const payloadRow = await db.get(
+        'SELECT canonical_payload_json FROM journal_request_payloads WHERE entry_id = ?',
+        [existing.id]
+      );
+      if (payloadRow) {
+        const requested = buildCanonicalPayload(entry);
+        comparison = comparePayloads(payloadRow.canonical_payload_json, requested);
+      } else {
+        // Legacy entry without a payload record: fail closed. We cannot
+        // verify the full financial payload, so any replay attempt is a
+        // conflict rather than a silent acceptance.
+        comparison = 'unknown';
+      }
+    } else {
+      // Older schema: fall back to direct line comparison.
+      comparison = await legacyPayloadMatch(db, existing, entry);
+    }
+
+    if (comparison === 'unknown') {
+      // Ambiguous legacy record: fail closed.
+      const conflict = new Error('idempotency_conflict');
+      conflict.status = 409;
+      throw conflict;
+    }
+    if (comparison === 'conflict') {
       const conflict = new Error('idempotency_conflict');
       conflict.status = 409;
       throw conflict;
@@ -155,8 +332,12 @@ export async function postJournalEntries(db, entries, { additionalStatements = [
   }
 
   await validatePostingContext(db, normalized);
+  const schema = await correctionSchemaAvailable(db);
   const statements = [
-    ...normalized.flatMap((entry) => journalEntryStatements(entry)),
+    ...normalized.flatMap((entry) => [
+      ...journalEntryStatements(entry),
+      ...correctionStatements(entry, schema)
+    ]),
     ...additionalStatements
   ];
   try {
@@ -167,7 +348,7 @@ export async function postJournalEntries(db, entries, { additionalStatements = [
       entryIds: normalized.map((entry) => entry.id)
     };
   } catch (error) {
-    const duplicate = await duplicateResult(db, normalized, error);
+    const duplicate = await duplicateResult(db, normalized, error, schema);
     if (duplicate) return duplicate;
     throw error;
   }
@@ -176,6 +357,48 @@ export async function postJournalEntries(db, entries, { additionalStatements = [
 export async function postJournalEntry(db, entry, options = {}) {
   const result = await postJournalEntries(db, [entry], options);
   return { status: result.status, entryId: result.entryId ?? null };
+}
+
+// Verify whether an existing journal entry with the given idempotency key
+// matches the requested entry's canonical payload. Used by services that
+// need to short-circuit duplicate requests before attempting a post.
+// Returns:
+//   { status: 'duplicate', entryId }  — exact payload match
+//   { status: 'idempotency_conflict' } — payload differs or legacy record is ambiguous
+//   null                              — no existing entry with this key
+export async function verifyIdempotencyMatch(db, idempotencyKey, requestedEntry) {
+  if (typeof idempotencyKey !== 'string' || idempotencyKey.length === 0) return null;
+  const existing = await db.get('SELECT * FROM journal_entries WHERE idempotency_key = ?', [idempotencyKey]);
+  if (!existing) return null;
+
+  const schema = await correctionSchemaAvailable(db);
+  const normalized = validateJournalEntry(requestedEntry);
+
+  let comparison = 'unknown';
+  if (schema.payloads) {
+    const payloadRow = await db.get(
+      'SELECT canonical_payload_json FROM journal_request_payloads WHERE entry_id = ?',
+      [existing.id]
+    );
+    if (payloadRow) {
+      const requested = buildCanonicalPayload(normalized);
+      comparison = comparePayloads(payloadRow.canonical_payload_json, requested);
+    }
+  }
+  if (comparison === 'unknown') {
+    // Legacy entry without a payload record, or older schema: fall back to
+    // direct line comparison. If we cannot fully verify, fail closed.
+    if (!schema.payloads) {
+      comparison = await legacyPayloadMatch(db, existing, normalized);
+    } else {
+      comparison = 'unknown';
+    }
+  }
+  if (comparison === 'match') {
+    return { status: 'duplicate', entryId: existing.id };
+  }
+  // Ambiguous legacy record or changed payload: fail closed.
+  return { status: 'idempotency_conflict' };
 }
 
 // Rebuild the derived cache from immutable journal lines. The delete and

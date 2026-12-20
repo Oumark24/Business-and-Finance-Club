@@ -245,3 +245,31 @@ Not yet verified or intentionally deferred:
 - Run URL: <https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/50646728516>.
 - This is a new automatic run for the Phases 5–8 commits, not a manual rerun of
   unresolved Phase 4 run `50573217397`.
+
+### Autonomous Phases 4–8 correction cycle
+
+Local focused and sandbox verification on the uncommitted correction tree:
+
+- Focused final regression set — **129 passed, 0 failed** across statements,
+  ledger corrections/infrastructure, ownership consent, venture integrity, API,
+  authorization audit, onboarding service, and Phase 7 corrections.
+- Complete sandbox service/route set plus root onboarding-store tests —
+  **303 passed, 0 failed, 0 skipped**.
+- Changed JavaScript `node --check`, changed Svelte autofixer checks, and
+  `git diff --check` — **passed**.
+- New regression coverage includes canonical payload conflicts, multi-line
+  legacy replay ordering, distribution cash-flow classification, scheduled
+  reconciliation/repair audit, ownership consent/concurrency, cross-season and
+  privacy boundaries, duplicate research references, onboarding gate, and
+  narrow-screen test assertions.
+
+Not yet claimed:
+
+- The full root `npm test` and both build/artifact workflows for this correction
+  tree are deferred to the automatic `Startover sandbox checks` push workflow;
+  they are not represented as locally completed here.
+- Historical Phase 4 run `50573217397` remains unresolved and was not manually
+  rerun. Browser, Firefox, physical-device, and real assistive-technology
+  certification remain unperformed.
+- No production migration, deployment, Cloudflare provisioning, real email,
+  real member account, or real financial transaction was performed.

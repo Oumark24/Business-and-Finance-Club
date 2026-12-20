@@ -16,7 +16,7 @@
 import { randomToken, hashToken, newId } from './tokens.js';
 import { sendEmail, EmailNotConfiguredError, emailSetupInstructions, assertEmailDeliveryConfigured } from './email.js';
 import { revokeOtherSessions } from './sessions.js';
-import { canAdminister, requireActiveMembership } from './authorization.js';
+import { canAdminister, requireActiveMembership, resolveSeasonId } from './authorization.js';
 
 export const ADMIN_ROLES = ['member', 'steward', 'teacher', 'admin'];
 
@@ -48,9 +48,7 @@ async function audit(db, { adminId, action, targetMemberId = null, details = nul
 }
 
 async function currentSeasonId(db, env) {
-  if (env.SANDBOX_SEASON_ID) return env.SANDBOX_SEASON_ID;
-  const season = await db.get("SELECT id FROM seasons WHERE status = 'active' ORDER BY created_at LIMIT 1");
-  return season?.id ?? null;
+  return resolveSeasonId(db, env);
 }
 
 // GET /api/sandbox/admin/members?q=...

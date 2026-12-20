@@ -25,12 +25,15 @@ const ENFORCE = process.env.MH_ORBS_SWEEP_REPORT !== '1';
 const ROUTES = ['overview', 'cash-flow', 'savings', 'investing', 'business', 'activity', 'profile', 'look-studio'];
 const VIEWPORTS = [
   { label: 'phone', width: 390, height: 844, mobile: true },
+  { label: 'phone-360', width: 360, height: 780, mobile: true },
+  { label: 'phone-375', width: 375, height: 812, mobile: true },
   { label: 'small-phone', width: 320, height: 700, mobile: true },
   { label: 'landscape-phone', width: 844, height: 390, mobile: true },
+  { label: 'tablet-768', width: 768, height: 1024, mobile: true },
   { label: 'tablet', width: 820, height: 1180, mobile: true },
   { label: 'desktop', width: 1440, height: 900, mobile: false }
 ];
-const TOUCH_FLOOR_VIEWPORTS = new Set(['phone', 'small-phone']);
+const TOUCH_FLOOR_VIEWPORTS = new Set(['phone', 'phone-360', 'phone-375', 'small-phone']);
 
 function findChromium() {
   const candidates = [
@@ -150,10 +153,13 @@ const READY_CHECK = (route) => Boolean(
 // elementFromPoint: that is what a finger would actually touch, and it
 // automatically ignores clipped ghost content inside closed collapsibles.
 // Returns defect objects; must stay self-contained.
-function sweepPage() {
+function sweepPage(deviceWidth) {
   const problems = [];
   window.scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' });
-  const vw = window.innerWidth;
+  // Mobile Chromium can expand its layout viewport when content overflows.
+  // Compare against the configured device width so that expansion cannot
+  // hide a real horizontal document overflow.
+  const vw = deviceWidth ?? window.innerWidth;
   const vh = window.innerHeight;
   const diagnostics = {
     scrollY: Math.round(window.scrollY),
@@ -372,8 +378,8 @@ test('responsive sweep: every route renders without overflow, overlap, or tiny t
       }
       return false;
     };
-    const collect = async (label, route) => {
-      const result = await evaluate(cdp.send, sweepPage);
+    const collect = async (label, route, deviceWidth) => {
+      const result = await evaluate(cdp.send, sweepPage, deviceWidth);
       for (const problem of result.problems) {
         findings.push(`${label} · ${route} · ${problem.kind}: ${
           Array.isArray(problem.detail) ? problem.detail.join(' | ') : problem.detail
@@ -396,13 +402,13 @@ test('responsive sweep: every route renders without overflow, overlap, or tiny t
           readinessFailures.push(`${viewport.label}:${route}`);
           continue;
         }
-        await collect(`${viewport.label} (${viewport.width}px) default`, route);
+        await collect(`${viewport.label} (${viewport.width}px) default`, route, viewport.width);
       }
 
       // Expanded + light states: closed collapsibles hide their content, so
       // the default pass cannot see collisions inside them. Open every
       // details, then repeat with the light look mode forced on.
-      const expandedViewports = VIEWPORTS.filter((candidate) => ['phone', 'desktop'].includes(candidate.label));
+      const expandedViewports = VIEWPORTS.filter((candidate) => ['phone', 'small-phone', 'desktop'].includes(candidate.label));
       if (expandedViewports.some((candidate) => candidate.width === viewport.width)) {
         for (const route of ROUTES) {
           for (const mode of ['dark', 'light']) {
@@ -415,7 +421,7 @@ test('responsive sweep: every route renders without overflow, overlap, or tiny t
               document.documentElement.dataset.lookLight = lookMode === 'light' ? 'day' : 'night';
               return document.querySelectorAll('details[open]').length;
             }, mode);
-            await collect(`${viewport.label} (${viewport.width}px) ${mode} expanded`, route);
+            await collect(`${viewport.label} (${viewport.width}px) ${mode} expanded`, route, viewport.width);
           }
         }
         // Look Studio tabs: each active panel is real layout the default pass
@@ -426,7 +432,7 @@ test('responsive sweep: every route renders without overflow, overlap, or tiny t
               document.querySelector(`[data-look-tab="${tabId}"]`)?.click();
               return document.documentElement.dataset.currentPage;
             }, tab);
-            await collect(`${viewport.label} (${viewport.width}px) look-tab-${tab}`, 'look-studio');
+            await collect(`${viewport.label} (${viewport.width}px) look-tab-${tab}`, 'look-studio', viewport.width);
           }
         }
       }
@@ -458,7 +464,7 @@ test('responsive sweep: every route renders without overflow, overlap, or tiny t
             readinessFailures.push(`${viewport.label}:admin`);
             continue;
           }
-          await collect(`${viewport.label} (${viewport.width}px) admin`, 'admin');
+          await collect(`${viewport.label} (${viewport.width}px) admin`, 'admin', viewport.width);
         }
         // Restore the student fixture for any later passes.
         await navigateAndWait('overview');
@@ -490,7 +496,7 @@ test('responsive sweep: every route renders without overflow, overlap, or tiny t
           document.documentElement.dataset.lookStyle = style;
           return document.documentElement.dataset.lookStyle;
         }, styleId);
-        await collect(`phone preset ${styleId}`, route);
+        await collect(`phone preset ${styleId}`, route, 390);
       }
     }
 
@@ -503,7 +509,7 @@ test('responsive sweep: every route renders without overflow, overlap, or tiny t
         readinessFailures.push(`phone-reduced-motion:${route}`);
         continue;
       }
-      await collect('phone reduced-motion', route);
+      await collect('phone reduced-motion', route, 390);
     }
     await cdp.send('Emulation.setEmulatedMedia', { features: [] });
 

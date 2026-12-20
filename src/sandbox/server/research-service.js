@@ -7,7 +7,7 @@
 import { buildStatements } from '../domain/statements.js';
 import { validateCaseNote, validateComment } from '../domain/research.js';
 import { getEconomyPulse } from './pulse.js';
-import { loadPrivacyContext, pseudonymizeLedgerLines, sanitizeClubValue } from './privacy.js';
+import { loadPrivacyContext, opaqueReferenceHandle, pseudonymizeLedgerLines, sanitizeClubValue } from './privacy.js';
 
 function nowIso() {
   return new Date().toISOString();
@@ -102,26 +102,47 @@ async function captureReference(db, { seasonId, authorId, reference, period, occ
     };
   }
   if (reference.type === 'statement') {
-    // Capture the author's statement projection at save time.
+    // Capture the author's statement projection at save time. We need ALL
+    // lines of each entry that touches the author's accounts (not just the
+    // author's own lines) so cash-flow classification can see counterparties.
     const accounts = await db.all(
       "SELECT id FROM accounts WHERE season_id = ? AND owner_type = 'member' AND owner_id = ?",
       [seasonId, authorId]
     );
     const ownerAccountIds = accounts.map((account) => account.id);
     const lines = await db.all(
-      `SELECT je.id AS entryId, jl.account_id AS accountId, jl.debit, jl.credit,
+      `SELECT je.id AS entryId, je.memo, jl.account_id AS accountId, jl.description, jl.debit, jl.credit,
               je.occurred_at AS occurredAt, a.category, a.statement_group AS statementGroup
          FROM journal_lines jl
          JOIN journal_entries je ON je.id = jl.entry_id
          JOIN accounts a ON a.id = jl.account_id
-        WHERE je.season_id = ? AND a.owner_type = 'member' AND a.owner_id = ?`,
-      [seasonId, authorId]
+        WHERE je.season_id = ?
+          AND je.id IN (
+            SELECT DISTINCT jl2.entry_id
+              FROM journal_lines jl2
+              JOIN accounts a2 ON a2.id = jl2.account_id
+             WHERE a2.season_id = ? AND a2.owner_type = 'member' AND a2.owner_id = ?
+          )
+        ORDER BY je.occurred_at, je.id, jl.id`,
+      [seasonId, seasonId, authorId]
     );
-    const statements = buildStatements({ journalLines: lines, ownerAccountIds, period });
-    return { ...base, snapshot: { period, statements } };
+    let statements = null;
+    let statementError = null;
+    try {
+      statements = buildStatements({ journalLines: lines, ownerAccountIds, period });
+    } catch (error) {
+      if (error?.code !== 'ambiguous_cash_flow_entry') throw error;
+      statementError = { code: error.code, entryId: error.entryId ?? null };
+    }
+    return { ...base, snapshot: { period, statements, statementError } };
   }
-  // indicator: capture the aggregate Economy Pulse at save time.
-  const pulse = await getEconomyPulse(env);
+  // indicator: capture the aggregate Economy Pulse at save time, scoped to
+  // the note's period when one is set.
+  const pulse = await getEconomyPulse(env, {
+    from: period?.from ?? null,
+    to: period?.to ?? null,
+    seasonId
+  });
   return { ...base, snapshot: { pulse } };
 }
 
@@ -189,11 +210,17 @@ export async function listCaseNotes(db, seasonId) {
   const privacyContext = await loadPrivacyContext(db, seasonId);
   for (const note of notes) {
     note.references = await db.all(
-      'SELECT reference_type AS type, reference_id AS id, snapshot_json AS snapshot FROM note_references WHERE note_id = ? ORDER BY id',
+      'SELECT id AS referenceKey, reference_type AS type, reference_id, snapshot_json AS snapshot FROM note_references WHERE note_id = ? ORDER BY id',
       [note.id]
     );
     for (const reference of note.references) {
       reference.snapshot = JSON.parse(reference.snapshot);
+      reference.key = reference.referenceKey;
+      delete reference.referenceKey;
+      // Replace the raw reference_id with an opaque handle. The immutable
+      // database row keeps the raw ID; only the read projection is redacted.
+      reference.id = opaqueReferenceHandle(reference.reference_id, privacyContext);
+      delete reference.reference_id;
     }
     note.comments = await db.all(
       `SELECT c.id, c.author_id AS authorId, m.alias AS authorAlias, c.body, c.created_at AS createdAt

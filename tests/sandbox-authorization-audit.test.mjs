@@ -34,6 +34,7 @@ function ventureInput(overrides = {}) {
     unitCost: 40,
     operatingCosts: 0,
     status: 'active',
+    idempotencyKey: 'audit-venture-create',
     ownership: [{ memberId: 'member-alice', share: 100 }],
     ...overrides
   };
@@ -203,7 +204,8 @@ test('venture creation ignores forged co-owners and the directory exposes aliase
     })
   });
   assert.equal(created.status, 201);
-  const owners = db.all('SELECT member_id, share FROM venture_owners WHERE venture_id = ?', ['v-forged'])
+  assert.notEqual(created.body.ventureId, 'v-forged', 'client-supplied venture IDs must be ignored');
+  const owners = db.all('SELECT member_id, share FROM venture_owners WHERE venture_id = ?', [created.body.ventureId])
     .map((row) => ({ member_id: row.member_id, share: row.share }));
   assert.deepEqual(owners, [{ member_id: 'member-alice', share: 100 }]);
 
@@ -400,14 +402,17 @@ test('teachers retain steward access without receiving admin access', async (t) 
 test('unexpected venture database errors do not expose SQL details', async (t) => {
   const { db, env } = await createAuthContext(t);
   seedVentureFixture(db, { ventureId: 'v-existing' });
+  db.sqlite.exec(`CREATE TRIGGER fail_venture_insert BEFORE INSERT ON ventures
+    BEGIN SELECT RAISE(ABORT, 'forced venture insert failure'); END;`);
   const cookie = await loginAs(env, 'alice', ALICE.password);
   const result = await callApi(env, '/api/sandbox/ventures', {
     method: 'POST',
     cookie,
-    body: ventureInput({ id: 'v-existing' })
+    body: ventureInput()
   });
   assert.equal(result.status, 500);
   assert.deepEqual(result.body, { error: 'request_failed' });
   assert.ok(!JSON.stringify(result.body).includes('UNIQUE'));
   assert.ok(!JSON.stringify(result.body).includes('SQL'));
+  assert.ok(!JSON.stringify(result.body).includes('forced venture'));
 });

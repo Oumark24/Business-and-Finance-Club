@@ -43,6 +43,7 @@
   let realMember = $state(null);
   let authLoaded = $state(false);
   let authToken = $state('');
+  let authNotice = $state('');
   let activeIdentityId = $state(syntheticIdentities[0].id);
 
   let activeIdentity = $derived(
@@ -74,10 +75,22 @@
     if (!realMember && !isDev) return;
     try {
       const body = await sandboxFetch('/api/sandbox/onboarding', activeIdentity);
+      if (!body || !Array.isArray(body.completedStages)) {
+        throw new Error('Onboarding returned an invalid response.');
+      }
       onboarding = body;
     } catch (cause) {
-      onboarding = { ...onboarding, loadError: cause.message ?? 'Onboarding is unavailable.' };
+      // Never fail open with a stale or malformed gate. A malformed/expired
+      // response re-locks navigation and leaves an explicit error to display.
+      onboarding = { completedStages: [], loadError: cause.message ?? 'Onboarding is unavailable.' };
     }
+  }
+
+  async function handleIdentityChange() {
+    onboarding = { completedStages: [] };
+    requestedRoute = 'overview';
+    selectRoute('overview');
+    await loadOnboarding();
   }
 
   onMount(async () => {
@@ -104,6 +117,22 @@
     authLoaded = true;
   });
 
+  // A 401 from any sandbox request means the session expired or was revoked.
+  // Re-lock navigation and explain the redirect to sign-in instead of
+  // silently dropping the member onto the login page. Registered in a
+  // synchronous onMount so the listener is removed on teardown.
+  onMount(() => {
+    const handleUnauthorized = () => {
+      if (!realMember) return;
+      realMember = null;
+      onboarding = { completedStages: [] };
+      authNotice = 'Your session expired or is no longer valid. Please sign in again.';
+      selectRoute('login');
+    };
+    window.addEventListener('sandbox:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('sandbox:unauthorized', handleUnauthorized);
+  });
+
   function selectRoute(route) {
     requestedRoute = route;
     const hash = `#/${route}`;
@@ -119,6 +148,9 @@
     const endpoint = endpoints[stage];
     if (!endpoint) throw new Error('Unknown onboarding stage');
     const body = await sandboxFetch(endpoint, activeIdentity, { method: 'POST', body: payload });
+    if (!body || !Array.isArray(body.completedStages)) {
+      throw new Error('Onboarding returned an invalid response.');
+    }
     onboarding = body;
     if (stage === 'alias-path' && realMember) realMember = { ...realMember, alias: body.alias };
     return body;
@@ -126,6 +158,8 @@
 
   async function handleLoggedIn(member) {
     realMember = member;
+    onboarding = { completedStages: [] };
+    authNotice = '';
     requestedRoute = 'overview';
     selectRoute('overview');
     await loadOnboarding();
@@ -177,7 +211,7 @@
     {#if isDev && !realMember}
       <div class="sandbox-identity" role="group" aria-label="Synthetic test identity (development only)">
         <label for="sandbox-identity-select">Test identity (local only)</label>
-        <select id="sandbox-identity-select" bind:value={activeIdentityId}>
+        <select id="sandbox-identity-select" bind:value={activeIdentityId} onchange={handleIdentityChange}>
           {#each syntheticIdentities as identity (identity.id)}
             <option value={identity.id}>{identity.alias} — {identity.role}</option>
           {/each}
@@ -275,7 +309,7 @@
     {:else if resolved.route === 'onboarding'}
       <OnboardingFlow {onboarding} identity={activeIdentity} onStageComplete={completeStage} />
     {:else if resolved.route === 'login'}
-      <LoginPage onLoggedIn={handleLoggedIn} />
+      <LoginPage onLoggedIn={handleLoggedIn} notice={authNotice} />
     {:else if resolved.route === 'register'}
       <RegisterPage />
     {:else if resolved.route === 'verify-email'}

@@ -5,6 +5,7 @@
 // Authentication tokens are never stored in localStorage.
 
 import { randomToken, hashToken, newId } from './tokens.js';
+import { resolveSeasonId } from './authorization.js';
 
 export const SESSION_COOKIE = 'sb_session';
 const DEFAULT_TTL_DAYS = 7;
@@ -99,7 +100,7 @@ export async function getActorFromSession(db, env, token, now = new Date()) {
   if (!session) return null;
   const member = await db.get('SELECT * FROM members WHERE id = ?', [session.member_id]);
   if (!member) return null;
-  const seasonId = env.SANDBOX_SEASON_ID ?? (await db.get("SELECT id FROM seasons WHERE status = 'active' ORDER BY created_at LIMIT 1"))?.id;
+  const seasonId = await resolveSeasonId(db, env);
   if (!seasonId) return null;
   const membership = await db.get(
     'SELECT * FROM memberships WHERE member_id = ? AND season_id = ?',

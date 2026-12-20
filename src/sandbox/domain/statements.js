@@ -8,9 +8,49 @@
 // period: optional { from, to } ISO timestamps. Income statement and cash
 // flow use lines inside the period; the balance sheet is a point-in-time
 // statement using all lines up to the period end.
+//
+// Phase 5 cash-flow classification:
+//   - Classification uses ALL owner-side non-cash lines in each entry, never
+//     the first arbitrary counterparty.
+//   - Deterministic explicit rules map statement groups to operating,
+//     investing, or financing buckets.
+//   - For classifiable entries, operating+investing+financing = netChange.
+//   - Ambiguous entries (cash-only with no owner non-cash lines, or entries
+//     whose owner non-cash lines span multiple buckets) throw visibly rather
+//     than being silently misclassified.
 
-const FINANCING_GROUPS = new Set(['contribution', 'retained', 'loan', 'payable']);
-const INVESTING_GROUPS = new Set(['investment', 'inventory', 'receivable']);
+const FINANCING_GROUPS = new Set([
+  'contribution',      // equity contributions / capital injected
+  'retained',          // retained earnings movements
+  'loan',              // loan proceeds / repayments
+  'payable',           // payables
+  'distribution',      // owner distributions / returns of capital (contra-equity)
+  'return_of_capital', // explicit return-of-capital group
+  'currency_control'   // currency issuance/control (financing from the city)
+]);
+
+const INVESTING_GROUPS = new Set([
+  'investment',        // equity investment in ventures / other entities
+  'inventory',         // inventory purchases / sales
+  'receivable'         // receivables
+]);
+
+const OPERATING_GROUPS = new Set([
+  'revenue',           // operating revenue receipts
+  'investment-income', // investment/distribution income (operating receipt)
+  'operating',         // operating expenses
+  'cogs',              // cost of goods sold
+  'tax',               // taxes
+  'other'              // default: treat as operating
+]);
+
+function bucketForStatementGroup(group) {
+  if (FINANCING_GROUPS.has(group)) return 'financing';
+  if (INVESTING_GROUPS.has(group)) return 'investing';
+  if (OPERATING_GROUPS.has(group)) return 'operating';
+  // Unknown groups default to operating but are still deterministic.
+  return 'operating';
+}
 
 function inPeriod(occurredAt, period) {
   if (!period) return true;
@@ -50,6 +90,8 @@ export function buildStatements({ journalLines, ownerAccountIds, period = null }
     incomeStatement.operatingExpenses -
     incomeStatement.taxes;
 
+  // Group all lines by entry so cash-flow classification uses the complete
+  // entry, not an arbitrary single counterparty line.
   const entries = new Map();
   for (const line of periodLines) {
     if (!entries.has(line.entryId)) entries.set(line.entryId, []);
@@ -57,20 +99,54 @@ export function buildStatements({ journalLines, ownerAccountIds, period = null }
   }
 
   const cashFlow = { operating: 0, investing: 0, financing: 0, receipts: 0, payments: 0, netChange: 0 };
-  for (const lines of entries.values()) {
-    for (const line of lines) {
-      if (!ownerIds.has(line.accountId) || line.statementGroup !== 'cash') continue;
-      // Asset cash: a debit is a receipt, a credit is a payment. The
-      // counterparty line's statement group classifies the activity.
-      const counterparty = lines.find(
-        (other) => other.accountId !== line.accountId
+  for (const [entryId, lines] of entries) {
+    // Owner-side cash lines drive receipts/payments.
+    const ownerCashLines = lines.filter(
+      (line) => ownerIds.has(line.accountId) && line.statementGroup === 'cash'
+    );
+    if (ownerCashLines.length === 0) continue; // no owner cash movement
+
+    // Owner-side non-cash lines classify the activity deterministically.
+    const ownerNonCashLines = lines.filter(
+      (line) => ownerIds.has(line.accountId) && line.statementGroup !== 'cash'
+    );
+
+    if (ownerNonCashLines.length === 0) {
+      // Cash-only entry (e.g. transfer between the owner's own cash
+      // accounts): there is no counterparty information to classify the
+      // flow. Fail visibly rather than silently misclassifying.
+      const error = new Error(
+        `Ambiguous cash-only entry ${entryId}: no owner-side non-cash lines to classify cash flow`
       );
-      const group = counterparty?.statementGroup ?? 'other';
-      const bucket = FINANCING_GROUPS.has(group)
-        ? 'financing'
-        : INVESTING_GROUPS.has(group)
-          ? 'investing'
-          : 'operating';
+      error.code = 'ambiguous_cash_flow_entry';
+      error.entryId = entryId;
+      throw error;
+    }
+
+    // Determine the bucket from ALL owner non-cash lines. A distribution can
+    // legitimately contain both a return of capital (investing group) and
+    // distribution income (operating group); economically the cash paid to
+    // the owner is still a financing distribution, not an operating receipt.
+    const buckets = new Set(ownerNonCashLines.map((line) => bucketForStatementGroup(line.statementGroup)));
+    const distributionEntry = lines.some((line) =>
+      /distribution|return of investment/i.test(line.description ?? '')
+    );
+    let bucket;
+    if (distributionEntry) {
+      bucket = 'financing';
+    } else if (buckets.size === 1) {
+      bucket = [...buckets][0];
+    } else {
+      const error = new Error(
+        `Ambiguous entry ${entryId}: owner non-cash lines span multiple cash-flow buckets (${[...buckets].join(', ')})`
+      );
+      error.code = 'ambiguous_cash_flow_entry';
+      error.entryId = entryId;
+      throw error;
+    }
+
+    for (const line of ownerCashLines) {
+      // Asset cash: a debit is a receipt, a credit is a payment.
       if (line.debit > 0) {
         cashFlow.receipts += line.debit;
         cashFlow[bucket] += line.debit;

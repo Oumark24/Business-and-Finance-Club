@@ -9,6 +9,7 @@ import {
   getOnboarding
 } from '../src/sandbox/server/onboarding-service.js';
 import { getSupplyProjection } from '../src/sandbox/server/supply.js';
+import { postJournalEntry } from '../src/sandbox/server/ledger-service.js';
 import { createNodeSqliteDb, loadMigration } from './sandbox-test-db.mjs';
 import { callApi, createAuthContext, loginAs } from './sandbox-auth-test-helpers.mjs';
 
@@ -86,6 +87,59 @@ test('onboarding API routes work with a real session cookie', async (t) => {
   const current = await callApi(env, '/api/sandbox/onboarding', { cookie });
   assert.equal(current.status, 200);
   assert.equal(current.body.dayReview.availableCash, 500);
+});
+
+test('ambiguous historical cash flow is visible without locking day review', async (t) => {
+  const { db, env } = await fixture(t);
+  await completeAliasPath({ db, env, actor: ACTOR, alias: 'Ada', path: 'earner', occurredAt: T0 });
+  await completeStartingAllocation({ db, env, actor: ACTOR, occurredAt: T0 });
+  db.sqlite.exec(`
+    INSERT INTO members (id, alias, created_at) VALUES ('member-2', 'Other', '${T0}');
+    INSERT INTO memberships (id, member_id, season_id, role) VALUES ('m-2', 'member-2', 'season-1', 'member');
+    INSERT INTO accounts (id, season_id, owner_type, owner_id, code, name, category, statement_group) VALUES
+      ('acc-member-1-second-cash', 'season-1', 'member', 'member-1', 'second-cash', 'Second Cash', 'asset', 'cash'),
+      ('acc-member-2-cash', 'season-1', 'member', 'member-2', 'member-cash', 'Other Cash', 'asset', 'cash');
+  `);
+  const memberCash = db.get("SELECT id FROM accounts WHERE owner_id = 'member-1' AND code = 'member-cash'").id;
+  await postJournalEntry(db, {
+    id: 'entry-ambiguous-transfer',
+    seasonId: 'season-1',
+    idempotencyKey: 'ambiguous-transfer',
+    memo: 'Transfer between members',
+    occurredAt: T0,
+    lines: [
+      { accountId: memberCash, description: 'Transfer out', debit: 0, credit: 10 },
+      { accountId: 'acc-member-2-cash', description: 'Transfer in', debit: 10, credit: 0 }
+    ]
+  });
+  const reviewed = await completeDayReview({ db, env, actor: ACTOR, occurredAt: T0 });
+  assert.ok(reviewed.completedStages.includes('day-review'));
+  assert.equal(reviewed.dayReview.statementError.code, 'ambiguous_cash_flow_entry');
+  assert.equal(reviewed.dayReview.statements, null);
+});
+
+test('protected API routes require completed onboarding once the schema exists', async (t) => {
+  const { db, env } = await createAuthContext(t);
+  db.sqlite.exec(loadMigration('0008_sandbox_engine_reliability.sql'));
+  db.sqlite.exec(loadMigration('0010_sandbox_onboarding.sql'));
+  await initializeEconomy({ db, seasonId: 'season-1', openingSupply: 1000, nowUtc: T0 });
+  const cookie = await loginAs(env, 'alice', 'AlicePassword123!');
+
+  const locked = await callApi(env, '/api/sandbox/finances?owner=member-alice', { cookie });
+  assert.equal(locked.status, 403);
+  assert.deepEqual(locked.body, { error: 'onboarding_incomplete' });
+
+  const onboarding = await callApi(env, '/api/sandbox/onboarding', { cookie });
+  assert.equal(onboarding.status, 200, 'onboarding stages must remain reachable');
+
+  db.sqlite.prepare(`
+    INSERT INTO onboarding_progress
+      (season_id, member_id, alias, path, alias_path_completed_at,
+       starting_allocation_completed_at, day_review_completed_at, updated_at)
+    VALUES ('season-1', 'member-alice', 'Alice', 'earner', ?, ?, ?, ?)
+  `).run(T0, T0, T0, T0);
+  const unlocked = await callApi(env, '/api/sandbox/finances?owner=member-alice', { cookie });
+  assert.equal(unlocked.status, 200);
 });
 
 test('onboarding fails closed when Treasury cannot fund the configured allocation', async (t) => {

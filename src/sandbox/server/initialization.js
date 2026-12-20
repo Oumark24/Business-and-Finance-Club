@@ -189,6 +189,14 @@ export async function initializeEconomy({
         idempotencyKey: openingKey,
         memo: 'Opening Orb supply issuance to Treasury',
         occurredAt: clock.last_completed_at,
+        metadata: {
+          actorId: 'system',
+          operation: 'opening_issuance',
+          entityType: 'season',
+          entityId: seasonId,
+          requestIdentity: openingKey,
+          policyVersionId: policy.id
+        },
         lines: [
           { accountId: accounts.treasuryCash.id, description: 'Opening supply', debit: opening, credit: 0 },
           { accountId: accounts.orbControl.id, description: 'Opening supply', debit: 0, credit: opening }

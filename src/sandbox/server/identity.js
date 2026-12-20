@@ -13,8 +13,13 @@
 // Client-supplied identity headers are never trusted outside the synthetic
 // test runtimes above; production identity always comes from the verified
 // server-side session.
+//
+// Season resolution is delegated to authorization.resolveSeasonId so every
+// request uses the same season semantics (env var, then DB active season).
+// There is no silent fallback season.
 
 import { SESSION_COOKIE, parseCookies, getActorFromSession } from './sessions.js';
+import { resolveSeasonId } from './authorization.js';
 
 export const SYNTHETIC_HEADER = 'x-sandbox-test-user';
 
@@ -53,15 +58,18 @@ export function syntheticIdentitiesAllowed(env) {
   return false;
 }
 
-function syntheticActor(request, env) {
+async function syntheticActor(request, env) {
   if (!syntheticIdentitiesAllowed(env)) return null;
   const header = request.headers.get(SYNTHETIC_HEADER);
   if (!header) return null;
   const identity = SYNTHETIC_IDENTITIES[header];
   if (!identity) return null;
+  // Resolve the season consistently; no hardcoded fallback.
+  const seasonId = await resolveSeasonId(env?.DB, env);
+  if (!seasonId) return null;
   return {
     ...identity,
-    seasonId: env.SANDBOX_SEASON_ID ?? 'season-1'
+    seasonId
   };
 }
 

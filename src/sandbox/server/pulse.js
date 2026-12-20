@@ -1,10 +1,23 @@
 // Aggregate-only Economy Pulse and economy-status projections. Neither
 // function returns individual member balances, account rows, or journal lines.
+//
+// Period semantics:
+//   - `period` metrics (cashFlow, transactionVolume, cityCollections,
+//     venturePerformance) are computed from journal lines whose occurred_at
+//     falls inside the validated [from, to] window. When no window is given
+//     they cover the entire season (all posted history).
+//   - `snapshot` metrics (supply, cashByOwnerType, activeVentures,
+//     lowCashVentures, openArrears, economyDay, simulatedDate) are
+//     point-in-time readings of the current database state. They do NOT
+//     change with the requested period and are labeled as snapshots.
 
 import { getSupplyProjection } from './supply.js';
 
 export function seasonIdOf(env) {
-  return env.SANDBOX_SEASON_ID ?? 'season-1';
+  // Never invent a season when configuration is absent. Request handlers
+  // pass the database-resolved season explicitly; direct callers must provide
+  // SANDBOX_SEASON_ID or a seasonId argument.
+  return env?.SANDBOX_SEASON_ID ?? null;
 }
 
 async function hasTable(db, table) {
@@ -28,10 +41,9 @@ function policySummary(policy) {
   };
 }
 
-export async function getEconomyStatus(env) {
+export async function getEconomyStatus(env, seasonId = seasonIdOf(env)) {
   const db = env.DB;
-  if (!db) return null;
-  const seasonId = seasonIdOf(env);
+  if (!db || !seasonId) return null;
   const season = await db.get('SELECT id, name, status, opening_supply FROM seasons WHERE id = ?', [seasonId]);
   const clock = (await hasTable(db, 'simulation_clock'))
     ? await db.get('SELECT * FROM simulation_clock WHERE season_id = ?', [seasonId])
@@ -112,11 +124,27 @@ export async function getEconomyStatus(env) {
   };
 }
 
+// Validates and normalizes a period window. Returns null (meaning "all
+// posted history") when both bounds are absent. Throws RangeError on
+// unparseable or reversed boundaries so callers can reject with 400.
+export function normalizePeriod(from, to) {
+  const fromMs = from ? Date.parse(from) : null;
+  const toMs = to ? Date.parse(to) : null;
+  if (from && !Number.isFinite(fromMs)) throw new RangeError('invalid period from');
+  if (to && !Number.isFinite(toMs)) throw new RangeError('invalid period to');
+  if (fromMs !== null && toMs !== null && fromMs > toMs) {
+    throw new RangeError('period from must not be after period to');
+  }
+  if (fromMs === null && toMs === null) return null;
+  return { from: from ?? null, to: to ?? null, fromMs, toMs };
+}
+
 function inPeriod(occurredAt, period) {
+  if (!period) return true;
   const timestamp = Date.parse(occurredAt);
   if (!Number.isFinite(timestamp)) return false;
-  if (period?.from && timestamp < Date.parse(period.from)) return false;
-  if (period?.to && timestamp > Date.parse(period.to)) return false;
+  if (period.fromMs !== null && timestamp < period.fromMs) return false;
+  if (period.toMs !== null && timestamp > period.toMs) return false;
   return true;
 }
 
@@ -129,23 +157,14 @@ function safeTotal(values) {
   return total;
 }
 
-export async function getEconomyPulse(env, { from = null, to = null } = {}) {
+export async function getEconomyPulse(env, { from = null, to = null, seasonId = seasonIdOf(env) } = {}) {
   const db = env.DB;
-  if (!db) return null;
-  const seasonId = seasonIdOf(env);
-  const status = await getEconomyStatus(env);
-  const period = { from, to };
-  const cashByOwnerType = (await db.all(
-    `SELECT a.owner_type AS ownerType,
-            COALESCE(SUM(c.debit_total - c.credit_total), 0) AS cash
-       FROM accounts a
-       LEFT JOIN balance_cache c ON c.account_id = a.id
-      WHERE a.season_id = ? AND a.category = 'asset'
-        AND (a.statement_group = 'cash' OR a.code IN ('member-cash', 'treasury-cash', 'cash'))
-      GROUP BY a.owner_type`,
-    [seasonId]
-  )).map((row) => ({ ownerType: row.ownerType, cash: row.cash, netCash: row.cash }));
+  if (!db || !seasonId) return null;
+  const status = await getEconomyStatus(env, seasonId);
+  const period = normalizePeriod(from, to);
 
+  // ---- Period metrics: computed from journal lines inside [from, to] ----
+  // When period is null, all posted journal lines in the season qualify.
   const journalRows = await db.all(
     `SELECT je.id AS entryId, je.occurred_at AS occurredAt, jl.debit, jl.credit,
             a.owner_type AS ownerType, a.code, a.category, a.statement_group AS statementGroup
@@ -167,17 +186,32 @@ export async function getEconomyPulse(env, { from = null, to = null } = {}) {
   const cityCollections = safeTotal(periodRows.filter((row) => row.ownerType === 'city' && row.code === 'treasury-cash').map((row) => row.debit));
   const transactionVolume = safeTotal([...entryDebits.values()]);
 
+  // Venture performance for the period: revenue/expense journal lines on
+  // venture-owned accounts, filtered by the same period window. Revenue is
+  // credit-positive; expenses are debit-positive.
+  const venturePeriodRows = periodRows.filter((row) => row.ownerType === 'venture');
+  const ventureRevenue = safeTotal(
+    venturePeriodRows.filter((row) => row.category === 'revenue').map((row) => row.credit - row.debit)
+  );
+  const ventureExpenses = safeTotal(
+    venturePeriodRows.filter((row) => row.category === 'expense').map((row) => row.debit - row.credit)
+  );
+
+  // ---- Point-in-time snapshots: current DB state, independent of period ----
+  // These are labeled as snapshots in the response so consumers never mistake
+  // them for period-scoped measurements.
+  const cashByOwnerType = (await db.all(
+    `SELECT a.owner_type AS ownerType,
+            COALESCE(SUM(c.debit_total - c.credit_total), 0) AS cash
+       FROM accounts a
+       LEFT JOIN balance_cache c ON c.account_id = a.id
+      WHERE a.season_id = ? AND a.category = 'asset'
+        AND (a.statement_group = 'cash' OR a.code IN ('member-cash', 'treasury-cash', 'cash'))
+      GROUP BY a.owner_type`,
+    [seasonId]
+  )).map((row) => ({ ownerType: row.ownerType, cash: row.cash, netCash: row.cash }));
+
   const hasVentures = await hasTable(db, 'ventures');
-  const ventureRows = hasVentures
-    ? await db.all(
-        `SELECT a.category, COALESCE(c.debit_total, 0) AS debit_total, COALESCE(c.credit_total, 0) AS credit_total
-           FROM accounts a LEFT JOIN balance_cache c ON c.account_id = a.id
-          WHERE a.season_id = ? AND a.owner_type = 'venture'`,
-        [seasonId]
-      )
-    : [];
-  const revenue = safeTotal(ventureRows.filter((row) => row.category === 'revenue').map((row) => row.credit_total - row.debit_total));
-  const expenses = safeTotal(ventureRows.filter((row) => row.category === 'expense').map((row) => row.debit_total - row.credit_total));
   const activeVentures = hasVentures
     ? await db.get("SELECT COUNT(*) AS count FROM ventures WHERE season_id = ? AND status = 'active'", [seasonId])
     : { count: 0 };
@@ -197,25 +231,36 @@ export async function getEconomyPulse(env, { from = null, to = null } = {}) {
   return {
     aggregateOnly: true,
     season: status.season,
+    // Point-in-time snapshot of currency supply (not period-scoped).
     supply: status.supply,
+    // Point-in-time snapshot of cash balances by owner type (not period-scoped).
     cashByOwnerType,
     economyDay: status.clock?.lastCompletedDay ?? 0,
     simulatedDate: status.clock?.lastCompletedAt ?? null,
     latestCompletedDay: status.latestCompletedDay,
     activePolicyVersion: status.activePolicy?.version ?? null,
-    period,
+    // Validated period window; null means "all posted history".
+    period: period ? { from: period.from, to: period.to } : null,
+    // ---- Period-scoped metrics ----
     transactionVolume,
     cashFlow: { receipts, payments, netChange: receipts - payments },
     cityCollections,
+    // Venture performance computed from journal lines inside the period.
+    venturePerformance: {
+      revenue: ventureRevenue,
+      expenses: ventureExpenses,
+      margin: ventureRevenue - ventureExpenses,
+      scope: 'period'
+    },
+    // ---- Point-in-time snapshots (not period-scoped) ----
     activeVentures: activeVentures?.count ?? 0,
-    venturePerformance: { revenue, expenses, margin: revenue - expenses },
-    lowCashVentures: { count: lowCashVentures?.count ?? 0, threshold: 0 },
-    openArrears: status.openArrears,
+    lowCashVentures: { count: lowCashVentures?.count ?? 0, threshold: 0, scope: 'snapshot' },
+    openArrears: { ...status.openArrears, scope: 'snapshot' },
     moneyFlow: [
-      { label: 'Cash receipts', amount: receipts },
-      { label: 'Cash payments', amount: payments },
-      { label: 'City collections', amount: cityCollections },
-      { label: 'Transaction volume (not money supply)', amount: transactionVolume }
+      { label: 'Cash receipts', amount: receipts, scope: 'period' },
+      { label: 'Cash payments', amount: payments, scope: 'period' },
+      { label: 'City collections', amount: cityCollections, scope: 'period' },
+      { label: 'Transaction volume (not money supply)', amount: transactionVolume, scope: 'period' }
     ]
   };
 }

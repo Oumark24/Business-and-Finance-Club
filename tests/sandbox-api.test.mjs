@@ -59,7 +59,7 @@ async function seedBalances(db) {
 
 function createEnv(t, { runtime = 'test' } = {}) {
   const db = createNodeSqliteDb({
-    migrations: ['0001_sandbox_core.sql', '0003_sandbox_ventures.sql']
+    migrations: ['0001_sandbox_core.sql', '0003_sandbox_ventures.sql', '0009_sandbox_financial_integrity.sql', '0012_sandbox_ledger_corrections.sql', '0013_sandbox_ownership_consent.sql']
   });
   seedApiDb(db);
   t.after(() => db.sqlite.close());
@@ -276,6 +276,7 @@ test('members can create ventures and post sales through the API with authorizat
         price: 50,
         unitCost: 20,
         status: 'active',
+        idempotencyKey: 'api-venture-create',
         ownership: [{ memberId: ADA, share: 100 }]
       })
     }),
@@ -407,4 +408,113 @@ test('authorization helpers enforce matching-member privacy and steward aggregat
   assert.equal(canAccessStewardRoom(steward), true);
   assert.equal(canAccessStewardRoom(member), false);
   assert.equal(canAccessStewardRoom(null), false);
+});
+
+test('venture creation requires an idempotency key', async (t) => {
+  const { env } = createEnv(t);
+  const response = await handleSandboxApi(
+    apiRequest('/api/sandbox/ventures', {
+      method: 'POST',
+      headers: { 'x-sandbox-test-user': ADA, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Missing key', sector: 'food', borough: 'queens', offer: 'Food',
+        price: 50, unitCost: 20, status: 'active'
+      })
+    }),
+    env,
+    {}
+  );
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: 'idempotency_key_required' });
+});
+
+test('grant consent routes enforce venture scope and pending visibility includes grantee without raw IDs', async (t) => {
+  const { env, db } = createEnv(t);
+  await seedIfNeeded(env);
+  const post = (path, user, body) => handleSandboxApi(
+    apiRequest(path, {
+      method: 'POST',
+      headers: { 'x-sandbox-test-user': user, 'content-type': 'application/json' },
+      body: JSON.stringify(body)
+    }),
+    env,
+    {}
+  );
+  const get = (path, user) => handleSandboxApi(
+    apiRequest(path, { headers: { 'x-sandbox-test-user': user } }),
+    env,
+    {}
+  );
+  const ventureInput = (name, key) => ({
+    name,
+    sector: 'food',
+    borough: 'queens',
+    offer: 'Food',
+    price: 50,
+    unitCost: 20,
+    status: 'active',
+    idempotencyKey: key
+  });
+
+  const createdResponse = await post('/api/sandbox/ventures', ADA, ventureInput('API Venture', 'api-create-venture'));
+  assert.equal(createdResponse.status, 201);
+  const { ventureId } = await createdResponse.json();
+  const otherResponse = await post('/api/sandbox/ventures', ADA, ventureInput('Other Venture', 'api-create-other'));
+  const { ventureId: otherVentureId } = await otherResponse.json();
+
+  const grantResponse = await post(`/api/sandbox/ventures/${ventureId}/grants`, GRACE, {
+    amount: 100,
+    requestedShare: 10,
+    idempotencyKey: 'api-grant-request'
+  });
+  assert.equal(grantResponse.status, 201);
+  const { grantId } = await grantResponse.json();
+
+  const granteeDirectory = await get('/api/sandbox/ventures', GRACE);
+  assert.equal(granteeDirectory.status, 200);
+  const granteeBody = await granteeDirectory.json();
+  const granteeVenture = granteeBody.ventures.find((venture) => venture.id === ventureId);
+  assert.equal(granteeVenture.currentMemberOwner, false);
+  assert.equal(granteeVenture.currentMemberGrantee, true);
+  assert.equal(granteeVenture.pendingGrants.length, 1);
+  assert.equal(granteeVenture.pendingGrants[0].canRespond, false);
+  assert.ok(!JSON.stringify(granteeBody).includes(ADA), 'grantee projection exposes no owner raw ID');
+  assert.ok(!JSON.stringify(granteeBody).includes(GRACE), 'grantee projection exposes no grantee raw ID');
+
+  const ownerDirectory = await get('/api/sandbox/ventures', ADA);
+  const ownerBody = await ownerDirectory.json();
+  const ownerVenture = ownerBody.ventures.find((venture) => venture.id === ventureId);
+  assert.equal(ownerVenture.pendingGrants.length, 1);
+  assert.equal(ownerVenture.pendingGrants[0].canRespond, true);
+
+  const stewardDirectory = await get('/api/sandbox/ventures', STEWARD);
+  const stewardBody = await stewardDirectory.json();
+  const stewardVenture = stewardBody.ventures.find((venture) => venture.id === ventureId);
+  assert.deepEqual(stewardVenture.pendingGrants, [], 'unrelated members do not receive grant participant data');
+
+  const entriesBefore = db.all('SELECT COUNT(*) AS n FROM journal_entries')[0].n;
+  const mismatch = await post(`/api/sandbox/ventures/${otherVentureId}/grants/${grantId}/accept`, ADA, {
+    idempotencyKey: 'wrong-venture-accept'
+  });
+  assert.equal(mismatch.status, 404);
+  assert.deepEqual(await mismatch.json(), { error: 'grant_venture_mismatch' });
+  assert.equal(db.all('SELECT COUNT(*) AS n FROM ownership_grant_outcomes')[0].n, 0);
+  assert.equal(db.all('SELECT COUNT(*) AS n FROM journal_entries')[0].n, entriesBefore);
+
+  const rejectMismatch = await post(`/api/sandbox/ventures/${otherVentureId}/grants/${grantId}/reject`, ADA, {});
+  assert.equal(rejectMismatch.status, 404);
+  assert.deepEqual(await rejectMismatch.json(), { error: 'grant_venture_mismatch' });
+  assert.equal(db.all('SELECT COUNT(*) AS n FROM ownership_grant_outcomes')[0].n, 0);
+
+  const accepted = await post(`/api/sandbox/ventures/${ventureId}/grants/${grantId}/accept`, ADA, {
+    idempotencyKey: 'correct-venture-accept'
+  });
+  assert.equal(accepted.status, 200);
+  const acceptedBody = await accepted.json();
+  assert.equal(acceptedBody.status, 'accepted');
+  assert.ok(!JSON.stringify(acceptedBody).includes(ADA), 'accept response exposes owner raw ID');
+  assert.ok(!JSON.stringify(acceptedBody).includes(GRACE), 'accept response exposes grantee raw ID');
+  const afterDirectory = await get('/api/sandbox/ventures', GRACE);
+  const afterBody = await afterDirectory.json();
+  assert.deepEqual(afterBody.ventures.find((venture) => venture.id === ventureId).pendingGrants, []);
 });

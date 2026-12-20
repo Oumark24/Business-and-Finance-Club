@@ -3,10 +3,11 @@ import test from 'node:test';
 
 import { postJournalEntry } from '../src/sandbox/server/ledger-service.js';
 import {
+  acceptOwnershipGrant,
   createVenture,
   recordDistribution,
-  recordEquityContribution,
-  recordSale
+  recordSale,
+  requestOwnershipGrant
 } from '../src/sandbox/server/venture-service.js';
 import { computeProRataDistribution, validateVenture } from '../src/sandbox/domain/ventures.js';
 import { createNodeSqliteDb } from './sandbox-test-db.mjs';
@@ -43,7 +44,7 @@ async function fund(db, targetAccountId, amount, key) {
 }
 
 async function createFixtureDb(t) {
-  const db = createNodeSqliteDb({ migrations: ['0001_sandbox_core.sql', '0003_sandbox_ventures.sql'] });
+  const db = createNodeSqliteDb({ migrations: ['0001_sandbox_core.sql', '0003_sandbox_ventures.sql', '0009_sandbox_financial_integrity.sql', '0012_sandbox_ledger_corrections.sql', '0013_sandbox_ownership_consent.sql'] });
   db.sqlite.exec(`
     INSERT INTO seasons (id, name, status, created_at) VALUES ('season-1', 'Test Season', 'active', '${T0}');
     INSERT INTO members (id, alias, created_at) VALUES
@@ -170,18 +171,17 @@ test('venture sale posts payer and venture entries', async (t) => {
   }
 });
 
-test('equity contribution is not revenue', async (t) => {
+test('equity contribution via grant consent is not revenue', async (t) => {
   const db = await createFixtureDb(t);
-  const result = await recordEquityContribution({
-    db,
-    actor: DAVE,
-    ventureId: 'v1',
-    amount: 300,
-    ownershipShare: 20,
-    idempotencyKey: 'equity-dave-300',
-    occurredAt: T0
+  // Dave requests to join v1 (owners: ada 50, grace 30) at 20%.
+  const grant = await requestOwnershipGrant({
+    db, actor: DAVE, ventureId: 'v1', amount: 300, requestedShare: 20,
+    idempotencyKey: 'equity-dave-300', occurredAt: T0
   });
-  assert.equal(result.status, 'posted');
+  // Both current owners must consent.
+  await acceptOwnershipGrant({ db, actor: ADA, grantId: grant.grantId, idempotencyKey: 'ada-accept-dave', occurredAt: T0 });
+  const result = await acceptOwnershipGrant({ db, actor: GRACE, grantId: grant.grantId, idempotencyKey: 'grace-accept-dave', occurredAt: T0 });
+  assert.equal(result.status, 'accepted');
 
   assert.equal(cashBalance(db, accountId('member', 'dave', 'member-cash')), 200);
   assert.equal(cashBalance(db, accountId('member', 'dave', 'investment-v1')), 300, 'investor asset');
@@ -192,6 +192,9 @@ test('equity contribution is not revenue', async (t) => {
     0,
     'equity contribution must never be revenue'
   );
+  // Ownership: existing (ada 50, grace 30 = 80 total) diluted to 80% of remaining 80,
+  // dave gets 20. Target existing = 80. A: floor(50*80/80)=50, G: floor(30*80/80)=30.
+  // Since total existing (80) + new (20) = 100, no dilution needed.
   const owners = db
     .all('SELECT member_id, share FROM venture_owners ORDER BY member_id')
     .map((row) => ({ member_id: row.member_id, share: row.share }));
@@ -204,15 +207,13 @@ test('equity contribution is not revenue', async (t) => {
 
 test('distribution is pro rata and cannot exceed available cash', async (t) => {
   const db = await createFixtureDb(t);
-  await recordEquityContribution({
-    db,
-    actor: DAVE,
-    ventureId: 'v1',
-    amount: 300,
-    ownershipShare: 20,
-    idempotencyKey: 'equity-dave-300',
-    occurredAt: T0
+  // Dave joins at 20% via grant consent.
+  const grant = await requestOwnershipGrant({
+    db, actor: DAVE, ventureId: 'v1', amount: 300, requestedShare: 20,
+    idempotencyKey: 'equity-dave-300', occurredAt: T0
   });
+  await acceptOwnershipGrant({ db, actor: ADA, grantId: grant.grantId, idempotencyKey: 'ada-accept-dave', occurredAt: T0 });
+  await acceptOwnershipGrant({ db, actor: GRACE, grantId: grant.grantId, idempotencyKey: 'grace-accept-dave', occurredAt: T0 });
 
   const result = await recordDistribution({
     db,
@@ -249,30 +250,30 @@ test('distribution is pro rata and cannot exceed available cash', async (t) => {
   assert.equal(count(db, 'journal_entries'), entriesBefore, 'over-cash distribution posts nothing');
 });
 
-test('invalid ownership shares or negative values are rejected', async (t) => {
+test('invalid grant requests or negative values are rejected', async (t) => {
   const db = await createFixtureDb(t);
   const entriesBefore = count(db, 'journal_entries');
 
   await assert.rejects(() =>
-    recordEquityContribution({
-      db, actor: DAVE, ventureId: 'v1', amount: -100, ownershipShare: 20,
+    requestOwnershipGrant({
+      db, actor: DAVE, ventureId: 'v1', amount: -100, requestedShare: 20,
       idempotencyKey: 'bad-negative', occurredAt: T0
     })
   );
   await assert.rejects(() =>
-    recordEquityContribution({
-      db, actor: DAVE, ventureId: 'v1', amount: 100, ownershipShare: 0,
+    requestOwnershipGrant({
+      db, actor: DAVE, ventureId: 'v1', amount: 100, requestedShare: 0,
       idempotencyKey: 'bad-zero-share', occurredAt: T0
     })
   );
   await assert.rejects(() =>
-    recordEquityContribution({
-      db, actor: DAVE, ventureId: 'v1', amount: 100, ownershipShare: 30,
+    requestOwnershipGrant({
+      db, actor: DAVE, ventureId: 'v1', amount: 100, requestedShare: 101,
       idempotencyKey: 'bad-total-share', occurredAt: T0
-    }), /exceeding 100/);
+    }), /cannot exceed 100/);
 
-  assert.equal(count(db, 'journal_entries'), entriesBefore, 'rejected contributions post nothing');
-  assert.equal(count(db, 'equity_contributions'), 0);
+  assert.equal(count(db, 'journal_entries'), entriesBefore, 'rejected requests post nothing');
+  assert.equal(count(db, 'ownership_grants'), 0);
 
   // Dave is not a recorded owner in this fixture and cannot receive a
   // distribution.
@@ -328,20 +329,22 @@ test('rejected sales leave no partial postings', async (t) => {
 test('createVenture validates and provisions the venture', async (t) => {
   const db = await createFixtureDb(t);
   const result = await createVenture({ db, actor: ADA, input: validVentureInput(), occurredAt: T0 });
-  assert.equal(result.ventureId, 'v2');
+  assert.equal(result.operation, 'created');
+  assert.ok(result.ventureId, 'server generates venture ID');
+  assert.notEqual(result.ventureId, 'v2', 'client-supplied ID is ignored');
   assert.equal(result.price, 50);
-  const venture = db.all('SELECT * FROM ventures WHERE id = ?', ['v2'])[0];
+  const venture = db.all('SELECT * FROM ventures WHERE id = ?', [result.ventureId])[0];
   assert.equal(venture.sector, 'food');
   const owners = db
-    .all('SELECT * FROM venture_owners WHERE venture_id = ?', ['v2'])
+    .all('SELECT * FROM venture_owners WHERE venture_id = ?', [result.ventureId])
     .map((row) => ({ venture_id: row.venture_id, member_id: row.member_id, share: row.share }));
-  assert.deepEqual(owners, [{ venture_id: 'v2', member_id: 'ada', share: 100 }]);
-  const accounts = db.all("SELECT code FROM accounts WHERE owner_type = 'venture' AND owner_id = 'v2' ORDER BY code");
+  assert.deepEqual(owners, [{ venture_id: result.ventureId, member_id: 'ada', share: 100 }]);
+  const accounts = db.all("SELECT code FROM accounts WHERE owner_type = 'venture' AND owner_id = ? ORDER BY code", [result.ventureId]);
   assert.deepEqual(
     accounts.map((row) => row.code),
     ['cash', 'cogs', 'contributed-capital', 'inventory', 'revenue']
   );
   await assert.rejects(() =>
-    createVenture({ db, actor: ADA, input: { ...validVentureInput(), id: 'v3', sector: 'invalid' }, occurredAt: T0 })
+    createVenture({ db, actor: ADA, input: { ...validVentureInput(), sector: 'invalid' }, occurredAt: T0 })
   );
 });
