@@ -31,6 +31,13 @@ export default {
 
   async scheduled(event, env, ctx) {
     if (!env.DB) return; // fail closed: no database binding, no financial writes
-    await runScheduledTick({ db: createD1Db(env.DB), nowUtc: new Date().toISOString() });
+    const maxDaysPerTick = env.SANDBOX_MAX_CATCH_UP_DAYS === undefined
+      ? 30
+      : Number(env.SANDBOX_MAX_CATCH_UP_DAYS);
+    return runScheduledTick({
+      db: createD1Db(env.DB),
+      nowUtc: new Date().toISOString(),
+      maxDaysPerTick
+    });
   }
 };

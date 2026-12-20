@@ -6,7 +6,7 @@
 
   let loading = $state(true);
   let error = $state(null);
-  let pulse = $state(null);
+  let pulse = $state.raw(null);
 
   onMount(async () => {
     try {
@@ -32,8 +32,14 @@
   {:else if pulse}
     <h3>Economy Pulse</h3>
     <dl class="pulse-grid">
+      <dt>Economy day</dt><dd>{pulse.economyDay}</dd>
+      <dt>Simulated date (America/New_York)</dt><dd>{pulse.simulatedDate ? new Date(pulse.simulatedDate).toLocaleString('en-US', { timeZone: 'America/New_York' }) : '—'}</dd>
+      <dt>Active policy version</dt><dd>{pulse.activePolicyVersion ?? '—'}</dd>
       <dt>Opening supply</dt><dd class="amount">{formatOrbs(pulse.supply.opening)}</dd>
+      <dt>New issuance</dt><dd class="amount">{formatOrbs(pulse.supply.issued)}</dd>
+      <dt>Explicit destruction</dt><dd class="amount">{formatOrbs(pulse.supply.destroyed)}</dd>
       <dt>Outstanding Orbs (currency supply)</dt><dd class="amount">{formatOrbs(pulse.supply.outstandingOrbs)}</dd>
+      <dt>Supply reconciliation</dt><dd>{pulse.supply.reconciled ? 'Reconciled' : 'Needs review'}</dd>
       <dt>Season status</dt><dd>{pulse.season?.status ?? '—'}</dd>
     </dl>
     <p class="aggregate-note">

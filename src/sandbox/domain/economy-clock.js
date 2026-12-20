@@ -21,10 +21,14 @@ export function dueSimulationDays({
   nowUtc,
   lastCompletedAt,
   dayLengthHours = DEFAULT_DAY_LENGTH_HOURS,
-  startDay = 1
+  startDay = 1,
+  maxDays = Number.POSITIVE_INFINITY
 }) {
   if (!Number.isFinite(dayLengthHours) || dayLengthHours <= 0) {
     throw new RangeError('dayLengthHours must be a positive number');
+  }
+  if (Number.isNaN(maxDays) || maxDays < 0) {
+    throw new RangeError('maxDays must be a nonnegative number');
   }
   if (lastCompletedAt === null || lastCompletedAt === undefined) return [];
   const nowMs = toMs(nowUtc, 'nowUtc');
@@ -34,7 +38,7 @@ export function dueSimulationDays({
   const days = [];
   let day = startDay;
   let endMs = anchorMs + dayMs;
-  while (endMs <= nowMs) {
+  while (endMs <= nowMs && days.length < maxDays) {
     days.push({
       day,
       startUtc: new Date(endMs - dayMs).toISOString(),

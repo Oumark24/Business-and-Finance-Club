@@ -24,7 +24,7 @@ function balanceCacheStatements(entry) {
   }));
 }
 
-export async function postJournalEntry(db, entry) {
+export async function postJournalEntry(db, entry, { additionalStatements = [] } = {}) {
   const normalized = validateJournalEntry(entry);
 
   const statements = [
@@ -55,7 +55,8 @@ export async function postJournalEntry(db, entry) {
         line.credit
       ]
     })),
-    ...balanceCacheStatements(normalized)
+    ...balanceCacheStatements(normalized),
+    ...additionalStatements
   ];
 
   try {

@@ -190,3 +190,48 @@ configuration only were implemented.
 - Added `tests/sandbox-auth-final-security.test.mjs` for shared-IP preservation,
   dummy-hash verification on both login paths, provider-failure retries, resend
   token invalidation, concurrent resend locking, and expired-lease recovery.
+
+## Shared economy engine (Phase 4)
+
+- Migration `0008_sandbox_engine_reliability.sql` must be applied with the
+  earlier sandbox migrations before using the engine. It preserves existing
+  rows while adding retryable run claims, failure metadata, policy-linked
+  events, directed/settled arrears, supply snapshot fields, policy immutability
+  triggers, and asset-balance race protection. No production migration has
+  been applied.
+- `src/sandbox/server/initialization.js` exports `initializeEconomy`. It is an
+  idempotent server-side bootstrap for a fresh season: city Treasury and
+  currency-control accounts, policy v1, the UTC clock anchor, and (when
+  `openingSupply > 0`) one balanced opening issuance plus its day-zero engine
+  event. It does not create member starting allocations. A typical local call
+  supplies `db`, `seasonId`, `openingSupply`, `paths`, and `nowUtc`; existing
+  season/policy/clock data is never reset. Initialization after processing has
+  started without an opening entry is rejected.
+- `src/sandbox/server/scheduled.js` processes every active season in order.
+  Each day has a D1-backed claim, a locked policy, deterministic event keys,
+  atomic ledger/event/snapshot completion, and a monotonic clock update.
+  Catch-up is bounded by `maxDaysPerTick` (default 30); the Worker reads
+  `SANDBOX_MAX_CATCH_UP_DAYS` to override it. Failed claims can be retried,
+  and stale running claims (15 minutes) can be reclaimed. Open arrears are
+  retried with their original event key and settle only when funded.
+- `GET /api/sandbox/economy/status` and the expanded Economy Pulse expose
+  aggregate clock, policy, supply, reconciliation, run, arrears, and member
+  setup counts. The Economy page displays the day, New York simulated date,
+  policy version, issuance, destruction, and reconciliation state. No
+  member-level rows are included.
+- `src/sandbox/server/policy.js` provides authorized, immutable future policy
+  creation and `GET /api/sandbox/steward/policies` provides read-only history.
+  `src/sandbox/server/supply.js` provides authorized audited issuance /
+  destruction services. Their mutation HTTP routes remain disabled under the
+  existing `operation_disabled_pending_owner_approval` rule; the owner’s
+  approval matrix is still undecided.
+- Baseline City Market demand remains off by default. No unfunded market
+  revenue or automatic member starting Orbs were invented. Venture and member
+  initiated ledger operations continue through their existing services.
+- Active members missing a starting path or `member-cash` account are reported
+  as aggregate `memberSetupIssues`; they are not silently processed and do not
+  halt other complete members or seasons. Onboarding must complete that setup
+  before those members participate.
+- A Cloudflare Cron trigger still must be configured at deployment to invoke
+  `worker.js#scheduled` at least hourly. No Cron, D1 database, Worker, domain,
+  secret, or production resource was created or changed in this branch work.

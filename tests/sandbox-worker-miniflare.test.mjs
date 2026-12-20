@@ -10,6 +10,9 @@ import { createD1Db } from '../src/sandbox/server/d1.js';
 import { resetPassword } from '../src/sandbox/server/auth-service.js';
 import { hashToken } from '../src/sandbox/server/tokens.js';
 import { verifyPassword } from '../src/sandbox/server/passwords.js';
+import { initializeEconomy } from '../src/sandbox/server/initialization.js';
+import { runScheduledTick } from '../src/sandbox/server/scheduled.js';
+import { getSupplyProjection } from '../src/sandbox/server/supply.js';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sandboxRoot = path.join(projectRoot, 'src/sandbox');
@@ -167,4 +170,29 @@ test('actual D1 allows only one concurrent password-reset redemption', async (t)
   assert.notEqual(firstWorks, secondWorks);
   const session = await db.get('SELECT revoked_at FROM sessions WHERE id = ?', ['session-1']);
   assert.ok(session.revoked_at);
+});
+
+test('actual D1 applies engine migrations and completes a scheduled tick', async (t) => {
+  const mf = await createLocalWorker(t);
+  const d1 = await mf.getD1Database('DB');
+  for (const migration of [
+    '0001_sandbox_core.sql',
+    '0002_sandbox_economy.sql',
+    '0003_sandbox_ventures.sql',
+    '0004_sandbox_research_stewardship.sql',
+    '0005_sandbox_identity.sql',
+    '0008_sandbox_engine_reliability.sql'
+  ]) {
+    await d1.exec(readFileSync(path.join(projectRoot, 'migrations', migration), 'utf8'));
+  }
+  const db = createD1Db(d1);
+  const start = '2026-12-19T00:00:00.000Z';
+  await initializeEconomy({ db, seasonId: 'season-1', openingSupply: 100, nowUtc: start });
+  const result = await runScheduledTick({ db, nowUtc: '2026-12-20T00:00:00.000Z' });
+  assert.equal(result.daysProcessed, 1);
+  const run = await db.get("SELECT status FROM engine_runs WHERE season_id = 'season-1' AND day = 1");
+  assert.equal(run.status, 'completed');
+  const supply = await getSupplyProjection(db, 'season-1');
+  assert.equal(supply.reconciled, true);
+  assert.equal(supply.outstandingOrbs, 100);
 });

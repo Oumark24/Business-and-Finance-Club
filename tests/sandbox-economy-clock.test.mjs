@@ -38,7 +38,7 @@ async function postOpeningEntries(db, { openingSupply, memberCash }) {
 
 function createEconomyDb(t, { wage = 100, livingCost = 50, memberCash = 1000, openingSupply = 2000 } = {}) {
   const db = createNodeSqliteDb({
-    migrations: ['0001_sandbox_core.sql', '0002_sandbox_economy.sql']
+    migrations: ['0001_sandbox_core.sql', '0002_sandbox_economy.sql', '0008_sandbox_engine_reliability.sql']
   });
   const policyConfig = JSON.stringify({
     dayLengthHours: 24,

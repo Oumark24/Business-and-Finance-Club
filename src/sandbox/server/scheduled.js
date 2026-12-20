@@ -1,18 +1,21 @@
-// Scheduled economy engine. Runs due simulated days in order, locks the
-// policy version effective for each day, posts every event through the
-// immutable ledger with deterministic idempotency keys, records engine
-// runs/events/snapshots, and turns shortfalls into visible arrears instead
-// of negative balances. Safe to re-run: completed work is never duplicated.
+// Scheduled economy engine. Each simulated day is claimed in D1, processed in
+// order through the immutable ledger, and completed with its event records,
+// snapshot, and monotonic clock update. Failed claims are retryable; completed
+// claims and event idempotency keys make repeated Cron runs safe.
 
 import { createDailyEvents } from '../domain/economic-events.js';
 import { dueSimulationDays } from '../domain/economy-clock.js';
 import { postJournalEntry } from './ledger-service.js';
+import { getSupplyProjection } from './supply.js';
 
-async function getPolicyForDay(db, seasonId, day) {
+const DEFAULT_MAX_DAYS_PER_TICK = 30;
+const STALE_CLAIM_MS = 15 * 60 * 1000;
+
+export async function getPolicyForDay(db, seasonId, day) {
   return db.get(
     `SELECT * FROM policy_versions
       WHERE season_id = ? AND effective_from_day <= ?
-      ORDER BY version DESC LIMIT 1`,
+      ORDER BY effective_from_day DESC, version DESC LIMIT 1`,
     [seasonId, day]
   );
 }
@@ -28,19 +31,29 @@ async function getAccounts(db, seasonId) {
 }
 
 async function getMembers(db, seasonId) {
-  return db.all(
-    `SELECT mem.id, mp.path, a.id AS cashAccountId
+  const rows = await db.all(
+    `SELECT mem.id, ms.role, mp.path, a.id AS cashAccountId
        FROM memberships ms
        JOIN members mem ON mem.id = ms.member_id
-       JOIN member_paths mp ON mp.season_id = ms.season_id AND mp.member_id = mem.id
-       JOIN accounts a ON a.season_id = ms.season_id
+       LEFT JOIN member_paths mp ON mp.season_id = ms.season_id AND mp.member_id = mem.id
+       LEFT JOIN accounts a ON a.season_id = ms.season_id
                       AND a.owner_type = 'member'
                       AND a.owner_id = mem.id
                       AND a.code = 'member-cash'
-      WHERE ms.season_id = ? AND ms.status = 'active' AND ms.role = 'member'
+      WHERE ms.season_id = ? AND ms.status = 'active'
       ORDER BY mem.id`,
     [seasonId]
   );
+  const members = [];
+  const setupIssues = [];
+  for (const member of rows) {
+    if (!member.path || !member.cashAccountId) {
+      setupIssues.push({ memberId: member.id, reason: 'missing_starting_path_or_member_cash' });
+    } else {
+      members.push(member);
+    }
+  }
+  return { members, setupIssues };
 }
 
 // The sending side of an entry is the credited asset-cash account (cash
@@ -55,13 +68,60 @@ async function sendingAccount(db, event) {
   return { account: creditAccount, available };
 }
 
+function eventStatement(event, entryId, occurredAt) {
+  return {
+    sql: `INSERT INTO engine_events
+            (id, season_id, day, rule, entity_id, idempotency_key, event_type, amount,
+             status, journal_entry_id, policy_version_id, debit_account_id, credit_account_id, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'posted', ?, ?, ?, ?, ?)
+          ON CONFLICT(idempotency_key) DO UPDATE SET
+            status = 'posted',
+            journal_entry_id = excluded.journal_entry_id,
+            policy_version_id = excluded.policy_version_id,
+            debit_account_id = excluded.debit_account_id,
+            credit_account_id = excluded.credit_account_id
+          WHERE engine_events.status = 'arrears'`,
+    params: [
+      event.key,
+      event.seasonId,
+      event.day,
+      event.rule,
+      event.entityId,
+      event.key,
+      event.eventType,
+      event.amount,
+      entryId,
+      event.policyVersionId,
+      event.debitAccountId,
+      event.creditAccountId,
+      occurredAt
+    ]
+  };
+}
+
+function settlementStatement(event, entryId, occurredAt) {
+  return {
+    sql: `UPDATE arrears
+            SET status = 'settled', settled_at = ?, settlement_entry_id = ?
+          WHERE id = ? AND status = 'open'`,
+    params: [occurredAt, entryId, `arrears:${event.key}`]
+  };
+}
+
 async function recordArrears(db, event, occurredAt) {
+  const memberId = event.debtorType === 'member' ? event.entityId : null;
   await db.batch([
     {
       sql: `INSERT INTO engine_events
-              (id, season_id, day, rule, entity_id, idempotency_key, event_type, amount, status, journal_entry_id, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'arrears', NULL, ?)
-            ON CONFLICT(idempotency_key) DO NOTHING`,
+              (id, season_id, day, rule, entity_id, idempotency_key, event_type, amount,
+               status, journal_entry_id, policy_version_id, debit_account_id, credit_account_id, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'arrears', NULL, ?, ?, ?, ?)
+            ON CONFLICT(idempotency_key) DO UPDATE SET
+              status = 'arrears',
+              policy_version_id = excluded.policy_version_id,
+              debit_account_id = excluded.debit_account_id,
+              credit_account_id = excluded.credit_account_id
+            WHERE engine_events.status = 'arrears'`,
       params: [
         event.key,
         event.seasonId,
@@ -71,17 +131,26 @@ async function recordArrears(db, event, occurredAt) {
         event.key,
         event.eventType,
         event.amount,
+        event.policyVersionId,
+        event.debitAccountId,
+        event.creditAccountId,
         occurredAt
       ]
     },
     {
-      sql: `INSERT INTO arrears (id, season_id, member_id, day, rule, amount, status, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, 'open', ?)
+      sql: `INSERT INTO arrears
+              (id, season_id, member_id, debtor_type, debtor_id, creditor_type, creditor_id,
+               day, rule, amount, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
             ON CONFLICT(id) DO NOTHING`,
       params: [
         `arrears:${event.key}`,
         event.seasonId,
-        event.entityId,
+        memberId,
+        event.debtorType,
+        event.debtorId,
+        event.creditorType,
+        event.creditorId,
         event.day,
         event.rule,
         event.amount,
@@ -92,13 +161,20 @@ async function recordArrears(db, event, occurredAt) {
 }
 
 async function postEvent(db, event, occurredAt) {
+  const existing = await db.get('SELECT status FROM engine_events WHERE idempotency_key = ?', [event.key]);
+  if (existing?.status === 'posted') {
+    const entry = await db.get('SELECT id FROM journal_entries WHERE idempotency_key = ?', [event.key]);
+    if (entry) await db.batch([settlementStatement(event, entry.id, occurredAt)]);
+    return 'duplicate';
+  }
+
   const sender = await sendingAccount(db, event);
   if (sender && sender.available < event.amount) {
     await recordArrears(db, event, occurredAt);
     return 'arrears';
   }
 
-  const result = await postJournalEntry(db, {
+  const entry = {
     id: `entry:${event.key}`,
     seasonId: event.seasonId,
     policyVersionId: event.policyVersionId,
@@ -109,80 +185,140 @@ async function postEvent(db, event, occurredAt) {
       { accountId: event.debitAccountId, description: event.description, debit: event.amount, credit: 0 },
       { accountId: event.creditAccountId, description: event.description, debit: 0, credit: event.amount }
     ]
-  });
+  };
+  let result;
+  try {
+    result = await postJournalEntry(db, entry, {
+      additionalStatements: [eventStatement(event, entry.id, occurredAt), settlementStatement(event, entry.id, occurredAt)]
+    });
+  } catch (error) {
+    // The balance-cache trigger is the final race backstop. If another
+    // posting consumed the cash first, convert this event to arrears rather
+    // than leaving a partial journal entry.
+    if (!/insufficient_funds/.test(error?.message ?? '')) throw error;
+    await recordArrears(db, event, occurredAt);
+    return 'arrears';
+  }
 
-  await db.batch([
-    {
-      sql: `INSERT INTO engine_events
-              (id, season_id, day, rule, entity_id, idempotency_key, event_type, amount, status, journal_entry_id, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'posted', ?, ?)
-            ON CONFLICT(idempotency_key) DO NOTHING`,
-      params: [
-        event.key,
-        event.seasonId,
-        event.day,
-        event.rule,
-        event.entityId,
-        event.key,
-        event.eventType,
-        event.amount,
-        result.entryId,
-        occurredAt
-      ]
-    }
-  ]);
-  return result.status === 'duplicate' ? 'duplicate' : 'posted';
+  const entryId = result.entryId ?? entry.id;
+  if (result.status === 'duplicate') {
+    // The winning request may have committed the journal without its companion
+    // statements. Repair those statements idempotently.
+    await db.batch([
+      eventStatement(event, entryId, occurredAt),
+      settlementStatement(event, entryId, occurredAt)
+    ]);
+    return 'duplicate';
+  }
+  return 'posted';
 }
 
-async function recordSnapshot(db, seasonId, day, occurredAt, orbControlId) {
-  const control = await db.get('SELECT * FROM balance_cache WHERE account_id = ?', [orbControlId]);
-  const outstanding = control ? control.credit_total - control.debit_total : 0;
+async function snapshotStatement(db, seasonId, day, occurredAt, orbControlId, policyVersionId) {
+  const supply = await getSupplyProjection(db, seasonId);
+  if (!supply.reconciled) {
+    const error = new Error('supply_identity_mismatch');
+    error.code = 'supply_identity_mismatch';
+    throw error;
+  }
   const cash = await db.get(
     `SELECT COALESCE(SUM(c.debit_total - c.credit_total), 0) AS total
        FROM accounts a LEFT JOIN balance_cache c ON c.account_id = a.id
       WHERE a.season_id = ? AND a.category = 'asset'`,
     [seasonId]
   );
+  return {
+    sql: `INSERT INTO engine_snapshots
+            (id, season_id, day, outstanding_orbs, total_cash, issued_orbs, destroyed_orbs,
+             policy_version_id, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(season_id, day) DO NOTHING`,
+    params: [
+      `snapshot:${seasonId}:day:${day}`,
+      seasonId,
+      day,
+      supply.outstandingOrbs,
+      cash?.total ?? 0,
+      supply.issued,
+      supply.destroyed,
+      policyVersionId,
+      occurredAt
+    ]
+  };
+}
+
+function newClaimToken() {
+  return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}:${Math.random()}`;
+}
+
+async function claimRun(db, { seasonId, period, policy, nowUtc, token }) {
+  const id = `run:${seasonId}:day:${period.day}`;
+  const staleBefore = new Date(Date.parse(nowUtc) - STALE_CLAIM_MS).toISOString();
   await db.batch([
     {
-      sql: `INSERT INTO engine_snapshots (id, season_id, day, outstanding_orbs, total_cash, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            ON CONFLICT(season_id, day) DO NOTHING`,
-      params: [`snapshot:${seasonId}:day:${day}`, seasonId, day, outstanding, cash.total, occurredAt]
+      sql: `INSERT INTO engine_runs
+              (id, season_id, day, policy_version_id, idempotency_key,
+               period_started_at, period_ended_at, started_at, completed_at, status,
+               claim_token, error_message, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, 'running', ?, NULL, ?)
+            ON CONFLICT(idempotency_key) DO UPDATE SET
+              policy_version_id = excluded.policy_version_id,
+              period_started_at = excluded.period_started_at,
+              period_ended_at = excluded.period_ended_at,
+              started_at = excluded.started_at,
+              completed_at = NULL,
+              status = 'running',
+              claim_token = excluded.claim_token,
+              error_message = NULL,
+              updated_at = excluded.updated_at
+            WHERE engine_runs.status = 'failed'
+               OR (engine_runs.status = 'running' AND engine_runs.updated_at <= ?)`,
+      params: [
+        id,
+        seasonId,
+        period.day,
+        policy.id,
+        id,
+        period.startUtc,
+        period.endUtc,
+        nowUtc,
+        token,
+        nowUtc,
+        staleBefore
+      ]
+    }
+  ]);
+  const row = await db.get('SELECT * FROM engine_runs WHERE id = ?', [id]);
+  return { row, claimed: row?.claim_token === token && row?.status === 'running' };
+}
+
+async function failRun(db, run, error, nowUtc) {
+  await db.batch([
+    {
+      sql: `UPDATE engine_runs
+               SET status = 'failed', completed_at = NULL, error_message = ?, updated_at = ?
+             WHERE id = ? AND claim_token = ? AND status = 'running'`,
+      params: [(error?.message ?? 'economy_processing_failed').slice(0, 500), nowUtc, run.id, run.claim_token]
     }
   ]);
 }
 
-export async function runScheduledTick({ db, nowUtc }) {
-  const season = await db.get("SELECT * FROM seasons WHERE status = 'active' ORDER BY created_at LIMIT 1");
-  if (!season) return { daysProcessed: 0, eventsPosted: 0, eventsArrears: 0, reason: 'no_active_season' };
-
-  const clock = await db.get('SELECT * FROM simulation_clock WHERE season_id = ?', [season.id]);
-  if (!clock) return { daysProcessed: 0, eventsPosted: 0, eventsArrears: 0, reason: 'no_simulation_clock' };
-
-  const dueDays = dueSimulationDays({
+async function processDay({ db, season, period, policy, members, accounts, nowUtc }) {
+  const token = newClaimToken();
+  const claim = await claimRun(db, {
+    seasonId: season.id,
+    period,
+    policy,
     nowUtc,
-    lastCompletedAt: clock.last_completed_at,
-    startDay: clock.last_completed_day + 1
+    token
   });
-  if (dueDays.length === 0) return { daysProcessed: 0, eventsPosted: 0, eventsArrears: 0 };
+  if (!claim.claimed) return { claimed: false, ...claim };
 
-  const { treasuryCash, orbControl } = await getAccounts(db, season.id);
-  const members = await getMembers(db, season.id);
-  const seasonRef = { id: season.id, accounts: { treasuryCash: treasuryCash.id } };
-
+  const run = claim.row;
   let eventsPosted = 0;
   let eventsArrears = 0;
-  let lastDay = clock.last_completed_day;
-  let lastCompletedAt = clock.last_completed_at;
-
-  for (const period of dueDays) {
-    // Lock the policy version effective for this day; later policy changes
-    // apply only at the next simulated-day boundary.
-    const policy = await getPolicyForDay(db, season.id, period.day);
-    if (!policy) throw new Error(`No policy version effective for season ${season.id} day ${period.day}`);
+  try {
     const config = { ...policy, config: JSON.parse(policy.config_json) };
-
+    const seasonRef = { id: season.id, accounts: { treasuryCash: accounts.treasuryCash.id } };
     const events = createDailyEvents({ season: seasonRef, policyVersion: config, day: period.day, members });
     for (const event of events) {
       const status = await postEvent(db, event, period.endUtc);
@@ -190,36 +326,197 @@ export async function runScheduledTick({ db, nowUtc }) {
       if (status === 'arrears') eventsArrears += 1;
     }
 
+    const snapshot = await snapshotStatement(
+      db,
+      season.id,
+      period.day,
+      period.endUtc,
+      accounts.orbControl.id,
+      policy.id
+    );
     await db.batch([
       {
-        sql: `INSERT INTO engine_runs
-                (id, season_id, day, policy_version_id, idempotency_key, started_at, completed_at, status)
-              VALUES (?, ?, ?, ?, ?, ?, ?, 'completed')
-              ON CONFLICT(idempotency_key) DO NOTHING`,
-        params: [
-          `run:${season.id}:day:${period.day}`,
-          season.id,
-          period.day,
-          policy.id,
-          `run:${season.id}:day:${period.day}`,
-          period.startUtc,
-          period.endUtc
-        ]
+        sql: `UPDATE engine_runs
+                 SET status = 'completed', completed_at = ?, updated_at = ?, error_message = NULL
+               WHERE id = ? AND claim_token = ? AND status = 'running'`,
+        params: [nowUtc, nowUtc, run.id, run.claim_token]
+      },
+      snapshot,
+      {
+        sql: `UPDATE simulation_clock
+                 SET last_completed_day = ?, last_completed_at = ?, updated_at = ?
+               WHERE season_id = ?
+                 AND (last_completed_day < ?
+                      OR (last_completed_day = ? AND (last_completed_at IS NULL OR last_completed_at <= ?)))`,
+        params: [period.day, period.endUtc, nowUtc, season.id, period.day, period.day, period.endUtc]
       }
     ]);
-    await recordSnapshot(db, season.id, period.day, period.endUtc, orbControl.id);
-    lastDay = period.day;
-    lastCompletedAt = period.endUtc;
+    return { claimed: true, status: 'completed', eventsPosted, eventsArrears };
+  } catch (error) {
+    await failRun(db, run, error, nowUtc);
+    return { claimed: true, status: 'failed', error, eventsPosted, eventsArrears };
+  }
+}
+
+async function retryOpenArrears(db, seasonId, nowUtc) {
+  const rows = await db.all(
+    `SELECT e.*, a.id AS arrears_id, a.debtor_type, a.debtor_id, a.creditor_type, a.creditor_id,
+            a.status AS arrears_status
+       FROM arrears a
+       JOIN engine_events e ON a.id = 'arrears:' || e.idempotency_key
+      WHERE a.season_id = ? AND a.status = 'open'
+      ORDER BY a.day, a.id`,
+    [seasonId]
+  );
+  let settled = 0;
+  const errors = [];
+  for (const row of rows) {
+    if (!row.debit_account_id || !row.credit_account_id || !row.policy_version_id) {
+      errors.push({ eventKey: row.idempotency_key, error: 'arrears_event_missing_accounting_metadata' });
+      continue;
+    }
+    const event = {
+      key: row.idempotency_key,
+      seasonId: row.season_id,
+      day: row.day,
+      rule: row.rule,
+      entityId: row.entity_id,
+      eventType: row.event_type,
+      amount: row.amount,
+      policyVersionId: row.policy_version_id,
+      debitAccountId: row.debit_account_id,
+      creditAccountId: row.credit_account_id,
+      debtorType: row.debtor_type,
+      debtorId: row.debtor_id,
+      creditorType: row.creditor_type,
+      creditorId: row.creditor_id,
+      description: `${row.rule} for ${row.entity_id} on simulated day ${row.day}`
+    };
+    try {
+      await postEvent(db, event, nowUtc);
+      const arrears = await db.get('SELECT status FROM arrears WHERE id = ?', [row.arrears_id]);
+      if (arrears?.status === 'settled') settled += 1;
+    } catch (error) {
+      errors.push({ eventKey: row.idempotency_key, error: error?.message ?? 'arrears_retry_failed' });
+    }
+  }
+  return { settled, errors };
+}
+
+async function runSeasonTick({ db, season, nowUtc, maxDaysPerTick }) {
+  const clock = await db.get('SELECT * FROM simulation_clock WHERE season_id = ?', [season.id]);
+  if (!clock) return { seasonId: season.id, daysProcessed: 0, eventsPosted: 0, eventsArrears: 0, reason: 'no_simulation_clock' };
+  if (!clock.last_completed_at) {
+    return { seasonId: season.id, daysProcessed: 0, eventsPosted: 0, eventsArrears: 0, reason: 'clock_not_initialized' };
   }
 
-  await db.batch([
-    {
-      sql: `UPDATE simulation_clock
-               SET last_completed_day = ?, last_completed_at = ?, updated_at = ?
-             WHERE season_id = ?`,
-      params: [lastDay, lastCompletedAt, nowUtc, season.id]
-    }
-  ]);
+  const accounts = await getAccounts(db, season.id);
+  const arrearsRetry = await retryOpenArrears(db, season.id, nowUtc);
+  const { members, setupIssues } = await getMembers(db, season.id);
+  let currentDay = clock.last_completed_day;
+  let currentAt = clock.last_completed_at;
+  let daysProcessed = 0;
+  let eventsPosted = 0;
+  let eventsArrears = 0;
+  let failure = null;
+  let reason = null;
 
-  return { daysProcessed: dueDays.length, eventsPosted, eventsArrears };
+  while (daysProcessed < maxDaysPerTick) {
+    const nextDay = currentDay + 1;
+    const policy = await getPolicyForDay(db, season.id, nextDay);
+    if (!policy) {
+      failure = new Error(`No policy version effective for season ${season.id} day ${nextDay}`);
+      break;
+    }
+    const config = JSON.parse(policy.config_json);
+    const dayLengthHours = config.dayLengthHours ?? 24;
+    const due = dueSimulationDays({
+      nowUtc,
+      lastCompletedAt: currentAt,
+      startDay: nextDay,
+      dayLengthHours,
+      maxDays: 1
+    });
+    if (due.length === 0) break;
+    const period = due[0];
+    const result = await processDay({ db, season, period, policy, members, accounts, nowUtc });
+    if (!result.claimed) {
+      if (result.row?.status === 'completed' && result.row?.period_ended_at === period.endUtc) {
+        // Another worker finished this exact period (or a prior attempt did so
+        // before a lost clock update). Count the reconciled period, but never
+        // post its events again.
+        currentDay = period.day;
+        currentAt = period.endUtc;
+        daysProcessed += 1;
+        continue;
+      }
+      reason = 'day_claimed_by_another_worker';
+      break;
+    }
+    eventsPosted += result.eventsPosted ?? 0;
+    eventsArrears += result.eventsArrears ?? 0;
+    if (result.status === 'failed') {
+      failure = result.error;
+      break;
+    }
+    currentDay = period.day;
+    currentAt = period.endUtc;
+    daysProcessed += 1;
+  }
+
+  return {
+    seasonId: season.id,
+    daysProcessed,
+    eventsPosted,
+    eventsArrears,
+    arrearsSettled: arrearsRetry.settled,
+    arrearsErrors: arrearsRetry.errors,
+    memberSetupIssues: setupIssues.length,
+    failure,
+    reason
+  };
+}
+
+export async function runScheduledTick({ db, nowUtc, maxDaysPerTick = DEFAULT_MAX_DAYS_PER_TICK }) {
+  if (!Number.isSafeInteger(maxDaysPerTick) || maxDaysPerTick <= 0) {
+    throw new RangeError('maxDaysPerTick must be a positive integer');
+  }
+  const firstSeason = await db.get("SELECT * FROM seasons WHERE status = 'active' ORDER BY created_at, id LIMIT 1");
+  const seasons = firstSeason
+    ? [
+        firstSeason,
+        ...(await db.all(
+          "SELECT * FROM seasons WHERE status = 'active' AND id <> ? ORDER BY created_at, id",
+          [firstSeason.id]
+        ))
+      ]
+    : [];
+  if (seasons.length === 0) {
+    return { daysProcessed: 0, eventsPosted: 0, eventsArrears: 0, reason: 'no_active_season', seasons: [] };
+  }
+
+  const result = { daysProcessed: 0, eventsPosted: 0, eventsArrears: 0, arrearsSettled: 0, arrearsErrors: [], memberSetupIssues: 0, seasons: [] };
+  for (const season of seasons) {
+    try {
+      const seasonResult = await runSeasonTick({ db, season, nowUtc, maxDaysPerTick });
+      result.daysProcessed += seasonResult.daysProcessed;
+      result.eventsPosted += seasonResult.eventsPosted;
+      result.eventsArrears += seasonResult.eventsArrears;
+      result.arrearsSettled += seasonResult.arrearsSettled ?? 0;
+      result.arrearsErrors.push(...(seasonResult.arrearsErrors ?? []));
+      result.memberSetupIssues += seasonResult.memberSetupIssues ?? 0;
+      result.seasons.push(seasonResult);
+      if (seasonResult.failure) {
+        result.reason = 'season_processing_failed';
+      } else if (seasonResult.reason && !result.reason) {
+        result.reason = seasonResult.reason;
+      }
+    } catch (error) {
+      // A malformed season must not prevent other active seasons from being
+      // processed. The error remains available to the Worker operator.
+      result.seasons.push({ seasonId: season.id, daysProcessed: 0, eventsPosted: 0, eventsArrears: 0, error });
+      result.reason = 'season_processing_failed';
+    }
+  }
+  return result;
 }

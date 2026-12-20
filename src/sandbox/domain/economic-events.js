@@ -46,6 +46,10 @@ export function createDailyEvents({ season, policyVersion, day, members }) {
         entityId: member.id,
         eventType: 'transfer',
         amount,
+        debtorType: direction === 'income' ? 'city' : 'member',
+        debtorId: direction === 'income' ? 'city-treasury' : member.id,
+        creditorType: direction === 'income' ? 'member' : 'city',
+        creditorId: direction === 'income' ? member.id : 'city-treasury',
         // The sending asset-cash account is always the credit side: wages
         // credit Treasury (the sender) and debit the member (the receiver);
         // expenses do the reverse.

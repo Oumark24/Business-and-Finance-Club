@@ -14,7 +14,8 @@ import * as authService from './auth-service.js';
 import * as adminService from './admin-service.js';
 import { resolveActor } from './identity.js';
 import { validateStateChangingRequest } from './request-security.js';
-import { getEconomyPulse, seasonIdOf } from './pulse.js';
+import { getEconomyPulse, getEconomyStatus, seasonIdOf } from './pulse.js';
+import { listEconomyPolicies } from './policy.js';
 import {
   addComment,
   listCaseNotes,
@@ -304,6 +305,13 @@ export async function handleSandboxApi(request, env, ctx) {
     return json(pulse);
   }
 
+  if (path === '/api/sandbox/economy/status' && request.method === 'GET') {
+    if (!canViewAggregate(actor)) return json(FORBIDDEN, 403);
+    const status = await getEconomyStatus(env);
+    if (!status) return json({ error: 'database_unavailable' }, 503);
+    return json(status);
+  }
+
   if (path === '/api/sandbox/ventures' && request.method === 'GET') {
     const ventures = await listVentures(env);
     if (!ventures) return json({ error: 'database_unavailable' }, 503);
@@ -423,6 +431,17 @@ export async function handleSandboxApi(request, env, ctx) {
       const pulse = await getEconomyPulse(env);
       if (!pulse) return json({ error: 'database_unavailable' }, 503);
       return json(pulse);
+    }
+    if (path === '/api/sandbox/steward/policies' && request.method === 'GET') {
+      const db = env.DB;
+      if (!db) return json({ error: 'database_unavailable' }, 503);
+      const policies = await listEconomyPolicies(db, seasonIdOf(env));
+      return json({
+        policies: policies.map(({ configJson, ...policy }) => ({
+          ...policy,
+          config: JSON.parse(configJson)
+        }))
+      });
     }
     if (path === '/api/sandbox/steward/audit' && request.method === 'GET') {
       const db = env.DB;
