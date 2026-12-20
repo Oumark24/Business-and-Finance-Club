@@ -138,3 +138,27 @@ Not yet verified (recorded honestly, not claimed):
 - Actual email delivery remains untested without provider credentials; unconfigured delivery fails closed.
 - PBKDF2 target-plan CPU viability remains unverified. The secure 100000-iteration default was not silently weakened; target-plan measurement and owner-approved deployment configuration are still required.
 - No deployment or Cloudflare resource changes were made.
+
+---
+
+## Sandbox Startover — final authentication security review
+
+Results at commit `6be25da` (branch `Startover`; main untouched):
+
+- `node --test tests/sandbox-auth-*.test.mjs tests/sandbox-authz-membership.test.mjs` — **67 passed, 0 failed**.
+- `node --test tests/sandbox-*.test.mjs` — **136 passed, 0 failed**.
+- `node --test tests/sandbox-worker.test.mjs tests/sandbox-worker-miniflare.test.mjs` — **7 passed, 0 failed**, including local `workerd` + Miniflare D1 integration.
+- `npm test` — final clean rerun: **554 passed, 0 failed (exit 0)**. An earlier run had one unrelated transient DevTools connection failure in `budget-stress jump`; that exact test passed in isolation, and the complete rerun passed cleanly.
+- `npm run verify:build` — passed.
+- `npm run build:cloudflare` — passed.
+- `npm run check:sandbox-artifact` — passed.
+- `npx @sveltejs/mcp svelte-autofixer src/sandbox/pages/auth/RegisterPage.svelte --svelte-version 5.58.0` — zero issues.
+- `git diff --check` — clean.
+
+Not yet verified (recorded honestly, not claimed):
+
+- No deployed Cloudflare production Worker/D1/plan test was performed. Local `workerd` and Miniflare D1 tests verify local runtime paths, not a deployed production environment.
+- Migration `0007_sandbox_verification_lock.sql` must be applied to D1 before the resend lease is available; no production migration was applied.
+- Actual email delivery remains untested without provider credentials; provider failures are handled explicitly and never reported as successful delivery.
+- PBKDF2 target-plan CPU viability remains unverified; the password-hashing default was not changed.
+- No deployment or Cloudflare resource changes were made.
