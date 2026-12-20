@@ -9,7 +9,7 @@
   let pulse = $state(null);
   let actions = $state([]);
 
-  const isSteward = $derived(identity.role === 'steward');
+  const isSteward = $derived(identity.role === 'steward' || identity.role === 'teacher');
 
   // Sensitive operations stay disabled until the owner approves the
   // approval matrix; they are listed for transparency, never rendered as
@@ -45,7 +45,7 @@
   <h2 id="steward-heading">Steward Room</h2>
 
   {#if !isSteward}
-    <p role="alert">Access restricted to stewards. This destination is not part of member navigation.</p>
+    <p role="alert">Access restricted to stewards and teachers. This destination is not part of member navigation.</p>
   {:else if loading}
     <p role="status">Loading steward data…</p>
   {:else if error}
@@ -85,7 +85,7 @@
     {:else}
       <ul>
         {#each actions as action (action.id)}
-          <li>{action.action} by {action.actorId} — {action.createdAt}</li>
+          <li>{action.action} by {action.actorAlias ?? 'Club steward'} — {action.createdAt}</li>
         {/each}
       </ul>
     {/if}

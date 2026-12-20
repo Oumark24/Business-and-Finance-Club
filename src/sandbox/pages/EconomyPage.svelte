@@ -45,11 +45,29 @@
     <p class="aggregate-note">
       Currency supply is distinct from transaction volume; gross volume is not money supply.
     </p>
+    <dl class="pulse-grid">
+      <dt>Transaction volume (not supply)</dt><dd class="amount">{formatOrbs(pulse.transactionVolume)}</dd>
+      <dt>Cash receipts</dt><dd class="amount">{formatOrbs(pulse.cashFlow.receipts)}</dd>
+      <dt>Cash payments</dt><dd class="amount">{formatOrbs(pulse.cashFlow.payments)}</dd>
+      <dt>City collections</dt><dd class="amount">{formatOrbs(pulse.cityCollections)}</dd>
+      <dt>Active ventures</dt><dd>{pulse.activeVentures}</dd>
+      <dt>Venture revenue</dt><dd class="amount">{formatOrbs(pulse.venturePerformance.revenue)}</dd>
+      <dt>Venture margin</dt><dd class="amount">{formatOrbs(pulse.venturePerformance.margin)}</dd>
+      <dt>Low-cash ventures</dt><dd>{pulse.lowCashVentures.count}</dd>
+      <dt>Open arrears</dt><dd>{pulse.openArrears.count} ({formatOrbs(pulse.openArrears.totalAmount)})</dd>
+    </dl>
+
+    <h3>Money flow</h3>
+    <ul>
+      {#each pulse.moneyFlow as row (row.label)}
+        <li>{row.label}: <span class="amount">{formatOrbs(row.amount)}</span></li>
+      {/each}
+    </ul>
 
     <h3>Cash by owner type</h3>
     <ul>
       {#each pulse.cashByOwnerType as row (row.ownerType)}
-        <li>{row.ownerType}: <span class="amount">{formatOrbs(row.netCash)}</span></li>
+        <li>{row.ownerType} cash: <span class="amount">{formatOrbs(row.cash ?? row.netCash)}</span></li>
       {/each}
     </ul>
   {/if}

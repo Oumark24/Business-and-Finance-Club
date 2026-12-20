@@ -4,7 +4,7 @@
 
 const MEMBER_ID_FIELDS = new Set([
   'authorId', 'author_id', 'actorId', 'actor_id',
-  'memberId', 'member_id', 'ownerId', 'owner_id'
+  'memberId', 'member_id', 'ownerId', 'owner_id', 'requested_by', 'related_entity_id'
 ]);
 const ACCOUNT_ID_FIELDS = new Set(['accountId', 'account_id']);
 
@@ -45,7 +45,7 @@ export function createPrivacyContext({ members = [], accounts = [] } = {}) {
 
 export async function loadPrivacyContext(db, seasonId) {
   const [members, accounts] = await Promise.all([
-    db.all('SELECT id, alias FROM members'),
+    db.all('SELECT DISTINCT m.id, m.alias FROM members m JOIN memberships ms ON ms.member_id = m.id WHERE ms.season_id = ?', [seasonId]),
     db.all("SELECT id, owner_type, owner_id FROM accounts WHERE season_id = ? AND owner_type = 'member'", [seasonId])
   ]);
   return createPrivacyContext({ members, accounts });
@@ -94,19 +94,32 @@ export function sanitizeClubValue(value, context) {
 // Project ledger lines for a matching member. Other members' rows retain
 // amounts and aliases for statements, but not raw IDs or ID-bearing text.
 export function pseudonymizeLedgerLines(lines, ownerId, context) {
-  return lines.map((line, index) => {
+  const ownEntries = new Set(
+    lines
+      .filter((line) => line.ownerType === 'member' && line.ownerId === ownerId)
+      .map((line) => line.entryId)
+  );
+  const externalEntries = new Map();
+  const externalLabel = (entryId) => {
+    if (!externalEntries.has(entryId)) {
+      externalEntries.set(entryId, `external-entry:${externalEntries.size + 1}`);
+    }
+    return externalEntries.get(entryId);
+  };
+  return lines.map((line) => {
+    const ownEntry = ownEntries.has(line.entryId);
+    const ownLine = line.ownerType === 'member' && line.ownerId === ownerId;
     const projected = {
       ...line,
-      entryId: redactPrivacyText(line.entryId, context),
+      entryId: ownEntry ? line.entryId : externalLabel(line.entryId),
       memo: redactPrivacyText(line.memo, context),
       description: redactPrivacyText(line.description, context),
       ownerAlias: redactPrivacyText(line.ownerAlias, context)
     };
-    const ownLine = line.ownerType === 'member' && line.ownerId === ownerId;
-    if (ownLine || line.ownerType !== 'member') return projected;
+    if (ownLine || (ownEntry && line.ownerType !== 'member')) return projected;
+    if (line.ownerType !== 'member') return projected;
     return {
       ...projected,
-      entryId: `external-entry:${index + 1}`,
       accountId: context.accountLabel(line.accountId),
       ownerId: null,
       ownerAlias: projected.ownerAlias ?? 'member'

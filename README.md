@@ -79,8 +79,22 @@ product above.
 - A separate Cloudflare build (`npm run build:cloudflare`, verified with
   `npm run check:sandbox-artifact`) targets Cloudflare Workers + D1 with
   SQLite semantics, using the official `@cloudflare/vite-plugin`.
-- Synthetic local test identities only; production requests fail closed.
-  No real members, emails, Cloudflare resources, or deployment without
-  explicit owner approval. See
-  [`docs/sandbox-implementation-notes.md`](docs/sandbox-implementation-notes.md)
-  and [`NYC_Economy_Sandbox_Blueprint.md`](NYC_Economy_Sandbox_Blueprint.md).
+- Synthetic local test identities are restricted to tests and explicitly
+  enabled local development; production requests fail closed. No real
+  members, emails, Cloudflare resources, or deployment without explicit
+  owner approval.
+- The sandbox includes persistent three-stage onboarding with a recorded
+  Treasury allocation and write-once day-review snapshot; atomic ledger
+  posting with idempotency, cache reconciliation, and an authorized reversal
+  service; venture sales/COGS, restocking, operating expenses, equity
+  contributions, and pro-rata distributions; aggregate Economy Pulse,
+  research snapshots, and server-restricted stewardship.
+- First-season path defaults are configurable in
+  `src/sandbox/server/initialization.js` (`DEFAULT_PATH_CONFIG`), not browser
+  balances. They require season review before live use.
+- Local tests and builds do not prove deployed Worker/D1/Cron behavior.
+  Hosted Phase 4 run `50573217397` remains unresolved and was not manually
+  rerun during this work.
+
+See [`docs/sandbox-implementation-notes.md`](docs/sandbox-implementation-notes.md)
+and [`NYC_Economy_Sandbox_Blueprint.md`](NYC_Economy_Sandbox_Blueprint.md).

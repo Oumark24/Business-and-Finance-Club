@@ -27,11 +27,15 @@ export function buildStatements({ journalLines, ownerAccountIds, period = null }
     ? journalLines.filter((line) => Date.parse(line.occurredAt) <= Date.parse(period.to))
     : journalLines;
 
-  const incomeStatement = { revenue: 0, cogs: 0, operatingExpenses: 0, taxes: 0, netIncome: 0 };
+  const incomeStatement = { revenue: 0, investmentIncome: 0, cogs: 0, operatingExpenses: 0, taxes: 0, netIncome: 0 };
   for (const line of periodLines) {
     if (!ownerIds.has(line.accountId)) continue;
     if (line.category === 'revenue') {
-      incomeStatement.revenue += line.credit - line.debit;
+      if (line.statementGroup === 'investment-income') {
+        incomeStatement.investmentIncome += line.credit - line.debit;
+      } else {
+        incomeStatement.revenue += line.credit - line.debit;
+      }
     } else if (line.category === 'expense') {
       const amount = line.debit - line.credit;
       if (line.statementGroup === 'cogs') incomeStatement.cogs += amount;
@@ -40,7 +44,8 @@ export function buildStatements({ journalLines, ownerAccountIds, period = null }
     }
   }
   incomeStatement.netIncome =
-    incomeStatement.revenue -
+    incomeStatement.revenue +
+    incomeStatement.investmentIncome -
     incomeStatement.cogs -
     incomeStatement.operatingExpenses -
     incomeStatement.taxes;

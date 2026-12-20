@@ -6,6 +6,15 @@ import { postJournalEntry } from './ledger-service.js';
 
 const PATH_NAMES = ['earner', 'operator', 'investor'];
 
+// Illustrative first-season defaults required by the blueprint's configurable
+// starting-path model. Seasons may replace every value through policy; these
+// are not browser balances or permanent member entitlements.
+export const DEFAULT_PATH_CONFIG = Object.freeze({
+  earner: { startingCash: 500, wage: 100, livingCost: 40, rent: 20, tax: 10 },
+  operator: { startingCash: 300, wage: 50, livingCost: 30, rent: 20, tax: 5 },
+  investor: { startingCash: 700, wage: 50, livingCost: 30, rent: 20, tax: 10 }
+});
+
 function requiredString(value, field) {
   if (typeof value !== 'string' || value.length === 0) {
     throw new TypeError(`${field} must be a non-empty string`);
@@ -19,10 +28,12 @@ function timestamp(value, field) {
   return new Date(ms).toISOString();
 }
 
-function pathConfig(input = {}) {
+function pathConfig(input = {}, name, useDefaults = false) {
+  const source = useDefaults ? DEFAULT_PATH_CONFIG[name] : input;
   const result = {};
-  for (const key of ['wage', 'livingCost', 'rent', 'tax']) {
-    result[key] = assertOrbAmount(input[key] ?? 0);
+  for (const key of ['startingCash', 'wage', 'livingCost', 'rent', 'tax']) {
+    const fallback = key === 'startingCash' ? DEFAULT_PATH_CONFIG[name].startingCash : 0;
+    result[key] = assertOrbAmount(source[key] ?? fallback);
   }
   return result;
 }
@@ -38,7 +49,10 @@ export function normalizeEconomyConfig({ dayLengthHours = 24, paths = {}, baseli
     throw new RangeError('dayLengthHours must be a positive number');
   }
   const normalizedPaths = {};
-  for (const name of PATH_NAMES) normalizedPaths[name] = pathConfig(paths?.[name]);
+  const hasExplicitPaths = Boolean(paths && Object.keys(paths).length > 0);
+  for (const name of PATH_NAMES) {
+    normalizedPaths[name] = pathConfig(paths?.[name], name, !hasExplicitPaths);
+  }
   return {
     dayLengthHours,
     paths: normalizedPaths,
@@ -188,6 +202,14 @@ export async function initializeEconomy({
     eventStatement.params[5] = openingEntry?.id ?? openingResult.entryId ?? openingEntryId;
     eventStatement.params[9] = clock.last_completed_at;
     await db.batch([eventStatement]);
+  }
+
+  if (opening > 0) {
+    const openingEvent = await db.get('SELECT * FROM engine_events WHERE idempotency_key = ?', [openingKey]);
+    if (!openingEvent || openingEvent.journal_entry_id !== openingResult.entryId ||
+        openingEvent.amount !== opening || openingEvent.event_type !== 'issuance') {
+      throw new Error('opening_event_metadata_conflict');
+    }
   }
 
   return {

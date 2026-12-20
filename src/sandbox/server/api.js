@@ -15,6 +15,7 @@ import * as adminService from './admin-service.js';
 import { resolveActor } from './identity.js';
 import { validateStateChangingRequest } from './request-security.js';
 import { getEconomyPulse, getEconomyStatus, seasonIdOf } from './pulse.js';
+import { buildStatements } from '../domain/statements.js';
 import { listEconomyPolicies } from './policy.js';
 import {
   addComment,
@@ -23,9 +24,17 @@ import {
   saveCaseNote
 } from './research-service.js';
 import {
+  completeAliasPath,
+  completeDayReview,
+  completeStartingAllocation,
+  getOnboarding
+} from './onboarding-service.js';
+import {
   createVenture,
   recordDistribution,
   recordEquityContribution,
+  recordOperatingExpense,
+  recordRestock,
   recordSale
 } from './venture-service.js';
 
@@ -34,6 +43,16 @@ function json(body, status = 200) {
     status,
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
   });
+}
+
+function parsePolicyConfig(value) {
+  try {
+    const parsed = JSON.parse(value ?? '{}');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+  } catch {
+    // Handled by the route's explicit invalid-policy response.
+  }
+  throw new Error('invalid_policy_configuration');
 }
 
 const FORBIDDEN = { error: 'forbidden' };
@@ -59,6 +78,9 @@ async function readJsonBody(request) {
 function ventureErrorResponse(error) {
   if (error?.status === 413) return json({ error: 'payload_too_large' }, 413);
   if (error?.status === 400) return json({ error: 'invalid_json' }, 400);
+  if (error?.status === 409 || error?.message === 'idempotency_conflict') {
+    return json({ error: 'idempotency_conflict' }, 409);
+  }
   if (error instanceof RangeError || error instanceof TypeError) {
     return json({ error: 'validation_failed' }, 400);
   }
@@ -77,7 +99,7 @@ function scopedIdempotencyKey(actor, ventureId, action, key) {
   return [actor.id, ventureId, action, key].map((part) => encodeURIComponent(part)).join(':');
 }
 
-async function listVentures(env) {
+async function listVentures(env, actor) {
   const db = env.DB;
   if (!db) return null;
   const ventures = await db.all(
@@ -93,11 +115,32 @@ async function listVentures(env) {
         WHERE vo.venture_id = ? ORDER BY vo.member_id`,
       [venture.id]
     );
+    venture.currentMemberOwner = owners.some((owner) => owner.memberId === actor?.id);
     venture.owners = owners.map((owner) => ({
       memberId: null,
       alias: owner.alias ?? 'member',
       share: owner.share
     }));
+    const accounts = await db.all(
+      `SELECT a.code, a.category, COALESCE(c.debit_total, 0) AS debit_total,
+              COALESCE(c.credit_total, 0) AS credit_total
+         FROM accounts a LEFT JOIN balance_cache c ON c.account_id = a.id
+        WHERE a.season_id = ? AND a.owner_type = 'venture' AND a.owner_id = ?`,
+      [seasonIdOf(env), venture.id]
+    );
+    const byCode = new Map(accounts.map((account) => [account.code, account]));
+    const balance = (code) => {
+      const account = byCode.get(code);
+      return account ? signedBalance(account.category, account.debit_total, account.credit_total) : 0;
+    };
+    venture.cash = balance('cash');
+    venture.inventory = balance('inventory');
+    venture.revenue = balance('revenue');
+    venture.expenses = ['cogs', 'operating-expenses', 'rent-expenses', 'tax-expenses', 'wage-expenses']
+      .reduce((sum, code) => sum + balance(code), 0);
+    venture.margin = venture.revenue - venture.expenses;
+    venture.contributedCapital = balance('contributed-capital');
+    venture.lowCash = venture.cash <= 0;
   }
   const privacyContext = await loadPrivacyContext(db, seasonIdOf(env));
   return sanitizeClubValue(ventures, privacyContext);
@@ -115,7 +158,7 @@ async function getOwnerFinances(env, ownerId) {
   const db = env.DB;
   if (!db) return null;
   const rows = await db.all(
-    `SELECT a.id AS account_id, a.code, a.category,
+    `SELECT a.id AS account_id, a.code, a.category, a.statement_group AS statement_group,
             COALESCE(c.debit_total, 0) AS debit_total,
             COALESCE(c.credit_total, 0) AS credit_total
        FROM accounts a
@@ -127,10 +170,11 @@ async function getOwnerFinances(env, ownerId) {
     accountId: row.account_id,
     code: row.code,
     category: row.category,
+    statementGroup: row.statement_group,
     balance: signedBalance(row.category, row.debit_total, row.credit_total)
   }));
   const availableCash = accounts
-    .filter((account) => account.category === 'asset')
+    .filter((account) => account.category === 'asset' && (account.code === 'member-cash' || account.statementGroup === 'cash'))
     .reduce((sum, account) => sum + account.balance, 0);
   return { ownerId, availableCash, accounts };
 }
@@ -185,6 +229,36 @@ async function handleAuthRoute(request, env, path) {
   }
 }
 
+async function handleOnboardingRoute(request, env, actor, path) {
+  try {
+    if (path === '/api/sandbox/onboarding' && request.method === 'GET') {
+      return json(await getOnboarding({ db: env.DB, env, actor }));
+    }
+    if (path === '/api/sandbox/onboarding/alias-path' && request.method === 'POST') {
+      const body = await readJsonBody(request);
+      return json(await completeAliasPath({
+        db: env.DB, env, actor, alias: body.alias, path: body.path
+      }), 200);
+    }
+    if (path === '/api/sandbox/onboarding/starting-allocation' && request.method === 'POST') {
+      return json(await completeStartingAllocation({ db: env.DB, env, actor }));
+    }
+    if (path === '/api/sandbox/onboarding/day-review' && request.method === 'POST') {
+      return json(await completeDayReview({ db: env.DB, env, actor }));
+    }
+    return null;
+  } catch (error) {
+    if (error?.status === 403 || /active club membership|season is not active/.test(error?.message ?? '')) {
+      return json(FORBIDDEN, 403);
+    }
+    if (error?.message === 'insufficient_treasury_funds') return json({ error: error.message }, 409);
+    if (error instanceof RangeError || error instanceof TypeError || /first|locked|not_configured|no_active/.test(error?.message ?? '')) {
+      return json({ error: error.message ?? 'validation_failed' }, 400);
+    }
+    throw error;
+  }
+}
+
 export async function handleSandboxApi(request, env, ctx) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
@@ -205,6 +279,11 @@ export async function handleSandboxApi(request, env, ctx) {
   // is denied server-side.
   if (isSuspended(actor) && path !== '/api/sandbox/me') {
     return json({ error: 'account_suspended' }, 403);
+  }
+
+  if (path.startsWith('/api/sandbox/onboarding')) {
+    const response = await handleOnboardingRoute(request, env, actor, path);
+    if (response) return response;
   }
 
   // Administrator account management. Every route here is guarded by a
@@ -250,6 +329,10 @@ export async function handleSandboxApi(request, env, ctx) {
     if (!canReadOwner(actor, owner)) return json(FORBIDDEN, 403);
     const from = url.searchParams.get('from');
     const to = url.searchParams.get('to');
+    if ((from && !Number.isFinite(Date.parse(from))) || (to && !Number.isFinite(Date.parse(to))) ||
+        (from && to && Date.parse(from) > Date.parse(to))) {
+      return json({ error: 'invalid_period' }, 400);
+    }
     const db = env.DB;
     if (!db) return json({ error: 'database_unavailable' }, 503);
     const seasonId = seasonIdOf(env);
@@ -287,20 +370,36 @@ export async function handleSandboxApi(request, env, ctx) {
         ORDER BY je.occurred_at, je.id, jl.id`,
       [seasonId, seasonId, owner, from, from, to, to]
     );
+    const ownerAccountIds = accounts.map((account) => account.accountId);
+    // Compute statements on the server from the authoritative raw lines
+    // before applying the privacy projection. The browser receives totals,
+    // not an editable balance or a client-authored statement.
+    const statements = buildStatements({
+      journalLines: rawLines,
+      ownerAccountIds,
+      period: from || to ? { from, to } : null
+    });
     const privacyContext = await loadPrivacyContext(db, seasonId);
     const lines = pseudonymizeLedgerLines(rawLines, owner, privacyContext);
     return json({
       ownerId: owner,
       period: { from, to },
-      ownerAccountIds: accounts.map((account) => account.accountId),
+      ownerAccountIds,
       accounts,
+      statements,
       lines
     });
   }
 
   if (path === '/api/sandbox/economy/pulse' && request.method === 'GET') {
     if (!canViewAggregate(actor)) return json(FORBIDDEN, 403);
-    const pulse = await getEconomyPulse(env);
+    const from = url.searchParams.get('from');
+    const to = url.searchParams.get('to');
+    if ((from && !Number.isFinite(Date.parse(from))) || (to && !Number.isFinite(Date.parse(to))) ||
+        (from && to && Date.parse(from) > Date.parse(to))) {
+      return json({ error: 'invalid_period' }, 400);
+    }
+    const pulse = await getEconomyPulse(env, { from, to });
     if (!pulse) return json({ error: 'database_unavailable' }, 503);
     return json(pulse);
   }
@@ -313,7 +412,7 @@ export async function handleSandboxApi(request, env, ctx) {
   }
 
   if (path === '/api/sandbox/ventures' && request.method === 'GET') {
-    const ventures = await listVentures(env);
+    const ventures = await listVentures(env, actor);
     if (!ventures) return json({ error: 'database_unavailable' }, 503);
     return json({ ventures });
   }
@@ -332,7 +431,7 @@ export async function handleSandboxApi(request, env, ctx) {
     }
   }
 
-  const ventureAction = path.match(/^\/api\/sandbox\/ventures\/([^/]+)\/(sales|equity|distributions)$/);
+  const ventureAction = path.match(/^\/api\/sandbox\/ventures\/([^/]+)\/(sales|equity|distributions|restock|expenses)$/);
   if (ventureAction && request.method === 'POST') {
     const [, ventureId, action] = ventureAction;
     try {
@@ -353,6 +452,15 @@ export async function handleSandboxApi(request, env, ctx) {
           ...common,
           amount: body.amount,
           ownershipShare: body.ownershipShare
+        });
+      } else if (action === 'restock') {
+        result = await recordRestock({ ...common, amount: body.amount });
+      } else if (action === 'expenses') {
+        result = await recordOperatingExpense({
+          ...common,
+          amount: body.amount,
+          category: body.category,
+          memo: body.memo
         });
       } else {
         result = await recordDistribution({ ...common, amount: body.amount });
@@ -435,13 +543,17 @@ export async function handleSandboxApi(request, env, ctx) {
     if (path === '/api/sandbox/steward/policies' && request.method === 'GET') {
       const db = env.DB;
       if (!db) return json({ error: 'database_unavailable' }, 503);
-      const policies = await listEconomyPolicies(db, seasonIdOf(env));
-      return json({
-        policies: policies.map(({ configJson, ...policy }) => ({
-          ...policy,
-          config: JSON.parse(configJson)
-        }))
-      });
+      try {
+        const policies = await listEconomyPolicies(db, seasonIdOf(env));
+        return json({
+          policies: policies.map(({ configJson, ...policy }) => ({
+            ...policy,
+            config: parsePolicyConfig(configJson)
+          }))
+        });
+      } catch {
+        return json({ error: 'invalid_policy_configuration' }, 500);
+      }
     }
     if (path === '/api/sandbox/steward/audit' && request.method === 'GET') {
       const db = env.DB;

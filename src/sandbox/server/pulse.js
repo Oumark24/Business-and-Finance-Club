@@ -112,22 +112,88 @@ export async function getEconomyStatus(env) {
   };
 }
 
-export async function getEconomyPulse(env) {
+function inPeriod(occurredAt, period) {
+  const timestamp = Date.parse(occurredAt);
+  if (!Number.isFinite(timestamp)) return false;
+  if (period?.from && timestamp < Date.parse(period.from)) return false;
+  if (period?.to && timestamp > Date.parse(period.to)) return false;
+  return true;
+}
+
+function safeTotal(values) {
+  let total = 0;
+  for (const value of values) {
+    total += value;
+    if (!Number.isSafeInteger(total)) throw new RangeError('Aggregate Orb total exceeds safe integer range');
+  }
+  return total;
+}
+
+export async function getEconomyPulse(env, { from = null, to = null } = {}) {
   const db = env.DB;
   if (!db) return null;
   const seasonId = seasonIdOf(env);
   const status = await getEconomyStatus(env);
-  const cashByOwnerType = await db.all(
+  const period = { from, to };
+  const cashByOwnerType = (await db.all(
     `SELECT a.owner_type AS ownerType,
-            COALESCE(SUM(CASE WHEN a.category IN ('asset', 'expense')
-                              THEN c.debit_total - c.credit_total
-                         ELSE c.credit_total - c.debit_total END), 0) AS netCash
+            COALESCE(SUM(c.debit_total - c.credit_total), 0) AS cash
        FROM accounts a
        LEFT JOIN balance_cache c ON c.account_id = a.id
-      WHERE a.season_id = ?
+      WHERE a.season_id = ? AND a.category = 'asset'
+        AND (a.statement_group = 'cash' OR a.code IN ('member-cash', 'treasury-cash', 'cash'))
       GROUP BY a.owner_type`,
     [seasonId]
+  )).map((row) => ({ ownerType: row.ownerType, cash: row.cash, netCash: row.cash }));
+
+  const journalRows = await db.all(
+    `SELECT je.id AS entryId, je.occurred_at AS occurredAt, jl.debit, jl.credit,
+            a.owner_type AS ownerType, a.code, a.category, a.statement_group AS statementGroup
+       FROM journal_entries je
+       JOIN journal_lines jl ON jl.entry_id = je.id
+       JOIN accounts a ON a.id = jl.account_id
+      WHERE je.season_id = ?`,
+    [seasonId]
   );
+  const periodRows = journalRows.filter((row) => inPeriod(row.occurredAt, period));
+  const entryDebits = new Map();
+  for (const row of periodRows) {
+    entryDebits.set(row.entryId, (entryDebits.get(row.entryId) ?? 0) + row.debit);
+  }
+  const isCash = (row) => row.category === 'asset' &&
+    (row.statementGroup === 'cash' || ['member-cash', 'treasury-cash', 'cash'].includes(row.code));
+  const receipts = safeTotal(periodRows.filter((row) => isCash(row)).map((row) => row.debit));
+  const payments = safeTotal(periodRows.filter((row) => isCash(row)).map((row) => row.credit));
+  const cityCollections = safeTotal(periodRows.filter((row) => row.ownerType === 'city' && row.code === 'treasury-cash').map((row) => row.debit));
+  const transactionVolume = safeTotal([...entryDebits.values()]);
+
+  const hasVentures = await hasTable(db, 'ventures');
+  const ventureRows = hasVentures
+    ? await db.all(
+        `SELECT a.category, COALESCE(c.debit_total, 0) AS debit_total, COALESCE(c.credit_total, 0) AS credit_total
+           FROM accounts a LEFT JOIN balance_cache c ON c.account_id = a.id
+          WHERE a.season_id = ? AND a.owner_type = 'venture'`,
+        [seasonId]
+      )
+    : [];
+  const revenue = safeTotal(ventureRows.filter((row) => row.category === 'revenue').map((row) => row.credit_total - row.debit_total));
+  const expenses = safeTotal(ventureRows.filter((row) => row.category === 'expense').map((row) => row.debit_total - row.credit_total));
+  const activeVentures = hasVentures
+    ? await db.get("SELECT COUNT(*) AS count FROM ventures WHERE season_id = ? AND status = 'active'", [seasonId])
+    : { count: 0 };
+  const lowCashVentures = hasVentures
+    ? await db.get(
+        `SELECT COUNT(*) AS count
+           FROM ventures v
+           LEFT JOIN accounts a ON a.season_id = v.season_id AND a.owner_type = 'venture'
+                                AND a.owner_id = v.id AND a.code = 'cash'
+           LEFT JOIN balance_cache c ON c.account_id = a.id
+          WHERE v.season_id = ? AND v.status = 'active'
+            AND COALESCE(c.debit_total - c.credit_total, 0) <= 0`,
+        [seasonId]
+      )
+    : { count: 0 };
+
   return {
     aggregateOnly: true,
     season: status.season,
@@ -136,6 +202,20 @@ export async function getEconomyPulse(env) {
     economyDay: status.clock?.lastCompletedDay ?? 0,
     simulatedDate: status.clock?.lastCompletedAt ?? null,
     latestCompletedDay: status.latestCompletedDay,
-    activePolicyVersion: status.activePolicy?.version ?? null
+    activePolicyVersion: status.activePolicy?.version ?? null,
+    period,
+    transactionVolume,
+    cashFlow: { receipts, payments, netChange: receipts - payments },
+    cityCollections,
+    activeVentures: activeVentures?.count ?? 0,
+    venturePerformance: { revenue, expenses, margin: revenue - expenses },
+    lowCashVentures: { count: lowCashVentures?.count ?? 0, threshold: 0 },
+    openArrears: status.openArrears,
+    moneyFlow: [
+      { label: 'Cash receipts', amount: receipts },
+      { label: 'Cash payments', amount: payments },
+      { label: 'City collections', amount: cityCollections },
+      { label: 'Transaction volume (not money supply)', amount: transactionVolume }
+    ]
   };
 }

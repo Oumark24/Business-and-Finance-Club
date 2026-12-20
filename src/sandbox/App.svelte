@@ -64,6 +64,22 @@
   let resolved = $derived(resolveSandboxRoute({ route: requestedRoute, onboarding }));
   let unlocked = $derived(canAccessSandbox(onboarding));
 
+  function handleHashChange() {
+    if (!window.location.hash.startsWith('#/')) return;
+    const route = window.location.hash.slice(2);
+    if (route) requestedRoute = route;
+  }
+
+  async function loadOnboarding() {
+    if (!realMember && !isDev) return;
+    try {
+      const body = await sandboxFetch('/api/sandbox/onboarding', activeIdentity);
+      onboarding = body;
+    } catch (cause) {
+      onboarding = { ...onboarding, loadError: cause.message ?? 'Onboarding is unavailable.' };
+    }
+  }
+
   onMount(async () => {
     // Deep links from verification/recovery emails arrive as
     // /sandbox/verify-email?token=... or /sandbox/reset-password?token=...
@@ -75,9 +91,8 @@
     } else if (path.includes('reset-password')) {
       requestedRoute = 'reset-password';
       authToken = params.get('token') ?? '';
-    } else if (window.location.hash.startsWith('#/')) {
-      const route = window.location.hash.slice(2);
-      if (route) requestedRoute = route;
+    } else {
+      handleHashChange();
     }
     try {
       const body = await sandboxFetch('/api/sandbox/auth/me', null);
@@ -85,22 +100,35 @@
     } catch {
       realMember = null;
     }
+    await loadOnboarding();
     authLoaded = true;
   });
 
   function selectRoute(route) {
     requestedRoute = route;
+    const hash = `#/${route}`;
+    if (window.location.hash !== hash) window.location.hash = hash;
   }
 
-  function completeStage(stage) {
-    if (!onboarding.completedStages.includes(stage)) {
-      onboarding.completedStages = [...onboarding.completedStages, stage];
-    }
+  async function completeStage(stage, payload = {}) {
+    const endpoints = {
+      'alias-path': '/api/sandbox/onboarding/alias-path',
+      'starting-allocation': '/api/sandbox/onboarding/starting-allocation',
+      'day-review': '/api/sandbox/onboarding/day-review'
+    };
+    const endpoint = endpoints[stage];
+    if (!endpoint) throw new Error('Unknown onboarding stage');
+    const body = await sandboxFetch(endpoint, activeIdentity, { method: 'POST', body: payload });
+    onboarding = body;
+    if (stage === 'alias-path' && realMember) realMember = { ...realMember, alias: body.alias };
+    return body;
   }
 
-  function handleLoggedIn(member) {
+  async function handleLoggedIn(member) {
     realMember = member;
     requestedRoute = 'overview';
+    selectRoute('overview');
+    await loadOnboarding();
   }
 
   async function logout() {
@@ -111,13 +139,16 @@
       // server revokes the session when reachable.
     }
     realMember = null;
-    requestedRoute = 'login';
+    onboarding = { completedStages: [] };
+    selectRoute('login');
   }
 </script>
 
 <svelte:head>
   <title>NYC Economy Sandbox — Business &amp; Finance Club</title>
 </svelte:head>
+
+<svelte:window onhashchange={handleHashChange} />
 
 <div class="sandbox-shell">
   <a class="skip-link" href="#sandbox-main">Skip to content</a>
@@ -229,8 +260,20 @@
   </nav>
 
   <main id="sandbox-main" class="sandbox-main">
-    {#if resolved.route === 'onboarding'}
-      <OnboardingFlow {onboarding} onStageComplete={completeStage} />
+    {#if !authLoaded}
+      <p role="status">Loading your sandbox session…</p>
+    {:else if !realMember && !isDev && !PUBLIC_AUTH_ROUTES.includes(resolved.route)}
+      <section class="auth-page">
+        <h2>Sign in required</h2>
+        <p>The sandbox requires a verified club account.</p>
+        <p>
+          <a href="#/login" onclick={(event) => { event.preventDefault(); selectRoute('login'); }}>Sign in</a>
+          ·
+          <a href="#/register" onclick={(event) => { event.preventDefault(); selectRoute('register'); }}>Create an account</a>
+        </p>
+      </section>
+    {:else if resolved.route === 'onboarding'}
+      <OnboardingFlow {onboarding} identity={activeIdentity} onStageComplete={completeStage} />
     {:else if resolved.route === 'login'}
       <LoginPage onLoggedIn={handleLoggedIn} />
     {:else if resolved.route === 'register'}
@@ -241,16 +284,6 @@
       <ForgotPasswordPage />
     {:else if resolved.route === 'reset-password'}
       <ResetPasswordPage token={authToken} />
-    {:else if !realMember && !isDev}
-      <section class="auth-page">
-        <h2>Sign in required</h2>
-        <p>The sandbox requires a verified club account.</p>
-        <p>
-          <a href="#/login" onclick={(event) => { event.preventDefault(); selectRoute('login'); }}>Sign in</a>
-          ·
-          <a href="#/register" onclick={(event) => { event.preventDefault(); selectRoute('register'); }}>Create an account</a>
-        </p>
-      </section>
     {:else if resolved.route === 'finances'}
       <FinancesPage identity={activeIdentity} />
     {:else if resolved.route === 'market'}

@@ -9,6 +9,9 @@
   let error = $state(null);
   let notes = $state([]);
   let saving = $state(false);
+  let commentBusy = $state(null);
+  let commentError = $state(null);
+  let commentDrafts = $state({});
 
   let draft = $state({ template: 'company-analysis', body: '', ventureId: '' });
 
@@ -50,13 +53,32 @@
       saving = false;
     }
   }
+
+  async function submitComment(noteId) {
+    const body = commentDrafts[noteId]?.trim();
+    if (!body) return;
+    commentBusy = noteId;
+    commentError = null;
+    try {
+      await sandboxFetch(`/api/sandbox/research/notes/${encodeURIComponent(noteId)}/comments`, identity, {
+        method: 'POST',
+        body: { body }
+      });
+      commentDrafts[noteId] = '';
+      await loadNotes();
+    } catch (cause) {
+      commentError = cause.message;
+    } finally {
+      commentBusy = null;
+    }
+  }
 </script>
 
 <section aria-labelledby="research-heading">
   <h2 id="research-heading">Research</h2>
 
-  {#if error}
-    <p role="alert">{error}</p>
+  {#if error || commentError}
+    <p role="alert">{error ?? commentError}</p>
   {/if}
 
   <h3>New case note</h3>
@@ -95,6 +117,10 @@
           <p class="note-meta">
             {note.references.length} cited snapshot(s) · saved {new Date(note.createdAt).toLocaleString('en-US', { timeZone: 'America/New_York' })}
           </p>
+          <details>
+            <summary>Cited snapshots</summary>
+            <pre>{JSON.stringify(note.references, null, 2)}</pre>
+          </details>
           {#if note.comments.length > 0}
             <ul>
               {#each note.comments as comment (comment.id)}
@@ -102,6 +128,15 @@
               {/each}
             </ul>
           {/if}
+          <form class="comment-form" onsubmit={(event) => { event.preventDefault(); submitComment(note.id); }}>
+            <label>
+              Add a club comment
+              <textarea bind:value={commentDrafts[note.id]} maxlength="2000" rows="2"></textarea>
+            </label>
+            <button type="submit" disabled={commentBusy === note.id || !commentDrafts[note.id]?.trim()}>
+              {commentBusy === note.id ? 'Saving…' : 'Add comment'}
+            </button>
+          </form>
         </li>
       {/each}
     </ul>
@@ -138,6 +173,20 @@
     font: inherit;
     cursor: pointer;
     max-width: 10rem;
+  }
+  .comment-form {
+    display: grid;
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+  }
+  .comment-form label {
+    display: grid;
+    gap: 0.25rem;
+  }
+  pre {
+    max-width: 100%;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
   }
   .note-list {
     list-style: none;

@@ -68,3 +68,9 @@ MH Orbs uses a deep navy and gold identity with solid-first surfaces and selecti
 ## Out of scope
 
 The current product does not include a backend, authentication, shared or cross-device state, real identity mapping, real payment or banking, live market data, or custom install promotion. Adding any of these requires a separate, explicit product decision.
+
+## Startover sandbox companion
+
+The separate `/sandbox/` companion is an educational shared-economy simulation, not the approved Pages product above. It uses fictional integer Orbs and a server-backed immutable ledger. Its persistent onboarding, venture flows, financial statements, research snapshots, and aggregate Economy Pulse are intended to teach the learning loop: money moves, the ledger explains why, statements show the result, and members analyze the result.
+
+It does not provide real-money activity, live market data, or automatic approval of sensitive governance actions. Production identity/email policy, steward visibility into individual finances, and teacher/two-person approval rules remain owner decisions. Local tests and builds are not production verification.

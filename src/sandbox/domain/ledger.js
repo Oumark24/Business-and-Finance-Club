@@ -19,6 +19,12 @@ export function validateJournalEntry(entry) {
   requireNonEmptyString(entry.seasonId, 'seasonId');
   requireNonEmptyString(entry.idempotencyKey, 'idempotencyKey');
   requireNonEmptyString(entry.occurredAt, 'occurredAt');
+  if (!Number.isFinite(Date.parse(entry.occurredAt))) {
+    throw new TypeError('Journal entry occurredAt must be a valid timestamp');
+  }
+  if (typeof entry.memo === 'string' && entry.memo.length > 500) {
+    throw new TypeError('Journal entry memo must be at most 500 characters');
+  }
   if (!Array.isArray(entry.lines) || entry.lines.length === 0) {
     throw new TypeError('Journal entry must contain at least one line');
   }
@@ -30,6 +36,9 @@ export function validateJournalEntry(entry) {
       throw new TypeError(`Journal line ${index + 1} must be an object`);
     }
     requireNonEmptyString(line.accountId, `lines[${index}].accountId`);
+    if (typeof line.description === 'string' && line.description.length > 500) {
+      throw new TypeError(`Journal line ${index + 1} description must be at most 500 characters`);
+    }
     const debit = assertOrbAmount(line.debit ?? 0);
     const credit = assertOrbAmount(line.credit ?? 0);
     const hasDebit = debit > 0;

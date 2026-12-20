@@ -191,12 +191,33 @@ export async function postOrbSupplyAdjustment({
     { additionalStatements: [eventStatement, auditStatement] }
   );
 
-  // A duplicate means another request already won the journal idempotency
-  // race. Its companion statements were rolled back with this request, so
-  // repair only missing metadata with idempotent inserts.
+  // A duplicate may repair only missing companion metadata when the existing
+  // records prove the same operation. Never attach a loser's day, policy,
+  // amount, or actor payload to the winner's journal entry.
   if (result.status === 'duplicate') {
+    const existingEvent = await db.get('SELECT * FROM engine_events WHERE idempotency_key = ?', [idempotencyKey]);
+    const expectedRule = type === 'issuance' ? 'audited-issuance' : 'audited-destruction';
+    if (existingEvent && (
+      (existingEvent.journal_entry_id && existingEvent.journal_entry_id !== result.entryId) ||
+      existingEvent.day !== day || existingEvent.rule !== expectedRule ||
+      existingEvent.event_type !== type || existingEvent.amount !== quantity ||
+      existingEvent.policy_version_id !== policy.id ||
+      existingEvent.debit_account_id !== lines[0].accountId ||
+      existingEvent.credit_account_id !== lines[1].accountId
+    )) {
+      const error = new Error('idempotency_conflict');
+      error.status = 409;
+      throw error;
+    }
+    const expectedDetail = JSON.stringify({ amount: quantity, policyVersionId: policy.id, day });
+    const existingAudit = await db.get('SELECT * FROM steward_actions WHERE id = ?', [auditId]);
+    if (existingAudit && (existingAudit.action !== (type === 'issuance' ? 'orb_issuance' : 'orb_destruction') || existingAudit.detail_json !== expectedDetail)) {
+      const error = new Error('idempotency_conflict');
+      error.status = 409;
+      throw error;
+    }
     await db.batch([
-      { ...eventStatement, params: [eventId, seasonId, day, type === 'issuance' ? 'audited-issuance' : 'audited-destruction', 'city-treasury', idempotencyKey, type, quantity, result.entryId ?? entryId, policy.id, lines[0].accountId, lines[1].accountId, occurredAt] },
+      { ...eventStatement, params: [eventId, seasonId, day, expectedRule, 'city-treasury', idempotencyKey, type, quantity, result.entryId ?? entryId, policy.id, lines[0].accountId, lines[1].accountId, occurredAt] },
       auditStatement
     ]);
   }

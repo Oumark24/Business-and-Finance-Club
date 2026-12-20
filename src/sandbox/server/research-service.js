@@ -13,6 +13,15 @@ function nowIso() {
   return new Date().toISOString();
 }
 
+function parseDetail(value) {
+  if (!value) return {};
+  try {
+    return JSON.parse(value);
+  } catch {
+    return { invalidJson: true };
+  }
+}
+
 async function requireMember(db, seasonId, memberId) {
   const membership = await db.get(
     "SELECT * FROM memberships WHERE member_id = ? AND season_id = ? AND status = 'active'",
@@ -225,6 +234,7 @@ export async function listStewardActions(db, seasonId) {
        FROM steward_actions s LEFT JOIN members m ON m.id = s.actor_id WHERE s.season_id = ? ORDER BY s.created_at`,
     [seasonId]
   );
+  for (const row of rows) row.detail = parseDetail(row.detail);
   const privacyContext = await loadPrivacyContext(db, seasonId);
   return sanitizeClubValue(rows, privacyContext);
 }

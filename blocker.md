@@ -31,3 +31,13 @@ GitHub Pages does not apply repository-configured custom response headers. The l
 ## Not real financial activity
 
 Balances, prices, jobs, rent, taxes, investments, and business results are fictional. The app does not process payments, connect to a bank or brokerage, fetch live market data, or provide financial advice.
+
+## NYC Economy Sandbox companion limits
+
+- Hosted Phase 4 run `50573217397` remains unresolved: 588 tests ran with three browser/onboarding failures. It was not manually rerun during the Phases 5–8 mission and must not be described as passed.
+- Migrations `0009_sandbox_financial_integrity.sql`, `0010_sandbox_onboarding.sql`, and `0011_sandbox_audit_integrity.sql` are local files only; no production D1 migration has been applied.
+- No deployed Worker, D1, Cron, email provider, or production identity flow has been verified. Local SQLite and Miniflare/workerd checks are not production proof.
+- The authorized reversal service exists, but no public reversal route is enabled while the owner’s sensitive-operation approval matrix is undecided. Season reset/close, policy mutation, balance adjustment, and approval-dependent operations remain disabled.
+- Owner decisions still required: school-email versus any invited email; whether stewards may see individual member finances; and which actions require teacher or second-person approval.
+- Configurable starting-path defaults in `src/sandbox/server/initialization.js` require season review before live use. Baseline City Market demand remains disabled because it is not implemented.
+- Browser/preview and physical assistive-technology coverage must be recorded separately; no physical-device or screen-reader certification is claimed.

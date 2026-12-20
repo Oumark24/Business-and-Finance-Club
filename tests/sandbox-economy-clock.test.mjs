@@ -239,13 +239,25 @@ test('policy changes apply only after the current day boundary', async (t) => {
     SELECT je.id, jl.debit
       FROM journal_entries je JOIN journal_lines jl ON jl.entry_id = je.id
      WHERE je.idempotency_key LIKE '%:wage:%' AND jl.debit > 0
+       AND jl.account_id = 'acc-member-cash'
      ORDER BY je.idempotency_key
   `);
   assert.deepEqual(
     wageAmounts.map((row) => row.debit),
     [100, 200],
-    'day 1 keeps policy v1 wage; day 2 uses policy v2'
+    'day 1 keeps policy v1 member wage; day 2 uses policy v2'
   );
+  const cityWageAmounts = db.all(`
+    SELECT jl.debit
+      FROM journal_entries je
+      JOIN journal_lines jl ON jl.entry_id = je.id
+      JOIN accounts a ON a.id = jl.account_id
+     WHERE je.idempotency_key LIKE '%:wage:%'
+       AND a.owner_type = 'city' AND a.code = 'operating-expenses'
+     ORDER BY je.idempotency_key
+  `);
+  assert.deepEqual(cityWageAmounts.map((row) => row.debit), [100, 200],
+    'each wage also records the equal city expense side');
 });
 
 test('keeps issuance destruction and circulation identity reconciled', async (t) => {

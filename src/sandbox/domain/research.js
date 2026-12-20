@@ -14,7 +14,10 @@ export const NOTE_TEMPLATES = [
 export const REFERENCE_TYPES = ['venture', 'statement', 'transaction', 'indicator'];
 
 function validIsoOrNull(value) {
-  return value === null || value === undefined || !Number.isNaN(Date.parse(value));
+  if (value === null || value === undefined) return true;
+  if (typeof value !== 'string') return false;
+  const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+  return iso.test(value) && Number.isFinite(Date.parse(value));
 }
 
 export function validateCaseNote(input) {
@@ -29,6 +32,9 @@ export function validateCaseNote(input) {
     if (typeof period !== 'object') throw new TypeError('period must be an object or null');
     if (!validIsoOrNull(period.from) || !validIsoOrNull(period.to)) {
       throw new TypeError('period from/to must be ISO timestamps or null');
+    }
+    if (period.from && period.to && Date.parse(period.from) > Date.parse(period.to)) {
+      throw new RangeError('period from must not be after period to');
     }
   }
   if (!Array.isArray(input.references) || input.references.length === 0 || input.references.length > 10) {

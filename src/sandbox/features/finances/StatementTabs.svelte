@@ -9,17 +9,28 @@
     { id: 'balance', label: 'Balance Sheet' }
   ];
   let activeTab = $state('income');
+
+  function tabKeydown(event, index) {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 :
+      (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+    activeTab = tabs[next].id;
+    document.getElementById(`tab-${activeTab}`)?.focus();
+  }
 </script>
 
 <div class="statement-tabs">
   <div role="tablist" aria-label="Financial statements">
-    {#each tabs as tab (tab.id)}
+    {#each tabs as tab, index (tab.id)}
       <button
         type="button"
         role="tab"
         id="tab-{tab.id}"
         aria-selected={activeTab === tab.id}
         aria-controls="panel-{tab.id}"
+        tabindex={activeTab === tab.id ? 0 : -1}
+        onkeydown={(event) => tabKeydown(event, index)}
         onclick={() => (activeTab = tab.id)}
       >
         {tab.label}
@@ -32,6 +43,7 @@
       <h3>Income Statement</h3>
       <dl class="statement-grid">
         <dt>Revenue</dt><dd class="amount">{formatOrbs(statements.incomeStatement.revenue)}</dd>
+        <dt>Investment distribution income</dt><dd class="amount">{formatOrbs(statements.incomeStatement.investmentIncome ?? 0)}</dd>
         <dt>Cost of goods sold</dt><dd class="amount">{formatOrbs(-statements.incomeStatement.cogs)}</dd>
         <dt>Operating expenses</dt><dd class="amount">{formatOrbs(-statements.incomeStatement.operatingExpenses)}</dd>
         <dt>Taxes</dt><dd class="amount">{formatOrbs(-statements.incomeStatement.taxes)}</dd>

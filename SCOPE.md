@@ -118,8 +118,10 @@ The roster and insights are not secure authorization and are not shared across d
 The `Startover` branch additionally contains the NYC Economy Sandbox
 companion under `/sandbox/` (see `README.md` and
 `docs/sandbox-implementation-notes.md`). It is an isolated educational
-simulation with simulated Orbs and synthetic test identities only. It does
-not change the approved Pages product, its routes, or its artifact contract,
-and none of the boundaries above are relaxed by it: no real identity
-mapping, no real money, no live data, and no production deployment without
-separate owner approval.
+simulation with simulated Orbs, a Worker/D1-backed ledger, persistent
+onboarding, ventures, research, and aggregate stewardship. Synthetic test
+identities are confined to tests and explicitly enabled local development;
+production identity and email policy still require owner approval. It does
+not change the approved Pages product, its routes, or its artifact contract.
+No real money, live market data, production migration, deployment, or
+unapproved sensitive operation is included.

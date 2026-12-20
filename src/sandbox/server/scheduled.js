@@ -7,6 +7,7 @@ import { createDailyEvents } from '../domain/economic-events.js';
 import { dueSimulationDays } from '../domain/economy-clock.js';
 import { postJournalEntry } from './ledger-service.js';
 import { getSupplyProjection } from './supply.js';
+import { ensureAccount } from './accounts.js';
 
 const DEFAULT_MAX_DAYS_PER_TICK = 30;
 const STALE_CLAIM_MS = 15 * 60 * 1000;
@@ -28,6 +29,33 @@ async function getAccounts(db, seasonId) {
     throw new Error(`Season ${seasonId} is missing treasury-cash or orb-control accounts`);
   }
   return { treasuryCash, orbControl };
+}
+
+async function ensureEconomyAccounts(db, seasonId, members, accounts) {
+  const cityOwner = `city:${seasonId}:treasury`;
+  const cityIncome = await ensureAccount(db, {
+    seasonId, ownerType: 'city', ownerId: cityOwner, code: 'income',
+    name: 'City Income', category: 'revenue', statementGroup: 'revenue'
+  });
+  const cityExpense = await ensureAccount(db, {
+    seasonId, ownerType: 'city', ownerId: cityOwner, code: 'operating-expenses',
+    name: 'City Operating Expenses', category: 'expense', statementGroup: 'operating'
+  });
+  accounts.incomeAccountId = cityIncome.id;
+  accounts.expenseAccountId = cityExpense.id;
+
+  for (const member of members) {
+    const base = { seasonId, ownerType: 'member', ownerId: member.id };
+    const income = await ensureAccount(db, { ...base, code: 'income', name: 'Member Income', category: 'revenue', statementGroup: 'revenue' });
+    const living = await ensureAccount(db, { ...base, code: 'living-expenses', name: 'Living Expenses', category: 'expense', statementGroup: 'operating' });
+    const rent = await ensureAccount(db, { ...base, code: 'rent-expenses', name: 'Rent Expenses', category: 'expense', statementGroup: 'operating' });
+    const tax = await ensureAccount(db, { ...base, code: 'tax-expenses', name: 'Tax Expenses', category: 'expense', statementGroup: 'tax' });
+    member.incomeAccountId = income.id;
+    member.livingExpenseAccountId = living.id;
+    member.rentExpenseAccountId = rent.id;
+    member.taxExpenseAccountId = tax.id;
+  }
+  return { members, accounts };
 }
 
 async function getMembers(db, seasonId) {
@@ -164,7 +192,14 @@ async function postEvent(db, event, occurredAt) {
   const existing = await db.get('SELECT status FROM engine_events WHERE idempotency_key = ?', [event.key]);
   if (existing?.status === 'posted') {
     const entry = await db.get('SELECT id FROM journal_entries WHERE idempotency_key = ?', [event.key]);
-    if (entry) await db.batch([settlementStatement(event, entry.id, occurredAt)]);
+    const eventRow = await db.get('SELECT * FROM engine_events WHERE idempotency_key = ?', [event.key]);
+    if (!entry || !eventRow?.journal_entry_id || eventRow.journal_entry_id !== entry.id ||
+        eventRow.day !== event.day || eventRow.amount !== event.amount) {
+      const error = new Error('posted_event_metadata_conflict');
+      error.status = 409;
+      throw error;
+    }
+    await db.batch([settlementStatement(event, entry.id, occurredAt)]);
     return 'duplicate';
   }
 
@@ -181,7 +216,7 @@ async function postEvent(db, event, occurredAt) {
     idempotencyKey: event.key,
     memo: event.description,
     occurredAt,
-    lines: [
+    lines: event.lines ?? [
       { accountId: event.debitAccountId, description: event.description, debit: event.amount, credit: 0 },
       { accountId: event.creditAccountId, description: event.description, debit: 0, credit: event.amount }
     ]
@@ -317,8 +352,16 @@ async function processDay({ db, season, period, policy, members, accounts, nowUt
   let eventsPosted = 0;
   let eventsArrears = 0;
   try {
+    await ensureEconomyAccounts(db, season.id, members, accounts);
     const config = { ...policy, config: JSON.parse(policy.config_json) };
-    const seasonRef = { id: season.id, accounts: { treasuryCash: accounts.treasuryCash.id } };
+    const seasonRef = {
+      id: season.id,
+      accounts: {
+        treasuryCash: accounts.treasuryCash.id,
+        incomeAccountId: accounts.incomeAccountId,
+        expenseAccountId: accounts.expenseAccountId
+      }
+    };
     const events = createDailyEvents({ season: seasonRef, policyVersion: config, day: period.day, members });
     for (const event of events) {
       const status = await postEvent(db, event, period.endUtc);
@@ -358,7 +401,7 @@ async function processDay({ db, season, period, policy, members, accounts, nowUt
   }
 }
 
-async function retryOpenArrears(db, seasonId, nowUtc) {
+async function retryOpenArrears(db, seasonId, nowUtc, { members = [], accounts = null } = {}) {
   const rows = await db.all(
     `SELECT e.*, a.id AS arrears_id, a.debtor_type, a.debtor_id, a.creditor_type, a.creditor_id,
             a.status AS arrears_status
@@ -393,6 +436,29 @@ async function retryOpenArrears(db, seasonId, nowUtc) {
       description: `${row.rule} for ${row.entity_id} on simulated day ${row.day}`
     };
     try {
+      // Arrears rows store the primary cash accounts, not the full journal
+      // lines. Recreate the locked-policy event so retries use the same
+      // member-income/expense and city-side lines as the original design.
+      if (accounts) {
+        const policy = await db.get('SELECT * FROM policy_versions WHERE id = ?', [row.policy_version_id]);
+        if (policy) {
+          const generated = createDailyEvents({
+            season: {
+              id: seasonId,
+              accounts: {
+                treasuryCash: accounts.treasuryCash.id,
+                incomeAccountId: accounts.incomeAccountId,
+                expenseAccountId: accounts.expenseAccountId
+              }
+            },
+            policyVersion: { ...policy, config: JSON.parse(policy.config_json) },
+            day: row.day,
+            members
+          });
+          const original = generated.find((candidate) => candidate.key === row.idempotency_key);
+          if (original?.lines) event.lines = original.lines;
+        }
+      }
       await postEvent(db, event, nowUtc);
       const arrears = await db.get('SELECT status FROM arrears WHERE id = ?', [row.arrears_id]);
       if (arrears?.status === 'settled') settled += 1;
@@ -411,8 +477,9 @@ async function runSeasonTick({ db, season, nowUtc, maxDaysPerTick }) {
   }
 
   const accounts = await getAccounts(db, season.id);
-  const arrearsRetry = await retryOpenArrears(db, season.id, nowUtc);
   const { members, setupIssues } = await getMembers(db, season.id);
+  await ensureEconomyAccounts(db, season.id, members, accounts);
+  const arrearsRetry = await retryOpenArrears(db, season.id, nowUtc, { members, accounts });
   let currentDay = clock.last_completed_day;
   let currentAt = clock.last_completed_at;
   let daysProcessed = 0;

@@ -56,18 +56,44 @@ function seedVentureFixture(db, { seasonId = 'season-1', ventureId = 'v-shared',
     INSERT OR IGNORE INTO accounts (id, season_id, owner_type, owner_id, code, name, category, statement_group)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `);
+  const control = accountId('city', 'city-treasury', 'orb-control');
+  const capital = accountId('venture', ventureId, 'contributed-capital');
   const accounts = [
     [accountId('member', 'member-alice', 'member-cash'), seasonId, 'member', 'member-alice', 'member-cash', 'Alice Cash', 'asset', 'cash'],
     [accountId('member', 'member-bob', 'member-cash'), seasonId, 'member', 'member-bob', 'member-cash', 'Bob Cash', 'asset', 'cash'],
     [accountId('venture', ventureId, 'cash'), seasonId, 'venture', ventureId, 'cash', 'Venture Cash', 'asset', 'cash'],
-    [accountId('venture', ventureId, 'inventory'), seasonId, 'venture', ventureId, 'inventory', 'Inventory', 'asset', 'inventory']
+    [accountId('venture', ventureId, 'inventory'), seasonId, 'venture', ventureId, 'inventory', 'Inventory', 'asset', 'inventory'],
+    [control, seasonId, 'city', 'city-treasury', 'orb-control', 'Orb Control', 'equity', 'currency_control'],
+    [capital, seasonId, 'venture', ventureId, 'contributed-capital', 'Contributed Capital', 'equity', 'contribution']
   ];
   for (const account of accounts) insertAccount.run(...account);
 
-  const insertCache = db.sqlite.prepare(`
-    INSERT OR IGNORE INTO balance_cache (account_id, debit_total, credit_total) VALUES (?, 1000, 0)
+  const insertEntry = db.sqlite.prepare(`
+    INSERT INTO journal_entries (id, season_id, idempotency_key, memo, occurred_at, created_at)
+    VALUES (?, ?, ?, 'Fixture funding', ?, ?)
   `);
-  for (const account of accounts) insertCache.run(account[0]);
+  const insertLine = db.sqlite.prepare(`
+    INSERT INTO journal_lines (id, entry_id, account_id, debit, credit) VALUES (?, ?, ?, ?, ?)
+  `);
+  const postFixture = (suffix, lines) => {
+    const id = `fixture:${seasonId}:${suffix}`;
+    insertEntry.run(id, seasonId, id, T0, T0);
+    lines.forEach(([account, debit, credit], index) => insertLine.run(`${id}:line:${index + 1}`, id, account, debit, credit));
+  };
+  postFixture('alice', [[accountId('member', 'member-alice', 'member-cash'), 1000, 0], [control, 0, 1000]]);
+  postFixture('bob', [[accountId('member', 'member-bob', 'member-cash'), 1000, 0], [control, 0, 1000]]);
+  postFixture('inventory', [[accountId('venture', ventureId, 'inventory'), 1000, 0], [control, 0, 1000]]);
+  postFixture('capital', [[accountId('venture', ventureId, 'cash'), 1000, 0], [capital, 0, 1000]]);
+
+  const setCache = db.sqlite.prepare(`
+    INSERT OR REPLACE INTO balance_cache (account_id, debit_total, credit_total) VALUES (?, ?, ?)
+  `);
+  setCache.run(accountId('member', 'member-alice', 'member-cash'), 1000, 0);
+  setCache.run(accountId('member', 'member-bob', 'member-cash'), 1000, 0);
+  setCache.run(accountId('venture', ventureId, 'cash'), 1000, 0);
+  setCache.run(accountId('venture', ventureId, 'inventory'), 1000, 0);
+  setCache.run(capital, 0, 1000);
+  setCache.run(control, 0, 3000);
 }
 
 async function seedParticipationEntry(db) {
