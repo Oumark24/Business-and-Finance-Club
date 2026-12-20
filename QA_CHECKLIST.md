@@ -162,3 +162,34 @@ Not yet verified (recorded honestly, not claimed):
 - Actual email delivery remains untested without provider credentials; provider failures are handled explicitly and never reported as successful delivery.
 - PBKDF2 target-plan CPU viability remains unverified; the password-hashing default was not changed.
 - No deployment or Cloudflare resource changes were made.
+
+---
+
+## Sandbox Startover — shared economy engine (Phase 4)
+
+Code verification commit: `3074429` (branch `Startover`; `main` untouched).
+A documentation-only QA follow-up does not change application code.
+
+- Targeted local regression command covering economy clock, engine reliability,
+  policy, API, Worker, and stewardship suites — **40 passed, 0 failed**.
+- `npx @sveltejs/mcp svelte-autofixer src/sandbox/pages/EconomyPage.svelte
+  --svelte-version 5.58.0` — zero issues.
+- GitHub Actions run `50571964359` for `3074429` — **584 tests, 584 passed,
+  0 failed**. The run also passed `npm run verify:build`,
+  `npm run build:cloudflare`, and `npm run check:sandbox-artifact`.
+  https://github.com/Oumark24/Business-and-Finance-Club/actions/runs/50571964359
+- The hosted suite includes `actual D1 applies engine migrations and completes
+  a scheduled tick`, using local Miniflare/workerd and the real D1 adapter.
+- `git diff --check` — clean.
+
+Not yet verified or intentionally deferred:
+
+- No deployed production Cloudflare Worker/D1/Cron test or production migration
+  was performed. Local Miniflare D1 verification is not a deployed-plan claim.
+- A deployment-time hourly Cron trigger and `SANDBOX_MAX_CATCH_UP_DAYS` setting
+  still require owner-approved Cloudflare configuration.
+- Policy and supply-adjustment mutation HTTP routes remain disabled pending the
+  owner’s approval matrix; authorized server services and read-only policy
+  history are implemented and tested.
+- Baseline City Market demand and automatic member starting allocations remain
+  off; onboarding must supply member path/cash setup before participation.
