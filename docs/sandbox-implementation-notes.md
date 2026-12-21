@@ -40,9 +40,11 @@ during implementation, with evidence.
 | Extra `src/sandbox/server/d1.js` | D1 adapter implementing the db port (`batch`/`get`/`all`); local tests use the node:sqlite adapter in `tests/sandbox-test-db.mjs` with the same port. |
 | Extra `src/sandbox/server/pulse.js` | Aggregate-only Economy Pulse projection shared by `api.js` and research snapshots (extracted from `api.js`). |
 | Extra `tests/sandbox-test-db.mjs` | Shared SQLite test runtime (not matched by the `*.test.mjs` glob, so it is not executed as a test). |
-| `migrations/0001_sandbox_core.sql` | As planned, plus two pre-deployment refinements (no D1 database exists yet): account-code uniqueness scoped per owner (`UNIQUE(season_id, owner_type, owner_id, code)`) and a `statement_group` column driving statement projections. Members table intentionally has no email column (identity/email policy stays an open owner decision). |
+| `migrations/0001_sandbox_core.sql` | As planned, plus two refinements made before any D1 database existed: account-code uniqueness scoped per owner (`UNIQUE(season_id, owner_type, owner_id, code)`) and a `statement_group` column driving statement projections. Members table intentionally has no email column (identity/email policy stays an open owner decision). |
 | `migrations/0002/0003/0004` | As planned (economy clock; ventures; research/stewardship). |
 | `vite.cloudflare.config.js` | See plugin findings below. |
+| `cloudflare.config.ts` | Dedicated non-production development Worker/D1 configuration; see `docs/sandbox-development.md`. |
+| `scripts/sandbox-dev-bootstrap.mjs` | Guarded, idempotent development bootstrap using the existing initialization service and synthetic member rows only. |
 | `scripts/check-build-artifact.mjs` | Added `validateSandboxArtifact` and a `--sandbox` CLI mode; existing Pages validation behavior is unchanged. |
 | `package.json` | Added devDependency `@cloudflare/vite-plugin` and scripts `build:cloudflare`, `check:sandbox-artifact`. All existing scripts kept byte-identical. |
 | `QA_CHECKLIST.md` | Sandbox section appended; historic content untouched. |
@@ -54,7 +56,8 @@ during implementation, with evidence.
   `^7.0.0 || ^8.0.0`, so the official integration supports Vite 8. No
   framework migration was needed and no Wrangler CLI workflow was introduced
   (the plugin is used as a library; Cloudflare project operations remain with
-  the `cf` CLI, which is installed but was not used to create any resource).
+  the `cf` CLI, which created only the dedicated non-production development
+  D1 described in `docs/sandbox-development.md`).
 - The Worker entry is connected through the plugin `config` callback using
   the `entrypoint` key. The config schema rejects `main`
   ("Unrecognized key: main").
@@ -107,13 +110,16 @@ during implementation, with evidence.
 3. The approval matrix for sensitive operations (all such operations remain
    disabled).
 
-## Cloudflare setup still awaiting owner approval
+## Cloudflare development resources
 
-No Cloudflare Access applications/policies, D1 databases, Workers, domains,
-secrets, paid resources, or production deployments were created. Before any
-remote setup, use `cf` to identify exact resources, limits, and cost
-implications for approval. Local code, migrations, tests, and non-secret
-configuration only were implemented.
+A dedicated non-production D1, `nyc-economy-sandbox-dev`
+(`db10f037-4ee4-4c5d-ab01-18fea657e3a5`), was created in the selected
+development account and migrated through `0013`. No development Worker was
+deployed, no public URL or DNS change was made, and no production database,
+Worker, secret, paid resource, or production migration was created or changed.
+The existing `mh-orbs-club` Worker was left untouched. See
+`docs/sandbox-development.md` for startup, bootstrap, reset, and the remaining
+real-authentication multi-device blocker.
 
 ## Authentication & account management (Startover)
 
@@ -232,6 +238,7 @@ configuration only were implemented.
   as aggregate `memberSetupIssues`; they are not silently processed and do not
   halt other complete members or seasons. Onboarding must complete that setup
   before those members participate.
-- A Cloudflare Cron trigger still must be configured at deployment to invoke
-  `worker.js#scheduled` at least hourly. No Cron, D1 database, Worker, domain,
-  secret, or production resource was created or changed in this branch work.
+- The dedicated development config declares an hourly trigger for
+  `worker.js#scheduled`, but no deployed Cron has been verified. The dedicated
+  development D1 was created and migrated; no production Cron, Worker, domain,
+  secret, or production resource was created or changed.

@@ -4,6 +4,9 @@
 .env
 .env.*
 !.env.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
 
 # Dependencies and local logs
 node_modules/
@@ -21,5 +24,6 @@ dist/
 dist-cloudflare/
 .cloudflare/output/
 .cloudflare/state/
+.cloudflare/types/
 coverage/
 public/icons/

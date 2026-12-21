@@ -28,8 +28,10 @@ export default defineConfig({
         ...loaded,
         worker: {
           ...loaded.worker,
-          name: 'nyc-economy-sandbox',
-          entrypoint: 'src/sandbox/worker.js'
+          // cloudflare.config.ts is the single source for the dedicated
+          // development Worker name, entrypoint, bindings, and triggers.
+          name: loaded.worker?.name ?? 'nyc-economy-sandbox-dev',
+          entrypoint: loaded.worker?.entrypoint ?? 'src/sandbox/worker.js'
         }
       })
     })

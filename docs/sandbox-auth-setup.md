@@ -2,8 +2,10 @@
 
 This document describes the authentication system on the `Startover` branch
 (migrations `0005_sandbox_identity.sql`,
-`0006_sandbox_auth_redemption.sql`, and `0007_sandbox_verification_lock.sql`). It covers configuration only; no
-Cloudflare resources, secrets, or production deployments were created.
+`0006_sandbox_auth_redemption.sql`, and `0007_sandbox_verification_lock.sql`).
+A dedicated non-production development D1 has since been provisioned; see
+`docs/sandbox-development.md`. No secrets, real email delivery, public Worker,
+or production deployment was created.
 
 ## Architecture summary
 
@@ -176,5 +178,6 @@ Admin (role `admin`): `GET /api/sandbox/admin/members`,
 - Real Worker CPU viability of PBKDF2 is unverified; use the benchmark and a
   target-runtime measurement before deployment.
 - Actual email delivery has not been tested without a configured provider.
-- No deployment or Cloudflare resource changes were made; these await separate
-  owner approval.
+- The dedicated development D1 is provisioned and migrated, but no Worker is
+  deployed. Real multi-device authentication and any public endpoint still
+  require separate owner approval; see `docs/sandbox-development.md`.
