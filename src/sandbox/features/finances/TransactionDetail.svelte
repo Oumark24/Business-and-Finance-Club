@@ -9,7 +9,7 @@
 </script>
 
 {#if transaction}
-  <section aria-labelledby="transaction-detail-heading">
+  <section class="panel" aria-labelledby="transaction-detail-heading">
     <h3 id="transaction-detail-heading">Transaction detail</h3>
     <dl class="statement-grid">
       <dt>Entry</dt><dd>{transaction.entryId}</dd>
@@ -43,36 +43,3 @@
 {:else}
   <p role="status">Select a transaction to see its journal lines.</p>
 {/if}
-
-<style>
-  .statement-grid {
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: 0.35rem 1rem;
-  }
-  .statement-grid dd {
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-  .table-wrap {
-    max-width: 100%;
-    overflow-x: auto;
-  }
-  table {
-    border-collapse: collapse;
-    width: 100%;
-  }
-  th,
-  td {
-    text-align: left;
-    padding: 0.25rem 0.5rem;
-    border-bottom: 1px solid var(--sandbox-raised);
-    overflow-wrap: anywhere;
-  }
-  td.amount,
-  th:nth-child(3),
-  th:nth-child(4) {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-</style>

@@ -1,6 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { formatOrbs, sandboxFetch } from '../api-client.js';
+  import PageHeading from '../components/PageHeading.svelte';
 
   let { identity } = $props();
 
@@ -41,8 +42,14 @@
   });
 </script>
 
-<section aria-labelledby="steward-heading">
-  <h2 id="steward-heading">Steward Room</h2>
+<section class="portal-page" aria-labelledby="steward-heading">
+  <PageHeading
+    id="steward-heading"
+    kicker="Steward Room · restricted"
+    title="Steward Room"
+    subtitle="Aggregate-only club oversight for authorized stewards and teachers."
+    status="Restricted"
+  />
 
   {#if !isSteward}
     <p role="alert">Access restricted to stewards and teachers. This destination is not part of member navigation.</p>
@@ -61,7 +68,7 @@
       <p class="aggregate-note">
         Snapshot metrics are point-in-time readings; period metrics cover all posted history.
       </p>
-      <dl class="pulse-grid">
+      <dl class="pulse-grid panel">
         <dt>Outstanding Orbs <span class="scope-tag">snapshot</span></dt><dd class="amount">{formatOrbs(pulse.supply.outstandingOrbs)}</dd>
         <dt>Opening supply <span class="scope-tag">snapshot</span></dt><dd class="amount">{formatOrbs(pulse.supply.opening)}</dd>
         <dt>Transaction volume <span class="scope-tag">period</span></dt><dd class="amount">{formatOrbs(pulse.transactionVolume)}</dd>
@@ -96,31 +103,3 @@
     {/if}
   {/if}
 </section>
-
-<style>
-  .pulse-grid {
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: 0.35rem 1rem;
-  }
-  .pulse-grid dd {
-    margin: 0;
-    text-align: right;
-  }
-  .amount {
-    font-variant-numeric: tabular-nums;
-  }
-  .aggregate-note {
-    color: var(--sandbox-muted);
-    font-size: 0.85rem;
-  }
-  .scope-tag {
-    font-size: 0.7rem;
-    color: var(--sandbox-muted);
-    border: 1px solid var(--sandbox-muted);
-    border-radius: 4px;
-    padding: 0 0.25rem;
-    margin-left: 0.25rem;
-    vertical-align: middle;
-  }
-</style>

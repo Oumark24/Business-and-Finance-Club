@@ -4,6 +4,7 @@
   import { formatOrbs, sandboxFetch } from '../api-client.js';
   import StatementTabs from '../features/finances/StatementTabs.svelte';
   import TransactionDetail from '../features/finances/TransactionDetail.svelte';
+  import PageHeading from '../components/PageHeading.svelte';
 
   let { identity } = $props();
 
@@ -78,8 +79,14 @@
   onMount(loadLedger);
 </script>
 
-<section aria-labelledby="finances-heading">
-  <h2 id="finances-heading">My Finances</h2>
+<section class="portal-page" aria-labelledby="finances-heading">
+  <PageHeading
+    id="finances-heading"
+    kicker="Personal finance · private"
+    title="My Finances"
+    subtitle="Statements and transaction details derived from your posted journal lines."
+    status="Private"
+  />
 
   {#if loading}
     <p role="status">Loading your finances…</p>
@@ -87,7 +94,7 @@
     <p role="alert">Could not load your finances: {error}</p>
     <button type="button" onclick={loadLedger}>Try again</button>
   {:else if ledger}
-    <div class="period-selector">
+    <div class="period-selector panel">
       <label>
         From
         <input type="date" bind:value={periodFrom} onchange={loadLedger} />
@@ -129,46 +136,3 @@
     {/if}
   {/if}
 </section>
-
-<style>
-  .period-selector {
-    display: flex;
-    gap: 1rem;
-    flex-wrap: wrap;
-    margin-bottom: 1rem;
-    align-items: end;
-  }
-  .period-selector label {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-    font-size: 0.85rem;
-    color: var(--sandbox-muted);
-  }
-  .period-selector input {
-    background: var(--sandbox-raised);
-    color: var(--sandbox-text);
-    border: 1px solid var(--sandbox-muted);
-    border-radius: 8px;
-    padding: 0.35rem 0.5rem;
-    font: inherit;
-  }
-  .transaction-list {
-    list-style: none;
-    padding: 0;
-  }
-  .transaction-list button {
-    background: none;
-    border: none;
-    color: var(--sandbox-accent);
-    font: inherit;
-    padding: 0.35rem 0;
-    cursor: pointer;
-    text-align: left;
-    overflow-wrap: anywhere;
-  }
-  .amount {
-    font-variant-numeric: tabular-nums;
-    margin-inline-start: 0.5rem;
-  }
-</style>

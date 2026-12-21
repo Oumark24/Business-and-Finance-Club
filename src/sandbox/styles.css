@@ -1,40 +1,23 @@
-/* NYC Economy Sandbox page-level styles.
-   Reuses the shared design tokens (imported by src/sandbox/main.js) without
-   changing the root app's appearance; sandbox-specific identity lives under
-   .sandbox-shell custom properties. */
+/* NYC Economy shell adaptation. The visual foundation is reused from the
+   existing MH ORBS CSS modules imported by src/sandbox/main.js. Keep product-
+   specific layout and compatibility rules here rather than creating a second
+   color or typography system. */
 
-.sandbox-shell {
-  --sandbox-canvas: #0b1220;
-  --sandbox-surface: #131c30;
-  --sandbox-raised: #1b2740;
-  --sandbox-text: #eef2fa;
-  --sandbox-muted: #a7b4cc;
-  --sandbox-accent: #4da3ff;
-  --sandbox-accent-contrast: #06101f;
-  --sandbox-warning: #ffb020;
-  --sandbox-radius: 12px;
-
-  color-scheme: dark;
-  min-height: 100vh;
-  margin: 0;
-  background: var(--sandbox-canvas);
-  color: var(--sandbox-text);
-  font-family: 'DM Sans', system-ui, sans-serif;
-  line-height: 1.5;
+html.sandbox-document,
+body.sandbox-document-body {
+  min-width: 0;
 }
 
-@media (prefers-color-scheme: light) {
-  .sandbox-shell {
-    --sandbox-canvas: #f4f6fb;
-    --sandbox-surface: #ffffff;
-    --sandbox-raised: #e9eef7;
-    --sandbox-text: #16233c;
-    --sandbox-muted: #4d5f7d;
-    --sandbox-accent: #0b5cad;
-    --sandbox-accent-contrast: #ffffff;
-    --sandbox-warning: #8a5a00;
-    color-scheme: light;
-  }
+#sandbox-app {
+  min-height: 100vh;
+}
+
+.sandbox-shell {
+  min-height: 100vh;
+  color: var(--color-text);
+  background: transparent;
+  font-family: var(--font-ui);
+  line-height: var(--line-height-body);
 }
 
 .sandbox-shell *,
@@ -44,134 +27,810 @@
 }
 
 .sandbox-shell .skip-link {
-  position: absolute;
-  left: -9999px;
-  top: 0;
-  background: var(--sandbox-accent);
-  color: var(--sandbox-accent-contrast);
-  padding: 0.5rem 1rem;
-  z-index: 10;
+  position: fixed;
+  z-index: var(--layer-toast);
+  top: calc(var(--space-2) + var(--safe-area-top));
+  left: calc(var(--space-2) + var(--safe-area-left));
+  min-height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  color: var(--color-text);
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-raised);
+  transform: translateY(calc(-100% - 16px));
+  transition: transform var(--duration-quick) var(--ease-standard);
 }
 
 .sandbox-shell .skip-link:focus {
-  left: 0;
+  transform: translateY(0);
 }
 
-.sandbox-shell .sandbox-header {
-  padding: 1rem;
-  background: var(--sandbox-surface);
-  border-bottom: 1px solid var(--sandbox-raised);
+/* Shell and navigation -------------------------------------------------- */
+.sandbox-header .topbar-inner {
+  min-height: 64px;
 }
 
-.sandbox-shell .sandbox-kicker {
-  margin: 0;
-  font-size: 0.75rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--sandbox-muted);
+/* The generic sandbox button rule must not make desktop-only navigation
+   controls visible. The mobile media query below restores their drawer UI. */
+.sandbox-shell .nav-toggle,
+.sandbox-shell .nav-close {
+  display: none;
 }
 
-.sandbox-shell h1 {
-  margin: 0.25rem 0;
-  font-size: 1.5rem;
-  font-family: 'Manrope', 'DM Sans', system-ui, sans-serif;
+.sandbox-header .brand-title {
+  font-family: var(--font-display);
+  letter-spacing: var(--tracking-tight);
 }
 
-.sandbox-shell .sandbox-notice {
-  margin: 0.25rem 0 0;
-  color: var(--sandbox-muted);
-  font-size: 0.875rem;
-}
-
-.sandbox-shell .sandbox-identity {
+.sandbox-session,
+.sandbox-identity {
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
+  min-width: 0;
   align-items: center;
-  margin-top: 0.75rem;
-  font-size: 0.875rem;
+  gap: var(--space-2);
 }
 
-.sandbox-shell .sandbox-identity select {
-  background: var(--sandbox-raised);
-  color: var(--sandbox-text);
-  border: 1px solid var(--sandbox-muted);
-  border-radius: 8px;
-  padding: 0.35rem 0.5rem;
-  max-width: 100%;
+.sandbox-session {
+  justify-content: flex-end;
 }
 
-.sandbox-shell .sandbox-nav {
-  background: var(--sandbox-surface);
-  border-bottom: 1px solid var(--sandbox-raised);
-}
-
-.sandbox-shell .sandbox-nav ul {
-  display: flex;
-  gap: 0.25rem;
-  list-style: none;
-  margin: 0;
-  padding: 0.5rem 1rem;
-  overflow-x: auto;
-}
-
-.sandbox-shell .sandbox-nav a,
-.sandbox-shell .sandbox-nav .nav-pending {
-  display: inline-block;
-  padding: 0.5rem 0.75rem;
-  border-radius: 8px;
-  color: var(--sandbox-text);
-  text-decoration: none;
+.sandbox-identity label {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
   white-space: nowrap;
 }
 
-.sandbox-shell .sandbox-nav a[aria-current='page'] {
-  background: var(--sandbox-accent);
-  color: var(--sandbox-accent-contrast);
+.sandbox-identity select {
+  width: auto;
+  max-width: 190px;
+  min-height: var(--touch-min);
+}
+
+.sandbox-shell .portal-nav,
+.sandbox-shell .mobile-bottom-nav {
+  scrollbar-color: var(--color-border-strong) transparent;
+  scrollbar-width: thin;
+}
+
+.sandbox-shell .nav-tab,
+.sandbox-shell .mobile-nav-tab {
+  text-decoration: none;
+}
+
+.sandbox-page,
+.sandbox-page > section {
+  min-width: 0;
+}
+
+.sandbox-main {
+  min-width: 0;
+}
+
+/* Shared control family for existing sandbox markup --------------------- */
+.sandbox-shell :where(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 13px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  color: var(--color-text);
+  background: var(--color-control);
+  font: inherit;
+  transition: border-color var(--duration-quick) var(--ease-out), background-color var(--duration-quick) var(--ease-out);
+}
+
+.sandbox-shell textarea {
+  min-height: 116px;
+  resize: vertical;
+}
+
+.sandbox-shell :where(input, select, textarea)::placeholder {
+  color: var(--color-text-subtle);
+  opacity: 1;
+}
+
+.sandbox-shell :where(input, select, textarea):focus-visible {
+  border-color: var(--color-focus-ring);
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.sandbox-shell :where(input, select, textarea):disabled {
+  color: var(--color-text-muted);
+  background: var(--color-surface-muted);
+  opacity: 0.72;
+}
+
+.sandbox-shell :where(button) {
+  min-height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: 10px 15px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-card);
+  color: var(--color-text);
+  background: var(--color-surface-solid);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+  transition: color var(--duration-quick) var(--ease-standard), background-color var(--duration-quick) var(--ease-standard), border-color var(--duration-quick) var(--ease-standard), transform var(--duration-quick) var(--ease-standard);
+}
+
+.sandbox-shell :where(button):hover:not(:disabled) {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-muted);
+}
+
+.sandbox-shell :where(button):active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.sandbox-shell :where(button):disabled {
+  color: var(--color-text-subtle);
+  background: var(--color-surface-raised);
+  border-style: dashed;
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.sandbox-shell :where(button[type='submit'], .btn-primary) {
+  border-color: var(--color-accent);
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+}
+
+.sandbox-shell :where(button[type='submit'], .btn-primary):hover:not(:disabled) {
+  border-color: var(--color-accent-strong);
+  color: var(--color-on-accent);
+  background: var(--color-accent-strong);
+}
+
+.sandbox-shell :where(a) {
+  text-underline-offset: 0.18em;
+}
+
+/* Page and data presentation ------------------------------------------- */
+.sandbox-shell .page-heading {
+  margin-bottom: var(--space-6);
+}
+
+.sandbox-shell .page-kicker {
+  color: var(--color-text-accent);
+}
+
+.sandbox-shell .page-subtitle {
+  color: var(--color-text-muted);
+}
+
+.sandbox-shell .panel,
+.sandbox-shell .status-box {
+  min-width: 0;
+}
+
+.sandbox-shell .panel {
+  padding: var(--space-5);
+}
+
+/* Financial and status content must never wait on an entrance animation.
+   This also keeps reduced-motion and headless rendering deterministic. */
+.sandbox-shell .portal-page .panel,
+.sandbox-shell .portal-page .status-box {
+  animation: none;
+}
+
+.sandbox-shell .amount,
+.sandbox-shell .statement-grid dd,
+.sandbox-shell .venture-metrics dd,
+.sandbox-shell .pulse-grid dd,
+.sandbox-shell .snapshot-grid dd,
+.sandbox-shell .mh-kpi__value,
+.sandbox-shell .mh-receipt__line dd {
+  font-family: var(--font-financial);
+  font-variant-numeric: var(--numeric-features);
+  overflow-wrap: anywhere;
+}
+
+.sandbox-shell .positive {
+  color: var(--color-positive);
+}
+
+.sandbox-shell .negative {
+  color: var(--color-negative);
+}
+
+.sandbox-shell .aggregate-note,
+.sandbox-shell .pulse-note,
+.sandbox-shell .statement-note,
+.sandbox-shell .grant-consequences {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.sandbox-shell .scope-tag {
+  display: inline-flex;
+  min-height: 22px;
+  align-items: center;
+  margin-left: var(--space-1);
+  padding: 1px 7px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  color: var(--color-text-muted);
+  background: var(--color-surface-quiet);
+  font-size: var(--font-size-2xs);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.sandbox-shell .pulse-grid,
+.sandbox-shell .statement-grid,
+.sandbox-shell .venture-metrics,
+.sandbox-shell .snapshot-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  gap: var(--space-2) var(--space-4);
+}
+
+.sandbox-shell .statement-tabs .mh-segment {
+  width: min(100%, 760px);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.sandbox-shell .statement-panel {
+  margin-top: var(--space-4);
+}
+
+.sandbox-shell .transaction-review {
+  margin-block: var(--space-5);
+}
+
+.sandbox-shell .review-note {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.sandbox-shell .review-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.sandbox-shell .pulse-grid dd,
+.sandbox-shell .statement-grid dd,
+.sandbox-shell .venture-metrics dd,
+.sandbox-shell .snapshot-grid dd {
+  margin: 0;
+  text-align: right;
+}
+
+.sandbox-shell .mh-kpi-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.sandbox-shell .mh-segment {
+  width: min(100%, 560px);
+}
+
+.sandbox-shell .empty {
+  margin-block: var(--space-3);
+}
+
+.sandbox-shell .table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+
+.sandbox-shell table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+}
+
+.sandbox-shell th,
+.sandbox-shell td {
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.sandbox-shell th {
+  color: var(--color-text-muted);
+  background: var(--color-surface-quiet);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+}
+
+.sandbox-shell tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* Forms, feedback, and specialized NYC workflows ----------------------- */
+.sandbox-shell .auth-page {
+  width: min(100%, 560px);
+  margin-inline: auto;
+  padding: clamp(20px, 3vw, 32px);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-solid);
+  box-shadow: var(--shadow-panel);
+}
+
+.sandbox-shell .auth-page h2 {
+  margin-bottom: var(--space-2);
+  font-family: var(--font-display);
+  letter-spacing: var(--tracking-tight);
+}
+
+.sandbox-shell .auth-page form,
+.sandbox-shell .note-form,
+.sandbox-shell .create-form {
+  display: grid;
+  gap: var(--space-4);
+  margin-top: var(--space-5);
+}
+
+.sandbox-shell .auth-page label,
+.sandbox-shell .note-form label,
+.sandbox-shell .create-form label,
+.sandbox-shell .action-grid label,
+.sandbox-shell .path-form label {
+  display: grid;
+  gap: var(--space-1);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
   font-weight: 600;
 }
 
-.sandbox-shell .sandbox-nav .nav-pending {
-  color: var(--sandbox-muted);
+.sandbox-shell .auth-error {
+  color: var(--color-negative);
 }
 
-.sandbox-shell .nav-soon {
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+.sandbox-shell .auth-success {
+  padding: var(--space-4);
+  border: 1px solid color-mix(in srgb, var(--color-positive) 35%, transparent);
+  border-radius: var(--radius-card);
+  background: var(--color-positive-soft);
 }
 
-.sandbox-shell .sandbox-main {
-  padding: 1rem;
-  max-width: 72rem;
-  margin: 0 auto;
+.sandbox-shell .period-selector {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  gap: var(--space-3);
+  align-items: end;
+  margin-bottom: var(--space-5);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-quiet);
 }
 
-.sandbox-shell .notice {
-  margin-top: 1rem;
-  padding: 0.75rem 1rem;
-  background: var(--sandbox-surface);
-  border: 1px solid var(--sandbox-raised);
-  border-left: 4px solid var(--sandbox-accent);
-  border-radius: var(--sandbox-radius);
+.sandbox-shell .period-selector label {
+  display: grid;
+  gap: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
 }
 
-.sandbox-shell .amount {
-  font-variant-numeric: tabular-nums;
+.sandbox-shell .transaction-list,
+.sandbox-shell .venture-list,
+.sandbox-shell .owner-list,
+.sandbox-shell .grant-list,
+.sandbox-shell .note-list,
+.sandbox-shell .comment-list,
+.sandbox-shell .snapshot-list {
+  list-style: none;
+  padding: 0;
 }
 
-.sandbox-shell .sandbox-footer {
-  padding: 1rem;
-  color: var(--sandbox-muted);
-  font-size: 0.8rem;
-  border-top: 1px solid var(--sandbox-raised);
+.sandbox-shell .transaction-list {
+  display: grid;
+  gap: var(--space-2);
 }
 
+.sandbox-shell .transaction-list button {
+  width: 100%;
+  justify-content: space-between;
+  border-color: var(--color-border);
+  background: var(--color-surface-solid);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.sandbox-shell .transaction-list button:hover {
+  border-color: var(--color-accent-line);
+  background: var(--color-surface-raised);
+}
+
+.sandbox-shell .venture-list > li,
+.sandbox-shell .note-list > li {
+  margin-bottom: var(--space-4);
+  padding: var(--space-5);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-solid);
+  box-shadow: var(--shadow-raised);
+}
+
+.sandbox-shell .venture-detail,
+.sandbox-shell .grant-item,
+.sandbox-shell .snapshot-list > li {
+  min-width: 0;
+  padding: var(--space-5);
+  border-color: var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-quiet);
+}
+
+.sandbox-shell .venture-detail {
+  margin-block: var(--space-5);
+}
+
+.sandbox-shell .grant-item {
+  margin-bottom: var(--space-3);
+}
+
+.sandbox-shell .grant-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.sandbox-shell .action-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  gap: var(--space-4);
+  margin-block: var(--space-4);
+}
+
+.sandbox-shell .action-grid form {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-solid);
+}
+
+.sandbox-shell .create-form,
+.sandbox-shell .note-form {
+  min-width: 0;
+}
+
+.sandbox-shell .create-form {
+  max-width: 760px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.sandbox-shell .create-form > button {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+
+.sandbox-shell .note-form {
+  max-width: 760px;
+}
+
+.sandbox-shell fieldset {
+  min-width: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-quiet);
+}
+
+.sandbox-shell legend {
+  padding-inline: var(--space-1);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+}
+
+.sandbox-shell .period-fieldset,
+.sandbox-shell .references-fieldset,
+.sandbox-shell .reference-row,
+.sandbox-shell .comment-form {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.sandbox-shell .period-fieldset {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.sandbox-shell .reference-row {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  align-items: end;
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.sandbox-shell .reference-row > button,
+.sandbox-shell .references-fieldset > button {
+  justify-self: start;
+}
+
+.sandbox-shell .reference-hint,
+.sandbox-shell .note-meta,
+.sandbox-shell .snapshot-sub,
+.sandbox-shell .opaque-id {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.sandbox-shell .note-form {
+  margin-bottom: var(--space-5);
+}
+
+.sandbox-shell .comment-form {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.sandbox-shell .comment-list {
+  display: grid;
+  gap: var(--space-2);
+  margin-block: var(--space-3);
+}
+
+.sandbox-shell .comment-list li {
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-quiet);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.sandbox-shell details > summary {
+  min-height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-text-accent);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sandbox-shell .snapshot-list {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.sandbox-shell .snapshot-grid {
+  display: grid;
+  margin-block: var(--space-3);
+}
+
+.sandbox-shell .snapshot-json {
+  max-width: 100%;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  color: var(--color-text-muted);
+  background: var(--color-control);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sandbox-shell .onboarding-stages {
+  display: grid;
+  gap: var(--space-4);
+  padding: 0;
+  list-style: none;
+}
+
+.sandbox-shell .onboarding-stages li {
+  margin: 0;
+  padding: var(--space-5);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface-solid);
+}
+
+.sandbox-shell .onboarding-stages li.done {
+  border-color: color-mix(in srgb, var(--color-positive) 28%, var(--color-border));
+}
+
+.sandbox-shell .onboarding-stages li.done h3 {
+  color: var(--color-text-muted);
+}
+
+.sandbox-shell .path-form,
+.sandbox-shell .preview,
+.sandbox-shell .review-snapshot {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 640px;
+  margin-block: var(--space-4);
+}
+
+.sandbox-shell .preview,
+.sandbox-shell .review-snapshot {
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-quiet);
+}
+
+.sandbox-shell .transaction-review {
+  border-color: var(--color-accent-line);
+  background: var(--color-surface-solid);
+  box-shadow: var(--shadow-panel);
+}
+
+.sandbox-shell .review-actions {
+  flex-wrap: wrap;
+}
+
+.sandbox-shell .admin-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: end;
+  max-width: 640px;
+  margin-block: var(--space-5);
+}
+
+.sandbox-shell .admin-search label {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+}
+
+.sandbox-shell .audit-list {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.sandbox-shell .audit-list li {
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-quiet);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.sandbox-shell .demo-banner {
+  margin-bottom: var(--space-5);
+}
+
+.sandbox-shell .footer {
+  margin-top: var(--space-8);
+}
+
+/* Responsive adaptation ------------------------------------------------ */
+@media (max-width: 760px) {
+  .sandbox-shell.app-shell::before {
+    left: calc(4px + var(--safe-area-left));
+    width: 4px;
+  }
+
+  .sandbox-shell .nav-toggle {
+    display: inline-grid;
+  }
+
+  .sandbox-shell .nav-close {
+    display: inline-flex;
+  }
+
+  .sandbox-header .topbar-inner {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+  }
+
+  .sandbox-header .brand-title {
+    font-size: var(--font-size-base);
+  }
+
+  .sandbox-session {
+    gap: var(--space-1);
+  }
+
+  .sandbox-session .user-email,
+  .sandbox-session > .pill,
+  .sandbox-identity label {
+    display: none;
+  }
+
+  .sandbox-identity select {
+    max-width: 124px;
+    padding-inline: 8px;
+    font-size: var(--font-size-xs);
+  }
+
+  .sandbox-session .btn {
+    min-width: 44px;
+    padding-inline: 10px;
+  }
+
+  .sandbox-main {
+    padding-bottom: calc(48px + var(--layout-mobile-bottom-space));
+  }
+
+  .sandbox-shell .page-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .sandbox-shell .period-selector,
+  .sandbox-shell .create-form,
+  .sandbox-shell .reference-row,
+  .sandbox-shell .period-fieldset {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sandbox-shell .create-form > button {
+    grid-column: auto;
+    width: 100%;
+  }
+
+  .sandbox-shell .mh-kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sandbox-shell .action-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sandbox-shell .panel,
+  .sandbox-shell .venture-list > li,
+  .sandbox-shell .note-list > li,
+  .sandbox-shell .onboarding-stages li {
+    padding: var(--space-4);
+  }
+}
+
+@media (max-width: 420px) {
+  .sandbox-shell .statement-tabs .mh-segment {
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sandbox-header .brand-title {
+    font-size: var(--font-size-sm);
+  }
+
+  .sandbox-identity select {
+    max-width: 108px;
+  }
+
+  .sandbox-shell .pulse-grid,
+  .sandbox-shell .statement-grid,
+  .sandbox-shell .venture-metrics,
+  .sandbox-shell .snapshot-grid {
+    gap: var(--space-2) var(--space-3);
+    font-size: var(--font-size-sm);
+  }
+}
+
+/* Required sandbox accessibility contract; shared accessibility.css also
+   supplies forced-colors, contrast, and reduced-transparency behavior. */
 .sandbox-shell a:focus-visible,
 .sandbox-shell button:focus-visible,
-.sandbox-shell select:focus-visible {
-  outline: 3px solid var(--sandbox-accent);
-  outline-offset: 2px;
+.sandbox-shell select:focus-visible,
+.sandbox-shell input:focus-visible,
+.sandbox-shell textarea:focus-visible,
+.sandbox-shell [tabindex]:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-focus-ring);
+  outline-offset: var(--focus-ring-offset);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -180,14 +839,7 @@
   .sandbox-shell *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
-  }
-}
-
-@media (min-width: 48rem) {
-  .sandbox-shell .sandbox-header,
-  .sandbox-shell .sandbox-main {
-    padding-left: 2rem;
-    padding-right: 2rem;
   }
 }

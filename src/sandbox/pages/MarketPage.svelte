@@ -226,8 +226,15 @@
   }
 </script>
 
-<section aria-labelledby="market-heading">
-  <h2 id="market-heading" tabindex="-1">Market</h2>
+<section class="portal-page" aria-labelledby="market-heading">
+  <div class="page-heading">
+    <div class="page-heading-copy">
+      <p class="page-kicker">Ventures · shared market</p>
+      <h2 id="market-heading" tabindex="-1">Market</h2>
+      <p class="page-subtitle">Create ventures, review ownership, and understand every financial consequence before posting.</p>
+    </div>
+    <span class="pill">Server-authorized</span>
+  </div>
 
   {#if error}
     <p role="alert">{error}</p>
@@ -411,92 +418,3 @@
     <button type="submit" disabled={ventureBusy}>{ventureBusy ? 'Creating…' : 'Create venture'}</button>
   </form>
 </section>
-
-<style>
-  .venture-list,
-  .owner-list,
-  .grant-list {
-    list-style: none;
-    padding: 0;
-  }
-  .grant-list {
-    margin-block: 0.5rem;
-  }
-  .grant-item {
-    border: 1px solid var(--sandbox-muted);
-    border-radius: var(--sandbox-radius);
-    padding: 0.5rem;
-    margin-bottom: 0.5rem;
-  }
-  .grant-consequences {
-    color: var(--sandbox-muted);
-    font-size: 0.9rem;
-  }
-  .grant-actions {
-    display: flex;
-    gap: 0.5rem;
-    margin-top: 0.5rem;
-  }
-  .venture-list > li {
-    border: 1px solid var(--sandbox-raised);
-    border-radius: var(--sandbox-radius);
-    padding: 0.75rem;
-    margin-bottom: 0.75rem;
-  }
-  .venture-metrics {
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: 0.25rem 1rem;
-  }
-  .venture-metrics dd {
-    margin: 0;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-  .venture-detail {
-    border: 1px solid var(--sandbox-muted);
-    border-radius: var(--sandbox-radius);
-    padding: 1rem;
-    margin-block: 1rem;
-  }
-  .action-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-    gap: 0.75rem;
-  }
-  .action-grid form,
-  .create-form {
-    display: grid;
-    gap: 0.5rem;
-    align-content: start;
-  }
-  label {
-    display: grid;
-    gap: 0.25rem;
-  }
-  input,
-  select {
-    background: var(--sandbox-raised);
-    color: var(--sandbox-text);
-    border: 1px solid var(--sandbox-muted);
-    border-radius: 8px;
-    padding: 0.35rem 0.5rem;
-    font: inherit;
-    max-width: 100%;
-  }
-  button {
-    background: var(--sandbox-raised);
-    color: var(--sandbox-text);
-    border: 1px solid var(--sandbox-muted);
-    border-radius: 8px;
-    padding: 0.4rem 0.8rem;
-    font: inherit;
-    cursor: pointer;
-  }
-  .create-form {
-    max-width: 28rem;
-  }
-  .aggregate-note {
-    color: var(--sandbox-muted);
-  }
-</style>

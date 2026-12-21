@@ -21,10 +21,11 @@
 </script>
 
 <div class="statement-tabs">
-  <div role="tablist" aria-label="Financial statements">
+  <div class="mh-segment" role="tablist" aria-label="Financial statements">
     {#each tabs as tab, index (tab.id)}
       <button
         type="button"
+        class="mh-segment__item"
         role="tab"
         id="tab-{tab.id}"
         aria-selected={activeTab === tab.id}
@@ -39,7 +40,7 @@
   </div>
 
   {#if activeTab === 'income'}
-    <div role="tabpanel" id="panel-income" aria-labelledby="tab-income">
+    <div class="statement-panel panel" role="tabpanel" id="panel-income" aria-labelledby="tab-income">
       <h3>Income Statement</h3>
       <dl class="statement-grid">
         <dt>Revenue</dt><dd class="amount">{formatOrbs(statements.incomeStatement.revenue)}</dd>
@@ -52,7 +53,7 @@
       <p class="statement-note">Profit is not cash. A profitable period can still lack cash to pay bills.</p>
     </div>
   {:else if activeTab === 'cashflow'}
-    <div role="tabpanel" id="panel-cashflow" aria-labelledby="tab-cashflow">
+    <div class="statement-panel panel" role="tabpanel" id="panel-cashflow" aria-labelledby="tab-cashflow">
       <h3>Cash Flow</h3>
       <dl class="statement-grid">
         <dt>Operating activities</dt><dd class="amount">{formatOrbs(statements.cashFlow.operating)}</dd>
@@ -65,7 +66,7 @@
       <p class="statement-note">Actual receipts and payments only; investment is not revenue and debt is not income.</p>
     </div>
   {:else}
-    <div role="tabpanel" id="panel-balance" aria-labelledby="tab-balance">
+    <div class="statement-panel panel" role="tabpanel" id="panel-balance" aria-labelledby="tab-balance">
       <h3>Balance Sheet</h3>
       <dl class="statement-grid">
         <dt>Assets</dt><dd class="amount">{formatOrbs(statements.balanceSheet.assets)}</dd>
@@ -84,37 +85,3 @@
     </div>
   {/if}
 </div>
-
-<style>
-  .statement-tabs [role='tablist'] {
-    display: flex;
-    gap: 0.25rem;
-    flex-wrap: wrap;
-  }
-  .statement-tabs [role='tab'] {
-    background: var(--sandbox-raised);
-    color: var(--sandbox-text);
-    border: 1px solid var(--sandbox-muted);
-    border-radius: 8px;
-    padding: 0.4rem 0.8rem;
-    font: inherit;
-    cursor: pointer;
-  }
-  .statement-tabs [role='tab'][aria-selected='true'] {
-    background: var(--sandbox-accent);
-    color: var(--sandbox-accent-contrast);
-  }
-  .statement-grid {
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: 0.35rem 1rem;
-  }
-  .statement-grid dd {
-    margin: 0;
-    text-align: right;
-  }
-  .statement-note {
-    color: var(--sandbox-muted);
-    font-size: 0.85rem;
-  }
-</style>

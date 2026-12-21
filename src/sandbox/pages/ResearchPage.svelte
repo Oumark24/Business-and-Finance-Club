@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { sandboxFetch, formatOrbs } from '../api-client.js';
   import { NOTE_TEMPLATES, REFERENCE_TYPES } from '../domain/research.js';
+  import PageHeading from '../components/PageHeading.svelte';
 
   let { identity } = $props();
 
@@ -144,15 +145,21 @@
   }
 </script>
 
-<section aria-labelledby="research-heading">
-  <h2 id="research-heading">Research</h2>
+<section class="portal-page" aria-labelledby="research-heading">
+  <PageHeading
+    id="research-heading"
+    kicker="Member analysis · immutable snapshots"
+    title="Research"
+    subtitle="Document your analysis with period-scoped evidence. Notes and comments are plain text; private financial records stay protected."
+    status="Snapshot research"
+  />
 
   {#if error || commentError}
     <p role="alert">{error ?? commentError}</p>
   {/if}
 
   <h3>New case note</h3>
-  <form onsubmit={saveNote} class="note-form">
+  <form onsubmit={saveNote} class="note-form panel">
     <label>
       Template
       <select bind:value={draft.template}>
@@ -328,152 +335,3 @@
     </ul>
   {/if}
 </section>
-
-<style>
-  .note-form {
-    display: grid;
-    gap: 0.75rem;
-    max-width: 36rem;
-    margin-bottom: 1rem;
-  }
-  .note-form label {
-    display: grid;
-    gap: 0.25rem;
-  }
-  fieldset {
-    border: 1px solid var(--sandbox-muted);
-    border-radius: 8px;
-    padding: 0.75rem;
-    display: grid;
-    gap: 0.5rem;
-  }
-  legend {
-    font-size: 0.85rem;
-    color: var(--sandbox-muted);
-    padding: 0 0.25rem;
-  }
-  .period-fieldset {
-    grid-template-columns: 1fr 1fr;
-  }
-  .reference-row {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    gap: 0.5rem;
-    align-items: end;
-    padding: 0.5rem 0;
-    border-bottom: 1px solid var(--sandbox-raised);
-  }
-  .reference-row:last-child {
-    border-bottom: none;
-  }
-  .reference-hint {
-    color: var(--sandbox-muted);
-    font-size: 0.85rem;
-    margin: 0;
-  }
-  .remove-ref {
-    background: transparent;
-    color: var(--sandbox-muted);
-    border: 1px solid var(--sandbox-muted);
-    padding: 0.25rem 0.5rem;
-    font-size: 0.8rem;
-  }
-  input,
-  select,
-  textarea {
-    background: var(--sandbox-raised);
-    color: var(--sandbox-text);
-    border: 1px solid var(--sandbox-muted);
-    border-radius: 8px;
-    padding: 0.35rem 0.5rem;
-    font: inherit;
-  }
-  button {
-    background: var(--sandbox-accent);
-    color: var(--sandbox-accent-contrast);
-    border: none;
-    border-radius: 8px;
-    padding: 0.5rem 1rem;
-    font: inherit;
-    cursor: pointer;
-    max-width: 12rem;
-  }
-  .comment-form {
-    display: grid;
-    gap: 0.5rem;
-    margin-top: 0.75rem;
-  }
-  .comment-form label {
-    display: grid;
-    gap: 0.25rem;
-  }
-  .note-list {
-    list-style: none;
-    padding: 0;
-  }
-  .note-list > li {
-    border: 1px solid var(--sandbox-raised);
-    border-radius: var(--sandbox-radius);
-    padding: 0.75rem;
-    margin-bottom: 0.75rem;
-  }
-  .note-meta {
-    color: var(--sandbox-muted);
-    font-size: 0.8rem;
-  }
-  .snapshot-list {
-    list-style: none;
-    padding: 0;
-    display: grid;
-    gap: 0.75rem;
-  }
-  .snapshot-list > li {
-    border: 1px solid var(--sandbox-raised);
-    border-radius: 8px;
-    padding: 0.5rem;
-  }
-  .snapshot-list h5 {
-    margin: 0 0 0.5rem;
-    font-size: 0.9rem;
-  }
-  .opaque-id {
-    color: var(--sandbox-muted);
-    font-weight: normal;
-    font-size: 0.8rem;
-  }
-  .snapshot-grid {
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: 0.25rem 0.75rem;
-    margin: 0;
-  }
-  .snapshot-grid dd {
-    margin: 0;
-  }
-  .snapshot-sub {
-    font-size: 0.85rem;
-    color: var(--sandbox-muted);
-    margin: 0.5rem 0 0.25rem;
-  }
-  .snapshot-json {
-    max-width: 100%;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    background: var(--sandbox-raised);
-    padding: 0.5rem;
-    border-radius: 6px;
-    font-size: 0.8rem;
-  }
-  .amount {
-    font-variant-numeric: tabular-nums;
-  }
-  .comment-list {
-    list-style: none;
-    padding: 0;
-    margin: 0.5rem 0;
-  }
-  .comment-list li {
-    padding: 0.25rem 0;
-    font-size: 0.9rem;
-  }
-</style>

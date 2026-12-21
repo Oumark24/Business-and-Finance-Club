@@ -53,12 +53,15 @@
   }
 </script>
 
-<section aria-labelledby="onboarding-heading">
-  <h2 id="onboarding-heading" tabindex="-1">Welcome to the NYC Economy Sandbox</h2>
-  <p>
-    Three required steps unlock the sandbox. Your progress is saved to your club account;
-    normal navigation stays locked until all steps are complete.
-  </p>
+<section class="portal-page" aria-labelledby="onboarding-heading">
+  <div class="page-heading">
+    <div class="page-heading-copy">
+      <p class="page-kicker">Required setup · saved to your account</p>
+      <h2 id="onboarding-heading" tabindex="-1">Welcome to the NYC Economy Sandbox</h2>
+      <p class="page-subtitle">Three required steps unlock the sandbox. Your progress is saved to your club account; normal navigation stays locked until all steps are complete.</p>
+    </div>
+    <span class="pill">Guided setup</span>
+  </div>
 
   {#if error || onboarding.loadError}
     <p role="alert">{error ?? onboarding.loadError}</p>
@@ -140,56 +143,3 @@
     <p role="status">Next step: {stageContent[nextStage].title}</p>
   {/if}
 </section>
-
-<style>
-  .onboarding-stages {
-    padding-left: 1.25rem;
-  }
-  .onboarding-stages li {
-    margin-bottom: 1rem;
-  }
-  .onboarding-stages li.done h3 {
-    color: var(--sandbox-muted);
-  }
-  .path-form,
-  .preview,
-  .review-snapshot {
-    display: grid;
-    gap: 0.5rem;
-    max-width: 32rem;
-    margin-block: 0.75rem;
-  }
-  .path-form label {
-    display: grid;
-    gap: 0.25rem;
-  }
-  input,
-  select {
-    background: var(--sandbox-raised);
-    color: var(--sandbox-text);
-    border: 1px solid var(--sandbox-muted);
-    border-radius: 8px;
-    padding: 0.35rem 0.5rem;
-    font: inherit;
-  }
-  button {
-    background: var(--sandbox-accent);
-    color: var(--sandbox-accent-contrast);
-    border: none;
-    border-radius: 8px;
-    padding: 0.5rem 1rem;
-    font: inherit;
-    cursor: pointer;
-    max-width: 18rem;
-  }
-  button:disabled {
-    cursor: wait;
-    opacity: 0.7;
-  }
-  .preview,
-  .review-snapshot {
-    border: 1px solid var(--sandbox-raised);
-    border-radius: var(--sandbox-radius);
-    padding: 0.75rem;
-  }
-</style>

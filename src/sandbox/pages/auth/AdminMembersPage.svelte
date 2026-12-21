@@ -1,6 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { sandboxFetch } from '../../api-client.js';
+  import PageHeading from '../../components/PageHeading.svelte';
 
   let { identity } = $props();
 
@@ -55,8 +56,14 @@
   }
 </script>
 
-<section class="admin-page" aria-labelledby="admin-heading">
-  <h2 id="admin-heading">Account management</h2>
+<section class="portal-page" aria-labelledby="admin-heading">
+  <PageHeading
+    id="admin-heading"
+    kicker="Restricted administration"
+    title="Account management"
+    subtitle="Membership, roles, and recovery actions are audited. Password hashes and private member finances are never shown."
+    status="Administrator only"
+  />
   {#if !isAdmin}
     <p class="auth-error" role="alert">Administrator access required.</p>
   {:else}
@@ -70,6 +77,7 @@
         event.preventDefault();
         load();
       }}
+      class="admin-search"
     >
       <label>
         Search members
@@ -82,8 +90,9 @@
     {#if loading}
       <p role="status">Loading members…</p>
     {:else}
-      <table>
-        <thead>
+      <div class="table-wrap">
+        <table>
+          <thead>
           <tr>
             <th>Username</th>
             <th>Alias</th>
@@ -139,10 +148,11 @@
             </tr>
           {/each}
         </tbody>
-      </table>
+        </table>
+      </div>
 
       <h3>Account-management audit log</h3>
-      <ul>
+      <ul class="audit-list">
         {#each events as event (event.id)}
           <li>
             {event.createdAt} — {event.action} by {event.adminAlias ?? 'unknown'}

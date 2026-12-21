@@ -1,6 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { formatOrbs, sandboxFetch } from '../api-client.js';
+  import PageHeading from '../components/PageHeading.svelte';
 
   let { identity } = $props();
 
@@ -19,11 +20,14 @@
   });
 </script>
 
-<section aria-labelledby="economy-heading">
-  <h2 id="economy-heading">Economy</h2>
-  <p class="aggregate-note">
-    Aggregate club data only. Personal statements remain private by default.
-  </p>
+<section class="portal-page" aria-labelledby="economy-heading">
+  <PageHeading
+    id="economy-heading"
+    kicker="Club economy · aggregate"
+    title="Economy"
+    subtitle="Aggregate club data only. Personal statements remain private by default."
+    status="Aggregate only"
+  />
 
   {#if loading}
     <p role="status">Loading economy indicators…</p>
@@ -34,7 +38,7 @@
     <p class="aggregate-note">
       Period metrics cover all posted history. Snapshot metrics are point-in-time readings of current state.
     </p>
-    <dl class="pulse-grid">
+    <dl class="pulse-grid panel">
       <dt>Economy day <span class="scope-tag">snapshot</span></dt><dd>{pulse.economyDay}</dd>
       <dt>Simulated date (America/New_York) <span class="scope-tag">snapshot</span></dt><dd>{pulse.simulatedDate ? new Date(pulse.simulatedDate).toLocaleString('en-US', { timeZone: 'America/New_York' }) : '—'}</dd>
       <dt>Active policy version <span class="scope-tag">snapshot</span></dt><dd>{pulse.activePolicyVersion ?? '—'}</dd>
@@ -48,7 +52,7 @@
     <p class="aggregate-note">
       Currency supply is distinct from transaction volume; gross volume is not money supply.
     </p>
-    <dl class="pulse-grid">
+    <dl class="pulse-grid panel">
       <dt>Transaction volume (not supply) <span class="scope-tag">period</span></dt><dd class="amount">{formatOrbs(pulse.transactionVolume)}</dd>
       <dt>Cash receipts <span class="scope-tag">period</span></dt><dd class="amount">{formatOrbs(pulse.cashFlow.receipts)}</dd>
       <dt>Cash payments <span class="scope-tag">period</span></dt><dd class="amount">{formatOrbs(pulse.cashFlow.payments)}</dd>
@@ -76,31 +80,3 @@
     </ul>
   {/if}
 </section>
-
-<style>
-  .pulse-grid {
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: 0.35rem 1rem;
-  }
-  .pulse-grid dd {
-    margin: 0;
-    text-align: right;
-  }
-  .amount {
-    font-variant-numeric: tabular-nums;
-  }
-  .aggregate-note {
-    color: var(--sandbox-muted);
-    font-size: 0.85rem;
-  }
-  .scope-tag {
-    font-size: 0.7rem;
-    color: var(--sandbox-muted);
-    border: 1px solid var(--sandbox-muted);
-    border-radius: 4px;
-    padding: 0 0.25rem;
-    margin-left: 0.25rem;
-    vertical-align: middle;
-  }
-</style>

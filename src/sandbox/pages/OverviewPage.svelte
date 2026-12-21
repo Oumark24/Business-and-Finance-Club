@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
   import { formatOrbs, sandboxFetch } from '../api-client.js';
+  import PageHeading from '../components/PageHeading.svelte';
 
   let { identity } = $props();
 
@@ -75,9 +76,14 @@
   onMount(loadOverview);
 </script>
 
-<section aria-labelledby="overview-heading">
-  <h2 id="overview-heading">Overview</h2>
-  <p>Signed in as <strong>{identity.alias}</strong> ({identity.role}).</p>
+<section id="overview-page" class="portal-page" aria-labelledby="overview-heading">
+  <PageHeading
+    id="overview-heading"
+    kicker="Home · shared economy"
+    title="Overview"
+    subtitle={`Signed in as ${identity.alias} (${identity.role}).`}
+    status="Member view"
+  />
 
   {#if loading}
     <p role="status">Loading your overview…</p>
@@ -85,15 +91,24 @@
     <p role="alert">Could not load the overview: {error}</p>
     <button type="button" onclick={loadOverview}>Try again</button>
   {:else}
-    <div class="notice" role="note">
-      <h3>Your cash</h3>
-      <p class="amount">Available cash: {formatOrbs(finances?.availableCash ?? 0)}</p>
-      <p>Today’s inflows: <span class="amount">{formatOrbs(dailyTotals.receipts)}</span></p>
-      <p>Today’s outflows: <span class="amount">{formatOrbs(dailyTotals.payments)}</span></p>
-    </div>
+    <section class="mh-balance" aria-label="Your cash">
+      <p class="mh-balance__label">Your cash</p>
+      <p class="mh-balance__value amount">{formatOrbs(finances?.availableCash ?? 0)}</p>
+      <p class="mh-balance__caption">Available cash · derived from the immutable ledger</p>
+      <dl class="mh-kpi-grid">
+        <div class="mh-kpi">
+          <dt class="mh-kpi__label">Today’s inflows</dt>
+          <dd class="mh-kpi__value amount">{formatOrbs(dailyTotals.receipts)}</dd>
+        </div>
+        <div class="mh-kpi">
+          <dt class="mh-kpi__label">Today’s outflows</dt>
+          <dd class="mh-kpi__value amount">{formatOrbs(dailyTotals.payments)}</dd>
+        </div>
+      </dl>
+    </section>
 
     {#if pulse}
-      <div class="notice" role="note">
+      <div class="panel notice" role="note">
         <h3>Economy Pulse</h3>
         <p>
           Currency supply (not transaction volume): {formatOrbs(pulse.supply.outstandingOrbs)} outstanding,
@@ -109,7 +124,7 @@
       </div>
     {/if}
 
-    <div class="notice" role="note">
+    <div class="panel notice" role="note">
       <h3>Recent transactions</h3>
       {#if recentEntries.length === 0}
         <p role="status">No transactions yet. Complete onboarding to receive starting Orbs.</p>
@@ -129,7 +144,7 @@
       <a href="#/finances">Open My Finances for statements and transaction details</a>
     </div>
 
-    <div class="notice" role="note">
+    <div class="panel notice" role="note">
       <h3>Active ventures</h3>
       {#if activeVentures.length === 0}
         <p role="status">No active ventures yet.</p>
@@ -146,28 +161,3 @@
     </div>
   {/if}
 </section>
-
-<style>
-  .notice {
-    border: 1px solid var(--sandbox-raised);
-    border-radius: var(--sandbox-radius);
-    padding: 0.75rem;
-    margin-block: 0.75rem;
-  }
-  .amount {
-    font-variant-numeric: tabular-nums;
-  }
-  .positive::before {
-    content: '↑ ';
-  }
-  .negative::before {
-    content: '↓ ';
-  }
-  .pulse-note {
-    color: var(--sandbox-muted);
-    font-size: 0.85rem;
-  }
-  li {
-    margin-block: 0.35rem;
-  }
-</style>
