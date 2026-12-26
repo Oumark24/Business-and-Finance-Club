@@ -20,7 +20,11 @@ const MONEY_KEYS = new Set([
   'principal', 'interest', 'loanAmount', 'payment', 'debt', 'profit', 'profitLoss',
   'startingAllocation', 'opening', 'operatingExpenses', 'cost', 'oldPrice', 'newPrice',
   'oldUnitCost', 'newUnitCost', 'oldOperatingCosts', 'newOperatingCosts',
-  'revenueGrowth', 'profitLoss', 'capital', 'earnings', 'maxResidentLoan', 'maxBusinessLoan', 'outstandingPrincipal'
+  'revenueGrowth', 'profitLoss', 'capital', 'earnings', 'maxResidentLoan', 'maxBusinessLoan', 'outstandingPrincipal',
+  'savingsBalance', 'totalSaved', 'targetAmount', 'savedAmount', 'monthlyContribution', 'firstContributionCents',
+  'remainingCents', 'walletAfterFirstContributionCents', 'priceCents', 'costBasisCents', 'currentValueCents',
+  'unrealizedGainLossCents', 'realizedGainLossCents', 'gross', 'fee', 'proceeds', 'releasedCostBasis',
+  'positionValue', 'positionGainLoss', 'costBasis', 'realizedPl'
 ]);
 
 // These response properties contain JSON evidence that the server has already

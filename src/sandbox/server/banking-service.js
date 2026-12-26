@@ -66,6 +66,12 @@ export async function transferMemberFunds({
     memberAccount(db, { seasonId, memberId: actor.id, accountId: fromId }),
     memberAccount(db, { seasonId, memberId: actor.id, accountId: toId })
   ]);
+  if (from.code.startsWith('goal-') || to.code.startsWith('goal-')) {
+    const error = new RangeError('Goal accounts can only be changed through savings goal contributions');
+    error.code = 'goal_funds_protected';
+    error.status = 409;
+    throw error;
+  }
   if (from.category !== 'asset' || (from.statement_group !== 'cash' && from.code !== 'member-cash')) {
     throw new RangeError('Transfers must start from a cash account');
   }

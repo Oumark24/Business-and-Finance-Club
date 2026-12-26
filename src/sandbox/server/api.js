@@ -79,6 +79,16 @@ import { postOrbSupplyAdjustment } from './supply.js';
 import { getMonetaryPolicyStatus } from './monetary-service.js';
 import { listNotifications, markNotificationRead } from './notification-service.js';
 import {
+  contributeToSavingsGoal,
+  createSavingsGoal,
+  listSavings,
+  moveSavingsFunds
+} from './savings-service.js';
+import {
+  executePersonalTrade,
+  getPersonalPortfolio
+} from './portfolio-service.js';
+import {
   addComment,
   listCaseNotes,
   listStewardActions,
@@ -168,7 +178,8 @@ function ventureErrorResponse(error) {
     'closure_already_exists', 'closure_already_rejected', 'transfer_already_rejected',
     'borrowing_limit_exceeded', 'loan_not_open', 'application_already_rejected',
     'refinance_already_requested', 'refinance_terms_changed', 'adjustment_already_rejected',
-    'deposit_limit_exceeded', 'cash_request_already_rejected'].includes(error?.code)) {
+    'deposit_limit_exceeded', 'cash_request_already_rejected', 'goal_target_exceeded', 'goal_funds_protected',
+    'insufficient_position'].includes(error?.code)) {
     return json({ error: error.code }, error.status ?? 409);
   }
   if (error?.code === 'insufficient_cash') return json({ error: 'insufficient_cash' }, 409);
@@ -198,7 +209,7 @@ function ventureErrorResponse(error) {
     return json({ error: 'validation_failed' }, 400);
   }
   const message = error?.message ?? '';
-  if (/Unknown venture|Unknown note|Unknown transaction|Unknown ownership grant|Unknown ownership transfer|Unknown venture closure|Unknown loan application|Unknown loan adjustment|Unknown member cash request|Unknown notification|Unknown loan|Unknown resident|Unknown academic period/.test(message)) {
+  if (/Unknown venture|Unknown note|Unknown transaction|Unknown ownership grant|Unknown ownership transfer|Unknown venture closure|Unknown loan application|Unknown loan adjustment|Unknown member cash request|Unknown notification|Unknown savings goal|Unknown loan|Unknown resident|Unknown academic period|Unknown market quote/.test(message)) {
     return json({ error: 'not_found' }, 404);
   }
   if (/grant_venture_mismatch/.test(message)) return json({ error: 'grant_venture_mismatch' }, 404);
@@ -736,6 +747,87 @@ export async function handleSandboxApi(request, env, ctx) {
     const finances = await getOwnerFinances(env, owner, seasonId);
     if (!finances) return json({ error: 'database_unavailable' }, 503);
     return json(finances);
+  }
+
+  if (path === '/api/sandbox/finances/savings' && request.method === 'GET') {
+    try {
+      return json(await listSavings({ db, actor: authActor, seasonId }));
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  if (path === '/api/sandbox/finances/savings/goals' && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      if (typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length === 0) {
+        return json({ error: 'idempotency_key_required' }, 400);
+      }
+      const result = await createSavingsGoal({
+        db, actor: authActor, seasonId, input: body,
+        idempotencyKey: body.idempotencyKey, inputMoneyScale: 'storage'
+      });
+      return json(withMoneyScale(result, moneyScale), result.duplicate ? 200 : 201);
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  const savingsContributionRoute = path.match(/^\/api\/sandbox\/finances\/savings\/goals\/([^/]+)\/contributions$/);
+  if (savingsContributionRoute && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      if (typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length === 0) {
+        return json({ error: 'idempotency_key_required' }, 400);
+      }
+      const result = await contributeToSavingsGoal({
+        db, actor: authActor, seasonId, goalId: savingsContributionRoute[1], input: body,
+        idempotencyKey: body.idempotencyKey, inputMoneyScale: 'storage'
+      });
+      return json(withMoneyScale(result, moneyScale), result.duplicate ? 200 : 201);
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  if (path === '/api/sandbox/finances/savings/transfer' && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      if (typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length === 0) {
+        return json({ error: 'idempotency_key_required' }, 400);
+      }
+      const result = await moveSavingsFunds({
+        db, actor: authActor, seasonId, direction: body.direction, amount: body.amount,
+        idempotencyKey: body.idempotencyKey, inputMoneyScale: 'storage'
+      });
+      return json(withMoneyScale(result, moneyScale), result.status === 'duplicate' ? 200 : 201);
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  if (path === '/api/sandbox/finances/portfolio' && request.method === 'GET') {
+    try {
+      return json(await getPersonalPortfolio({ db, actor: authActor, seasonId }));
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  if (path === '/api/sandbox/finances/portfolio/trades' && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      if (typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length === 0) {
+        return json({ error: 'idempotency_key_required' }, 400);
+      }
+      const result = await executePersonalTrade({
+        db, actor: authActor, seasonId, input: body,
+        idempotencyKey: body.idempotencyKey
+      });
+      return json(withMoneyScale(result, moneyScale), result.duplicate ? 200 : 201);
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
   }
 
   if (path === '/api/sandbox/finances/cash-requests' && request.method === 'GET') {

@@ -14,6 +14,8 @@ import { processLoanDay } from './loan-service.js';
 import { runMonetaryPolicyDay } from './monetary-service.js';
 import { processResidentAssignments } from './resident-service.js';
 import { syncSeasonNotifications } from './notification-service.js';
+import { processSavingsInterestDay } from './savings-service.js';
+import { processPersonalMarketDay } from './portfolio-service.js';
 
 const DEFAULT_MAX_DAYS_PER_TICK = 30;
 const STALE_CLAIM_MS = 15 * 60 * 1000;
@@ -483,6 +485,11 @@ async function processDay({ db, season, period, policy, members, accounts, nowUt
       policy
     });
     if (monetary.status === 'posted') eventsPosted += 1;
+    const savings = await processSavingsInterestDay({
+      db, seasonId: season.id, day: period.day, occurredAt: period.endUtc, policy
+    });
+    eventsPosted += savings.posted ?? 0;
+    await processPersonalMarketDay({ db, seasonId: season.id, day: period.day });
 
     const snapshot = await snapshotStatement(
       db,

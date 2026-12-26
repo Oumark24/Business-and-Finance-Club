@@ -4,6 +4,8 @@
   import { formatOrbs, sandboxFetch } from '../api-client.js';
   import StatementTabs from '../features/finances/StatementTabs.svelte';
   import TransactionDetail from '../features/finances/TransactionDetail.svelte';
+  import SavingsPanel from '../features/finances/SavingsPanel.svelte';
+  import PortfolioPanel from '../features/finances/PortfolioPanel.svelte';
   import PageHeading from '../components/PageHeading.svelte';
 
   let { identity } = $props();
@@ -391,6 +393,9 @@
       {#if transferNotice}<p role="status">{transferNotice}</p>{/if}
       {#if transferError}<p role="alert">{transferError}</p>{/if}
     </section>
+
+    <SavingsPanel {identity} />
+    <PortfolioPanel {identity} />
 
     <section class="panel" aria-labelledby="cash-requests-heading">
       <h3 id="cash-requests-heading">Simulated Central Bank cash requests</h3>

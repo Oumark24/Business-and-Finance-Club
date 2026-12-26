@@ -44,6 +44,15 @@ test('API conversion preserves quantities, shares, and nested policy money', () 
     availableCash: 10.5,
     lines: [{ debit: 2.5, credit: 0 }]
   });
+  assert.deepEqual(storageToOrbOutput({
+    savingsBalance: 1000,
+    positions: [{ costBasis: 2412, positionValue: 2000, positionGainLoss: -412, shares: 2 }],
+    trades: [{ gross: 2400, fee: 12, realizedPl: 784 }]
+  }, 100), {
+    savingsBalance: 10,
+    positions: [{ costBasis: 24.12, positionValue: 20, positionGainLoss: -4.12, shares: 2 }],
+    trades: [{ gross: 24, fee: 0.12, realizedPl: 7.84 }]
+  });
 });
 
 test('formatOrbs presents fractional values without authoritative float math', () => {
