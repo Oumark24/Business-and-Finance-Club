@@ -20,6 +20,7 @@
 
 import { SESSION_COOKIE, parseCookies, getActorFromSession } from './sessions.js';
 import { resolveSeasonId } from './authorization.js';
+import { getMoneyScale } from './money-scale.js';
 
 export const SYNTHETIC_HEADER = 'x-sandbox-test-user';
 
@@ -67,9 +68,11 @@ async function syntheticActor(request, env) {
   // Resolve the season consistently; no hardcoded fallback.
   const seasonId = await resolveSeasonId(env?.DB, env);
   if (!seasonId) return null;
+  const moneyScale = await getMoneyScale(env?.DB, seasonId);
   return {
     ...identity,
-    seasonId
+    seasonId,
+    moneyScale
   };
 }
 

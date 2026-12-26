@@ -10,7 +10,9 @@
 // member API responses. No public route exposes this data.
 
 import { reconcileBalanceCache, rebuildBalanceCache } from './ledger-service.js';
+import { reconciliationMismatchesToOrbs } from '../domain/evidence-money.js';
 import { requireActiveMembership } from './authorization.js';
+import { getMoneyScale } from './money-scale.js';
 import { loadPrivacyContext, sanitizeClubValue } from './privacy.js';
 
 async function hasTable(db, table) {
@@ -21,8 +23,9 @@ function nowIso() {
   return new Date().toISOString();
 }
 
-function boundedMismatchPayload(mismatches) {
-  const capped = [...mismatches];
+function boundedMismatchPayload(mismatches, moneyScale = 1) {
+  const presented = reconciliationMismatchesToOrbs(mismatches, moneyScale);
+  const capped = [...presented];
   while (capped.length > 0 && JSON.stringify(capped).length > 16000) capped.pop();
   return {
     json: JSON.stringify(capped),
@@ -35,9 +38,11 @@ function boundedMismatchPayload(mismatches) {
 // present (feature-detected so older migration subsets keep working).
 export async function runSeasonReconciliation(db, seasonId, { nowUtc = nowIso() } = {}) {
   const result = await reconcileBalanceCache(db, { seasonId });
+  const moneyScale = await getMoneyScale(db, seasonId);
+  const presentedMismatches = reconciliationMismatchesToOrbs(result.mismatches, moneyScale);
   const status = result.reconciled ? 'reconciled' : 'mismatch';
   const recordId = `recon:${seasonId}:${nowUtc}:${crypto.randomUUID()}`;
-  const mismatchPayload = boundedMismatchPayload(result.mismatches);
+  const mismatchPayload = boundedMismatchPayload(presentedMismatches, 1);
 
   const schemaAvailable = await hasTable(db, 'balance_reconciliation_results');
   if (schemaAvailable) {
@@ -67,7 +72,7 @@ export async function runSeasonReconciliation(db, seasonId, { nowUtc = nowIso() 
     reconciled: result.reconciled,
     status,
     mismatchCount: result.mismatches.length,
-    mismatches: result.mismatches
+    mismatches: presentedMismatches
   };
 }
 
@@ -142,7 +147,8 @@ export async function repairBalanceCache({ db, actor, seasonId, occurredAt = now
 
   // Capture pre-repair reconciliation state.
   const before = await reconcileBalanceCache(db, { seasonId });
-  const beforePayload = boundedMismatchPayload(before.mismatches);
+  const moneyScale = await getMoneyScale(db, seasonId);
+  const beforePayload = boundedMismatchPayload(before.mismatches, moneyScale);
 
   const schemaAvailable = await hasTable(db, 'balance_repair_audit');
   const reconSchemaAvailable = await hasTable(db, 'balance_reconciliation_results');

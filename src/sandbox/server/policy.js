@@ -3,6 +3,8 @@
 
 import { requireActiveMembership } from './authorization.js';
 import { normalizeEconomyConfig } from './initialization.js';
+import { getMoneyScale } from './money-scale.js';
+import { orbInputToStorage } from '../domain/money-conversion.js';
 
 function requiredString(value, field) {
   if (typeof value !== 'string' || value.length === 0) {
@@ -39,7 +41,8 @@ export async function createEconomyPolicy({
   config: inputConfig,
   effectiveFromDay,
   occurredAt,
-  idempotencyKey
+  idempotencyKey,
+  inputMoneyScale = 'orbs'
 }) {
   requiredString(seasonId, 'seasonId');
   requiredString(occurredAt, 'occurredAt');
@@ -61,7 +64,13 @@ export async function createEconomyPolicy({
   if (effectiveFromDay <= clock.last_completed_day) {
     throw new RangeError('effectiveFromDay must be after the last completed day');
   }
-  const config = normalizeEconomyConfig(inputConfig);
+  const moneyScale = await getMoneyScale(db, seasonId);
+  // Policy input is an external Orbs configuration. Convert it once here;
+  // normalizeEconomyConfig then handles storage-unit explicit paths and
+  // storage-unit conversion of any defaulted path values.
+  if (!['orbs', 'storage'].includes(inputMoneyScale)) throw new RangeError(`Unknown input money scale: ${String(inputMoneyScale)}`);
+  const storageConfig = inputMoneyScale === 'storage' ? inputConfig : orbInputToStorage(inputConfig, moneyScale);
+  const config = normalizeEconomyConfig(storageConfig, { defaultScale: moneyScale, inputMoneyScale: 'storage' });
   const latest = await db.get(
     'SELECT version FROM policy_versions WHERE season_id = ? ORDER BY version DESC LIMIT 1',
     [seasonId]

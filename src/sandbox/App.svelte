@@ -51,6 +51,7 @@
   let authToken = $state('');
   let authNotice = $state('');
   let activeIdentityId = $state(syntheticIdentities[0].id);
+  let discoveredMoneyScale = $state(1);
   let navigationOpen = $state(false);
   let navigationToggle = null;
   let navigationPanel = null;
@@ -64,11 +65,15 @@
           membershipStatus: realMember.membershipStatus,
           seasonId: realMember.seasonId ?? null,
           schoolName: realMember.schoolName ?? null,
+          moneyScale: realMember.moneyScale ?? 1,
           memberships: realMember.memberships ?? [],
           emailVerified: realMember.emailVerified === true,
           synthetic: false
         }
-      : (syntheticIdentities.find((identity) => identity.id === activeIdentityId) ?? syntheticIdentities[0])
+      : {
+          ...(syntheticIdentities.find((identity) => identity.id === activeIdentityId) ?? syntheticIdentities[0]),
+          moneyScale: discoveredMoneyScale
+        }
   );
 
   // Onboarding gate: normal navigation stays locked until all three required
@@ -101,6 +106,7 @@
         throw new Error('Onboarding returned an invalid response.');
       }
       onboarding = body;
+      if (body.moneyScale) discoveredMoneyScale = body.moneyScale;
     } catch (cause) {
       // Never fail open with a stale or malformed gate. A malformed/expired
       // response re-locks navigation and leaves an explicit error to display.

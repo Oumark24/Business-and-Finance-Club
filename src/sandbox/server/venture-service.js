@@ -5,10 +5,13 @@
 // enforced at the Worker boundary beside each operation.
 
 import { assertOrbAmount } from '../domain/money.js';
+import { VENTURE_CREATION_MONEY_PATHS, evidenceToCanonical, stewardDetailToOrbs } from '../domain/evidence-money.js';
+import { orbAmountToStorage, orbInputToStorage } from '../domain/money-conversion.js';
 import { computeDilutedOwnership, computeProRataDistribution, validateVenture } from '../domain/ventures.js';
-import { postJournalEntries, postJournalEntry, verifyIdempotencyMatch } from './ledger-service.js';
+import { compareCanonicalPayloads, postJournalEntries, postJournalEntry, verifyIdempotencyMatch } from './ledger-service.js';
 import { canManageVentures, requireActiveMembership } from './authorization.js';
 import { ensureAccount } from './accounts.js';
+import { getMoneyScale } from './money-scale.js';
 
 function nowIso() {
   return new Date().toISOString();
@@ -229,8 +232,8 @@ function idempotencyConflict() {
   return error;
 }
 
-function creationRequestPayload(actor, seasonId, model) {
-  return canonicalRequestJson({
+function creationRequestPayload(actor, seasonId, model, moneyScale = 1) {
+  const payload = {
     operation: 'create_venture',
     actorId: actor.id,
     seasonId,
@@ -243,7 +246,8 @@ function creationRequestPayload(actor, seasonId, model) {
     operatingCosts: model.operatingCosts,
     status: model.status,
     ownership: [{ memberId: actor.id, share: 100 }]
-  });
+  };
+  return canonicalRequestJson(evidenceToCanonical(payload, VENTURE_CREATION_MONEY_PATHS, moneyScale));
 }
 
 async function creationResponse(db, venture, operation, initialOwnership = null) {
@@ -281,7 +285,7 @@ async function existingCreationResponse(db, key, canonicalPayload, actor, season
   );
   if (!existing) return null;
   if (existing.actor_id !== actor.id || existing.season_id !== seasonId ||
-      existing.canonical_payload_json !== canonicalPayload) {
+      compareCanonicalPayloads(existing.canonical_payload_json, canonicalPayload) !== 'match') {
     throw idempotencyConflict();
   }
   const venture = await getVenture(db, existing.venture_id);
@@ -291,18 +295,25 @@ async function existingCreationResponse(db, key, canonicalPayload, actor, season
   return creationResponse(db, venture, 'duplicate');
 }
 
-export async function createVenture({ db, actor, input, idempotencyKey = null, occurredAt = nowIso() }) {
+export async function createVenture({ db, actor, input, idempotencyKey = null, occurredAt = nowIso(), inputMoneyScale = 'orbs' }) {
+  const seasonId = input?.seasonId;
+  if (typeof seasonId !== 'string' || seasonId.length === 0) {
+    throw new TypeError('input.seasonId is required');
+  }
+  const moneyScale = await getMoneyScale(db, seasonId);
+  if (!['orbs', 'storage'].includes(inputMoneyScale)) throw new RangeError(`Unknown input money scale: ${String(inputMoneyScale)}`);
+  // Direct backend callers use external Orbs by default. The HTTP boundary
+  // has already converted its body and explicitly marks it as storage units.
+  const storageInput = inputMoneyScale === 'storage'
+    ? input
+    : orbInputToStorage(input, moneyScale);
   const validated = validateVenture({
-    ...input,
+    ...storageInput,
     // Ownership is always server-assigned to the creator at 100%. Co-owners
     // join later through the ownership grant consent flow; client-supplied
     // owner arrays are ignored rather than trusted or required.
     ownership: [{ memberId: actor.id, share: 100 }]
   });
-  const seasonId = input.seasonId;
-  if (typeof seasonId !== 'string' || seasonId.length === 0) {
-    throw new TypeError('input.seasonId is required');
-  }
   await requireVentureAccess(db, actor, { season_id: seasonId });
 
   const model = { ...validated, ownership: [{ memberId: actor.id, share: 100 }] };
@@ -311,7 +322,7 @@ export async function createVenture({ db, actor, input, idempotencyKey = null, o
   if (hasKey && !hasCreationRequests) {
     throw new Error('venture creation request schema not available; run migration 0013');
   }
-  const canonicalPayload = hasKey ? creationRequestPayload(actor, seasonId, model) : null;
+  const canonicalPayload = hasKey ? creationRequestPayload(actor, seasonId, model, moneyScale) : null;
 
   // The key is evidence lookup, not an ID derivation. Actor and season are
   // part of both the stored row and the canonical comparison, so reuse by a
@@ -377,11 +388,12 @@ export async function createVenture({ db, actor, input, idempotencyKey = null, o
 
 export async function recordRestock({
   db, actor, ventureId, amount, idempotencyKey, seasonId = null,
-  legacyIdempotencyKey = null, occurredAt = nowIso()
+  legacyIdempotencyKey = null, occurredAt = nowIso(), inputMoneyScale = 'orbs'
 }) {
   const venture = await getVenture(db, ventureId, seasonId ?? actor?.seasonId);
   await requireVentureOwner(db, actor, venture);
-  const quantity = assertOrbAmount(amount, { allowZero: false });
+  const moneyScale = await getMoneyScale(db, venture.season_id);
+  const quantity = orbAmountToStorage(amount, moneyScale, { inputMoneyScale, allowZero: false });
   const accounts = await ventureAccounts(db, venture.season_id, ventureId);
 
   const entry = {
@@ -431,11 +443,12 @@ export async function recordRestock({
 
 export async function recordOperatingExpense({
   db, actor, ventureId, amount, category = 'operating', memo = '',
-  idempotencyKey, seasonId = null, legacyIdempotencyKey = null, occurredAt = nowIso()
+  idempotencyKey, seasonId = null, legacyIdempotencyKey = null, occurredAt = nowIso(), inputMoneyScale = 'orbs'
 }) {
   const venture = await getVenture(db, ventureId, seasonId ?? actor?.seasonId);
   await requireVentureOwner(db, actor, venture);
-  const quantity = assertOrbAmount(amount, { allowZero: false });
+  const moneyScale = await getMoneyScale(db, venture.season_id);
+  const quantity = orbAmountToStorage(amount, moneyScale, { inputMoneyScale, allowZero: false });
   if (!['operating', 'rent', 'tax', 'wages'].includes(category)) {
     throw new RangeError('Unknown venture expense category');
   }
@@ -738,11 +751,13 @@ export async function requestOwnershipGrant({
   requestedShare,
   idempotencyKey,
   seasonId = null,
-  occurredAt = nowIso()
+  occurredAt = nowIso(),
+  inputMoneyScale = 'orbs'
 }) {
   const venture = await getVenture(db, ventureId, seasonId ?? actor?.seasonId);
   await requireVentureAccess(db, actor, venture);
-  assertOrbAmount(amount, { allowZero: false });
+  const moneyScale = await getMoneyScale(db, venture.season_id);
+  amount = orbAmountToStorage(amount, moneyScale, { inputMoneyScale, allowZero: false });
   assertOrbAmount(requestedShare, { allowZero: false });
   if (requestedShare > 100) throw new RangeError('Requested ownership share cannot exceed 100');
   const hasGrantsTable = await hasTableSafe(db, 'ownership_grants');
@@ -1122,9 +1137,11 @@ export async function rejectOwnershipGrant({
   return { status: 'rejected', grantId, grantStatus: 'rejected' };
 }
 
-export async function recordDistribution({ db, actor, ventureId, amount, idempotencyKey, seasonId = null, legacyIdempotencyKey = null, occurredAt = nowIso() }) {
+export async function recordDistribution({ db, actor, ventureId, amount, idempotencyKey, seasonId = null, legacyIdempotencyKey = null, occurredAt = nowIso(), inputMoneyScale = 'orbs' }) {
   const venture = await getVenture(db, ventureId, seasonId ?? actor?.seasonId);
   await requireVentureAccess(db, actor, venture);
+  const moneyScale = await getMoneyScale(db, venture.season_id);
+  amount = orbAmountToStorage(amount, moneyScale, { inputMoneyScale, allowZero: false });
   const owners = await db.all('SELECT member_id, share FROM venture_owners WHERE venture_id = ? ORDER BY member_id', [
     ventureId
   ]);
@@ -1234,7 +1251,7 @@ export async function recordDistribution({ db, actor, ventureId, amount, idempot
         `steward:distribution:${idempotencyKey}`,
         venture.season_id,
         actor.id,
-        JSON.stringify({ ventureId, amount }),
+        JSON.stringify(stewardDetailToOrbs({ ventureId, amount }, moneyScale)),
         occurredAt
       ]
     });

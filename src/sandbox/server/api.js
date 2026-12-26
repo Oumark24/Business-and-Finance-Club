@@ -28,7 +28,9 @@ import { resolveActor } from './identity.js';
 import { joinSchool, selectSchool, resolveRequestedSchool } from './school-service.js';
 import { validateStateChangingRequest } from './request-security.js';
 import { getEconomyPulse, getEconomyStatus } from './pulse.js';
+import { getMoneyScale } from './money-scale.js';
 import { buildStatements } from '../domain/statements.js';
+import { orbInputToStorage } from '../domain/money-conversion.js';
 import { listEconomyPolicies } from './policy.js';
 import {
   addComment,
@@ -74,25 +76,44 @@ const FORBIDDEN = { error: 'forbidden' };
 const DISABLED = { error: 'operation_disabled_pending_owner_approval' };
 
 // Safe JSON body parsing with a bounded payload size.
-async function readJsonBody(request) {
+async function readJsonBodyWithScale(request, scale = 1) {
   const text = await request.text();
   if (text.length > 16 * 1024) {
     const error = new Error('payload_too_large');
     error.status = 413;
     throw error;
   }
+  let parsed;
   try {
-    return JSON.parse(text);
+    parsed = JSON.parse(text);
   } catch {
     const error = new Error('invalid_json');
     error.status = 400;
+    error.code = 'invalid_json';
+    throw error;
+  }
+  try {
+    // This is the only request-money conversion boundary. The browser sends
+    // decimal Orbs and the server converts them to the season's storage units.
+    return orbInputToStorage(parsed, scale);
+  } catch (cause) {
+    const error = new Error(cause?.message ?? 'validation_failed');
+    error.status = 400;
+    error.code = 'validation_failed';
     throw error;
   }
 }
 
+function withMoneyScale(body, moneyScale) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
+  return { ...body, moneyScale };
+}
+
 function ventureErrorResponse(error) {
   if (error?.status === 413) return json({ error: 'payload_too_large' }, 413);
-  if (error?.status === 400) return json({ error: 'invalid_json' }, 400);
+  if (error?.status === 400) {
+    return json({ error: error.code === 'invalid_json' ? 'invalid_json' : 'validation_failed' }, 400);
+  }
   if (error?.status === 409 || error?.message === 'idempotency_conflict') {
     return json({ error: 'idempotency_conflict' }, 409);
   }
@@ -269,7 +290,7 @@ async function getOwnerFinances(env, ownerId, seasonId) {
   const availableCash = accounts
     .filter((account) => account.category === 'asset' && (account.code === 'member-cash' || account.statementGroup === 'cash'))
     .reduce((sum, account) => sum + account.balance, 0);
-  return { ownerId, availableCash, accounts };
+  return { ownerId, availableCash, accounts, moneyScale: await getMoneyScale(db, seasonId) };
 }
 
 // Converts an auth/admin service result ({status, body, cookie?}) into a
@@ -288,16 +309,16 @@ async function handleAuthRoute(request, env, path) {
   if (!db) return json({ error: 'database_unavailable' }, 503);
   try {
     if (path === '/api/sandbox/auth/register' && request.method === 'POST') {
-      return serviceResponse(await authService.register({ db, env, body: await readJsonBody(request), request }));
+      return serviceResponse(await authService.register({ db, env, body: await readJsonBodyWithScale(request), request }));
     }
     if (path === '/api/sandbox/auth/verify-email' && request.method === 'POST') {
-      return serviceResponse(await authService.verifyEmail({ db, env, body: await readJsonBody(request) }));
+      return serviceResponse(await authService.verifyEmail({ db, env, body: await readJsonBodyWithScale(request) }));
     }
     if (path === '/api/sandbox/auth/resend-verification' && request.method === 'POST') {
-      return serviceResponse(await authService.resendVerification({ db, env, body: await readJsonBody(request), request }));
+      return serviceResponse(await authService.resendVerification({ db, env, body: await readJsonBodyWithScale(request), request }));
     }
     if (path === '/api/sandbox/auth/login' && request.method === 'POST') {
-      return serviceResponse(await authService.login({ db, env, body: await readJsonBody(request), request }));
+      return serviceResponse(await authService.login({ db, env, body: await readJsonBodyWithScale(request), request }));
     }
     if (path === '/api/sandbox/auth/logout' && request.method === 'POST') {
       return serviceResponse(await authService.logout({ db, env, request }));
@@ -306,18 +327,20 @@ async function handleAuthRoute(request, env, path) {
       return serviceResponse(await authService.me({ db, env, request }));
     }
     if (path === '/api/sandbox/auth/change-password' && request.method === 'POST') {
-      return serviceResponse(await authService.changePassword({ db, env, body: await readJsonBody(request), request }));
+      return serviceResponse(await authService.changePassword({ db, env, body: await readJsonBodyWithScale(request), request }));
     }
     if (path === '/api/sandbox/auth/forgot-password' && request.method === 'POST') {
-      return serviceResponse(await authService.forgotPassword({ db, env, body: await readJsonBody(request), request }));
+      return serviceResponse(await authService.forgotPassword({ db, env, body: await readJsonBodyWithScale(request), request }));
     }
     if (path === '/api/sandbox/auth/reset-password' && request.method === 'POST') {
-      return serviceResponse(await authService.resetPassword({ db, env, body: await readJsonBody(request), request }));
+      return serviceResponse(await authService.resetPassword({ db, env, body: await readJsonBodyWithScale(request), request }));
     }
     return null;
   } catch (error) {
     if (error?.status === 413) return json({ error: 'payload_too_large' }, 413);
-    if (error?.status === 400) return json({ error: 'invalid_json' }, 400);
+    if (error?.status === 400) {
+    return json({ error: error.code === 'invalid_json' ? 'invalid_json' : 'validation_failed' }, 400);
+  }
     throw error;
   }
 }
@@ -344,7 +367,7 @@ async function handleOnboardingRoute(request, env, actor, path) {
       return json(await getOnboarding({ db: env.DB, env, actor }));
     }
     if (path === '/api/sandbox/onboarding/alias-path' && request.method === 'POST') {
-      const body = await readJsonBody(request);
+      const body = await readJsonBodyWithScale(request, env.MONEY_SCALE ?? 1);
       return json(await completeAliasPath({
         db: env.DB, env, actor, alias: body.alias, path: body.path
       }), 200);
@@ -371,6 +394,8 @@ async function handleOnboardingRoute(request, env, actor, path) {
 export async function handleSandboxApi(request, env, ctx) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
+  let requestMoneyScale = 1;
+  const readJsonBody = (request) => readJsonBodyWithScale(request, requestMoneyScale);
 
   const originError = validateStateChangingRequest(request, env);
   if (originError) return json({ error: originError }, 403);
@@ -429,6 +454,7 @@ export async function handleSandboxApi(request, env, ctx) {
         synthetic: actor.synthetic === true,
         membershipStatus: actor.membershipStatus ?? 'none',
         seasonId: null,
+        moneyScale: actor.moneyScale ?? 1,
         memberships: actor.memberships ?? []
       });
     }
@@ -439,10 +465,13 @@ export async function handleSandboxApi(request, env, ctx) {
     );
   }
 
-  // Keep downstream services on the same tenant as this request. In
-  // particular, onboarding, pulse, and admin services must not resolve a
+  const moneyScale = await getMoneyScale(db, seasonId);
+  requestMoneyScale = moneyScale;
+
+  // Keep downstream services on the same tenant and money scale as this
+  // request. Onboarding, pulse, and admin services must not resolve a
   // different active season while handling a school-selected request.
-  env = { ...env, SANDBOX_SEASON_ID: seasonId };
+  env = { ...env, SANDBOX_SEASON_ID: seasonId, MONEY_SCALE: moneyScale };
 
   // Load the actor's membership in the resolved season from the database.
   // Role and status come from this row — never from client-controlled actor
@@ -465,8 +494,8 @@ export async function handleSandboxApi(request, env, ctx) {
   // membership. Falls back to the resolved actor only for /api/sandbox/me
   // when no membership row exists.
   const authActor = membership
-    ? { ...actor, role: membership.role, membershipStatus: membership.status, seasonId }
-    : actor;
+    ? { ...actor, role: membership.role, membershipStatus: membership.status, seasonId, moneyScale }
+    : { ...actor, moneyScale };
 
   const isOnboardingRoute = path.startsWith('/api/sandbox/onboarding');
   const isAdministrativeRoute = path.startsWith('/api/sandbox/admin/');
@@ -504,7 +533,16 @@ export async function handleSandboxApi(request, env, ctx) {
   }
 
   if (path === '/api/sandbox/me' && request.method === 'GET') {
-    return json({ id: authActor.id, alias: authActor.alias, role: authActor.role, synthetic: authActor.synthetic === true });
+    return json({
+      id: authActor.id,
+      alias: authActor.alias,
+      role: authActor.role,
+      synthetic: authActor.synthetic === true,
+      membershipStatus: authActor.membershipStatus ?? 'none',
+      seasonId: authActor.seasonId ?? null,
+      moneyScale: authActor.moneyScale ?? 1,
+      memberships: authActor.memberships ?? []
+    });
   }
 
   if (path === '/api/sandbox/finances' && request.method === 'GET') {
@@ -588,7 +626,8 @@ export async function handleSandboxApi(request, env, ctx) {
       accounts,
       statements,
       statementError,
-      lines
+      lines,
+      moneyScale
     });
   }
 
@@ -615,7 +654,7 @@ export async function handleSandboxApi(request, env, ctx) {
   if (path === '/api/sandbox/ventures' && request.method === 'GET') {
     const ventures = await listVentures(env, authActor, seasonId);
     if (!ventures) return json({ error: 'database_unavailable' }, 503);
-    return json({ ventures });
+    return json({ ventures, moneyScale });
   }
 
   if (path === '/api/sandbox/ventures' && request.method === 'POST') {
@@ -628,11 +667,12 @@ export async function handleSandboxApi(request, env, ctx) {
         db,
         actor: authActor,
         input: { ...body, seasonId },
+        inputMoneyScale: 'storage',
         idempotencyKey: typeof body.idempotencyKey === 'string'
           ? scopedIdempotencyKey(actor, 'venture-creation', 'create', body.idempotencyKey)
           : null
       });
-      return json(result, result.operation === 'duplicate' ? 200 : 201);
+      return json(withMoneyScale(result, moneyScale), result.operation === 'duplicate' ? 200 : 201);
     } catch (error) {
       return ventureErrorResponse(error);
     }
@@ -650,13 +690,14 @@ export async function handleSandboxApi(request, env, ctx) {
         actor: authActor,
         ventureId,
         seasonId,
+        inputMoneyScale: 'storage',
         amount: body.amount,
         requestedShare: body.requestedShare,
         idempotencyKey: typeof body.idempotencyKey === 'string'
           ? scopedIdempotencyKey(authActor, ventureId, 'grant', body.idempotencyKey)
           : null
       });
-      return json(result, result.status === 'duplicate' ? 200 : 201);
+      return json(withMoneyScale(result, moneyScale), result.status === 'duplicate' ? 200 : 201);
     } catch (error) {
       return ventureErrorResponse(error);
     }
@@ -680,7 +721,7 @@ export async function handleSandboxApi(request, env, ctx) {
             : null
         });
         const privacyContext = await loadPrivacyContext(env.DB, seasonId);
-        return json(sanitizeClubValue(result, privacyContext));
+        return json(withMoneyScale(sanitizeClubValue(result, privacyContext), moneyScale));
       } else {
         const result = await rejectOwnershipGrant({
           db,
@@ -689,7 +730,7 @@ export async function handleSandboxApi(request, env, ctx) {
           ventureId,
           seasonId
         });
-        return json(result);
+        return json(withMoneyScale(result, moneyScale));
       }
     } catch (error) {
       return ventureErrorResponse(error);
@@ -706,6 +747,7 @@ export async function handleSandboxApi(request, env, ctx) {
         actor: authActor,
         ventureId,
         seasonId,
+        inputMoneyScale: 'storage',
         idempotencyKey: scopedIdempotencyKey(authActor, ventureId, action, body.idempotencyKey),
         legacyIdempotencyKey: body.idempotencyKey
       };
@@ -738,14 +780,14 @@ export async function handleSandboxApi(request, env, ctx) {
           }))
         }, privacyContext);
       }
-      return json(result);
+      return json(withMoneyScale(result, moneyScale));
     } catch (error) {
       return ventureErrorResponse(error);
     }
   }
 
   if (path === '/api/sandbox/research/notes' && request.method === 'GET') {
-    return json({ notes: await listCaseNotes(db, seasonId) });
+    return json({ notes: await listCaseNotes(db, seasonId), moneyScale });
   }
 
   if (path === '/api/sandbox/research/notes' && request.method === 'POST') {
@@ -800,14 +842,15 @@ export async function handleSandboxApi(request, env, ctx) {
           policies: policies.map(({ configJson, ...policy }) => ({
             ...policy,
             config: parsePolicyConfig(configJson)
-          }))
+          })),
+          moneyScale
         });
       } catch {
         return json({ error: 'invalid_policy_configuration' }, 500);
       }
     }
     if (path === '/api/sandbox/steward/audit' && request.method === 'GET') {
-      return json({ actions: await listStewardActions(db, seasonId) });
+      return json({ actions: await listStewardActions(db, seasonId), moneyScale });
     }
     // Sensitive season reset/close, treasury policy actions, and
     // approval-dependent operations stay disabled until the owner approves

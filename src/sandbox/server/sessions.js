@@ -6,6 +6,7 @@
 
 import { randomToken, hashToken, newId } from './tokens.js';
 import { resolveSeasonId } from './authorization.js';
+import { getMoneyScale } from './money-scale.js';
 
 export const SESSION_COOKIE = 'sb_session';
 const DEFAULT_TTL_DAYS = 7;
@@ -173,6 +174,7 @@ export async function getActorFromSession(db, env, token, now = new Date()) {
   const membership = seasonId
     ? memberships.find((item) => item.seasonId === seasonId) ?? null
     : null;
+  const moneyScale = seasonId ? await getMoneyScale(db, seasonId) : 1;
 
   return {
     id: member.id,
@@ -182,6 +184,7 @@ export async function getActorFromSession(db, env, token, now = new Date()) {
     membershipStatus: membership?.status ?? 'none',
     seasonId: seasonId ?? null,
     schoolName: membership?.schoolName ?? null,
+    moneyScale,
     memberships,
     emailVerified: Boolean(member.email_verified_at),
     synthetic: false,

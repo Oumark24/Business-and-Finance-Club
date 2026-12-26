@@ -4,9 +4,11 @@
 
 import { buildStatements } from '../domain/statements.js';
 import { assertOrbAmount } from '../domain/money.js';
+import { onboardingSnapshotToOrbs } from '../domain/evidence-money.js';
 import { ensureAccount, assetBalance } from './accounts.js';
 import { requireActiveMembership, resolveSeasonId } from './authorization.js';
 import { postJournalEntry } from './ledger-service.js';
+import { getMoneyScale } from './money-scale.js';
 
 const PATHS = new Set(['earner', 'operator', 'investor']);
 
@@ -40,7 +42,7 @@ async function context(db, env, actor) {
     error.status = 403;
     throw error;
   }
-  return { seasonId, season, membership };
+  return { seasonId, season, membership, moneyScale: await getMoneyScale(db, seasonId) };
 }
 
 async function activePolicy(db, seasonId) {
@@ -75,7 +77,7 @@ function previewFor(policy, path) {
   };
 }
 
-function present(row, actor, preview = null) {
+function present(row, actor, preview = null, moneyScale = 1) {
   let dayReview = null;
   if (row?.day_review_snapshot_json) {
     try {
@@ -90,6 +92,7 @@ function present(row, actor, preview = null) {
   if (row?.day_review_completed_at && dayReview) completedStages.push('day-review');
   return {
     completedStages,
+    moneyScale,
     alias: row?.alias ?? actor.alias,
     path: row?.path ?? null,
     preview,
@@ -99,10 +102,10 @@ function present(row, actor, preview = null) {
 }
 
 export async function getOnboarding({ db, env, actor }) {
-  const { seasonId } = await context(db, env, actor);
+  const { seasonId, moneyScale } = await context(db, env, actor);
   const policy = await activePolicy(db, seasonId);
   const row = await progressRow(db, seasonId, actor.id);
-  return present(row, actor, row?.path ? previewFor(policy, row.path) : null);
+  return present(row, actor, row?.path ? previewFor(policy, row.path) : null, moneyScale);
 }
 
 export async function completeAliasPath({ db, env, actor, alias, path, occurredAt = nowIso() }) {
@@ -227,7 +230,7 @@ export async function completeStartingAllocation({ db, env, actor, occurredAt = 
 }
 
 export async function completeDayReview({ db, env, actor, occurredAt = nowIso() }) {
-  const { seasonId, season } = await context(db, env, actor);
+  const { seasonId, season, moneyScale } = await context(db, env, actor);
   const progress = await progressRow(db, seasonId, actor.id);
   if (!progress?.starting_allocation_completed_at) throw new Error('complete_starting_allocation_first');
   if (progress.day_review_completed_at) {
@@ -277,7 +280,7 @@ export async function completeDayReview({ db, env, actor, occurredAt = nowIso() 
     sql: `UPDATE onboarding_progress
             SET day_review_completed_at = ?, day_review_snapshot_json = ?, updated_at = ?
           WHERE season_id = ? AND member_id = ? AND day_review_completed_at IS NULL`,
-    params: [occurredAt, JSON.stringify(snapshot), occurredAt, seasonId, actor.id]
+    params: [occurredAt, JSON.stringify(onboardingSnapshotToOrbs(snapshot, moneyScale)), occurredAt, seasonId, actor.id]
   }]);
   return getOnboarding({ db, env, actor });
 }

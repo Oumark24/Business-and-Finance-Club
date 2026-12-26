@@ -33,6 +33,7 @@ import {
   clearSessionCookie
 } from './sessions.js';
 import { isSuspended, resolveSeasonId } from './authorization.js';
+import { getMoneyScale } from './money-scale.js';
 
 const USERNAME_PATTERN = /^[a-zA-Z0-9_.-]{3,30}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -150,7 +151,7 @@ function publicMemberships(memberships) {
   }));
 }
 
-function memberView(member, membership, memberships) {
+function memberView(member, membership, memberships, moneyScale = 1) {
   return {
     id: member.id,
     username: member.username,
@@ -159,6 +160,7 @@ function memberView(member, membership, memberships) {
     membershipStatus: membership?.status ?? 'none',
     seasonId: membership?.seasonId ?? null,
     schoolName: membership?.schoolName ?? null,
+    moneyScale,
     memberships: publicMemberships(memberships),
     emailVerified: member.emailVerified ?? Boolean(member.email_verified_at),
     synthetic: false
@@ -537,7 +539,7 @@ export async function login({ db, env, body, request, now = new Date() }) {
   // shared IP bucket remains counted; fixed windows expire without a login.
   await clearAuthRateLimit(rateContext, db);
   return json(200, {
-    member: memberView(member, membership, memberships),
+    member: memberView(member, membership, memberships, await getMoneyScale(db, membership?.seasonId)),
     expiresAt: session.expiresAt
   }, { cookie: session.setCookie });
 }
@@ -556,7 +558,7 @@ export async function me({ db, env, request, now = new Date() }) {
   if (!actor) return json(401, { error: 'not_authenticated' });
   const membership = actor.memberships?.find((item) => item.seasonId === actor.seasonId) ?? null;
   return json(200, {
-    member: memberView(actor, membership, actor.memberships ?? [])
+    member: memberView(actor, membership, actor.memberships ?? [], actor.moneyScale ?? 1)
   });
 }
 

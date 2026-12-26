@@ -13,6 +13,7 @@
 
 import { LEGACY_DAY_LENGTH_HOURS } from '../domain/economy-clock.js';
 import { getSupplyProjection } from './supply.js';
+import { getMoneyScale } from './money-scale.js';
 
 export function seasonIdOf(env) {
   // Never invent a season when configuration is absent. Request handlers
@@ -101,6 +102,7 @@ export async function getEconomyStatus(env, seasonId = seasonIdOf(env)) {
 
   return {
     aggregateOnly: true,
+    moneyScale: await getMoneyScale(db, seasonId),
     season: season
       ? { id: season.id, name: season.name, status: season.status, openingSupply: season.opening_supply }
       : null,
@@ -234,6 +236,7 @@ export async function getEconomyPulse(env, { from = null, to = null, seasonId = 
 
   return {
     aggregateOnly: true,
+    moneyScale: status.moneyScale ?? 1,
     season: status.season,
     // Point-in-time snapshot of currency supply (not period-scoped).
     supply: status.supply,

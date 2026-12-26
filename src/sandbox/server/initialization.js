@@ -1,9 +1,11 @@
 // Idempotent, server-side bootstrap for a fresh sandbox season.
 // Existing seasons, policies, clocks, and journal rows are never reset.
 
-import { assertOrbAmount } from '../domain/money.js';
+import { assertOrbAmount, assertStorageOrbAmount, parseOrbAmount } from '../domain/money.js';
+import { orbInputToStorage } from '../domain/money-conversion.js';
 import { DEFAULT_DAYS_PER_REAL_DAY } from '../domain/economy-clock.js';
 import { postJournalEntry } from './ledger-service.js';
+import { getMoneyScale } from './money-scale.js';
 
 const PATH_NAMES = ['earner', 'operator', 'investor'];
 
@@ -29,18 +31,29 @@ function timestamp(value, field) {
   return new Date(ms).toISOString();
 }
 
-function pathConfig(input = {}, name, useDefaults = false) {
-  const source = useDefaults ? DEFAULT_PATH_CONFIG[name] : input;
+function pathConfig(input = {}, name, useDefaults = false, defaultScale = 1) {
+  // Explicit path values have already been converted to storage units by the
+  // caller. Default values, including fallbacks for a partially supplied path,
+  // are still whole-Orb configuration constants and must be converted too.
+  // Mixing those two representations is what caused partial-policy undercharges.
+  const source = useDefaults ? DEFAULT_PATH_CONFIG[name] : (input ?? {});
   const result = {};
   for (const key of ['startingCash', 'wage', 'livingCost', 'rent', 'tax']) {
+    const hasExplicitValue = source[key] !== undefined && source[key] !== null;
     const fallback = key === 'startingCash' ? DEFAULT_PATH_CONFIG[name].startingCash : 0;
-    result[key] = assertOrbAmount(source[key] ?? fallback);
+    const value = hasExplicitValue ? source[key] : fallback;
+    const comesFromDefault = useDefaults || !hasExplicitValue;
+    result[key] = comesFromDefault && defaultScale === 100
+      ? parseOrbAmount(value)
+      : assertStorageOrbAmount(value);
   }
   return result;
 }
 
-export function normalizeEconomyConfig(input = {}) {
-  const { dayLengthHours, daysPerRealDay, paths = {}, baselineDemandEnabled = false } = input;
+export function normalizeEconomyConfig(input = {}, { defaultScale = 1, inputMoneyScale = 'orbs' } = {}) {
+  if (!['orbs', 'storage'].includes(inputMoneyScale)) throw new RangeError(`Unknown input money scale: ${String(inputMoneyScale)}`);
+  const storageInput = inputMoneyScale === 'orbs' ? orbInputToStorage(input, defaultScale) : input;
+  const { dayLengthHours, daysPerRealDay, paths = {}, baselineDemandEnabled = false } = storageInput;
   if (baselineDemandEnabled === true) {
     throw new RangeError('baselineDemandEnabled=true is not supported: City Market baseline demand is not implemented');
   }
@@ -59,7 +72,7 @@ export function normalizeEconomyConfig(input = {}) {
   const normalizedPaths = {};
   const hasExplicitPaths = Boolean(paths && Object.keys(paths).length > 0);
   for (const name of PATH_NAMES) {
-    normalizedPaths[name] = pathConfig(paths?.[name], name, !hasExplicitPaths);
+    normalizedPaths[name] = pathConfig(paths?.[name], name, !hasExplicitPaths, defaultScale);
   }
   // Keep the original dayLengthHours field as a compatibility projection for
   // continuous policies, but retain the exact rate for the scheduler. A policy
@@ -104,9 +117,14 @@ export async function initializeEconomy({
 }) {
   requiredString(seasonId, 'seasonId');
   requiredString(name, 'name');
-  const opening = assertOrbAmount(openingSupply);
+  const moneyScale = await getMoneyScale(db, seasonId);
+  const storageInput = orbInputToStorage({ openingSupply, paths }, moneyScale);
+  const opening = assertOrbAmount(storageInput.openingSupply);
   const anchor = timestamp(nowUtc, 'nowUtc');
-  const config = normalizeEconomyConfig({ dayLengthHours, daysPerRealDay, paths, baselineDemandEnabled });
+  const config = normalizeEconomyConfig(
+    { dayLengthHours, daysPerRealDay, paths: storageInput.paths, baselineDemandEnabled },
+    { defaultScale: moneyScale, inputMoneyScale: 'storage' }
+  );
   const existingSeason = await db.get('SELECT * FROM seasons WHERE id = ?', [seasonId]);
   if (existingSeason && existingSeason.opening_supply !== opening) {
     throw new Error('season_opening_supply_conflict');

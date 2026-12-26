@@ -22,6 +22,8 @@
 //   - Feature detection keeps tests using older migration subsets working.
 
 import { validateJournalEntry } from '../domain/ledger.js';
+import { CANONICAL_PAYLOAD_MONEY_PATHS, evidenceToCanonical, evidenceToOrbs, normalizeEvidenceForComparison } from '../domain/evidence-money.js';
+import { getMoneyScale } from './money-scale.js';
 
 const IDEMPOTENCY_CONFLICT = /UNIQUE constraint failed: journal_entries\.idempotency_key/;
 
@@ -80,7 +82,7 @@ function simpleHash(input) {
 // `requestPayload` object with operation-specific financially meaningful
 // fields (quantity, price, share, category, etc.); those are merged with the
 // entry's own fields. The result is deterministic and order-independent.
-export function buildCanonicalPayload(entry) {
+export function buildCanonicalPayload(entry, { moneyScale = 1 } = {}) {
   const base = {
     seasonId: entry.seasonId,
     operation: entry.metadata?.operation ?? null,
@@ -103,7 +105,12 @@ export function buildCanonicalPayload(entry) {
   // The journal entry is authoritative. Operation-specific fields augment
   // the canonical request, but a caller cannot override the actual lines,
   // actor, season, or other financial fields through requestPayload.
-  return stableStringify({ ...extra, ...base });
+  const payload = { ...extra, ...base };
+  // Canonical request evidence is Orb-denominated (scale 1), including for a
+  // fractional season. This lets pre-migration whole-Orb payloads and new
+  // hundredth-based requests compare exactly without rewriting immutable rows.
+  const presented = evidenceToCanonical(payload, CANONICAL_PAYLOAD_MONEY_PATHS, moneyScale);
+  return stableStringify(presented);
 }
 
 function balanceCacheStatements(entry) {
@@ -152,7 +159,7 @@ function journalEntryStatements(entry) {
 
 // When the 0012 schema is present, persist metadata and the canonical
 // request payload atomically with the journal entry.
-function correctionStatements(entry, schema) {
+function correctionStatements(entry, schema, moneyScale = 1) {
   const statements = [];
   if (schema.metadata && entry.metadata) {
     const m = entry.metadata;
@@ -171,13 +178,13 @@ function correctionStatements(entry, schema) {
         m.policyVersionId ?? entry.policyVersionId ?? null,
         entry.occurredAt,
         m.reversesEntryId ?? entry.reversesEntryId ?? null,
-        JSON.stringify(m.extra ?? {}),
+        JSON.stringify(evidenceToOrbs(m.extra ?? {}, CANONICAL_PAYLOAD_MONEY_PATHS, moneyScale)),
         entry.createdAt
       ]
     });
   }
   if (schema.payloads) {
-    const canonical = buildCanonicalPayload(entry);
+    const canonical = buildCanonicalPayload(entry, { moneyScale });
     statements.push({
       sql: `INSERT INTO journal_request_payloads
               (entry_id, idempotency_key, canonical_payload_json, payload_hash, operation, created_at)
@@ -231,10 +238,19 @@ async function validatePostingContext(db, entries) {
 }
 
 // Compare a stored canonical payload with the requested one. Returns 'match',
-// 'conflict', or 'unknown' (legacy record without a stored payload).
-function comparePayloads(storedJson, requestedJson) {
+// 'conflict', or 'unknown' (legacy record without a stored payload). Exact
+// decimal normalization is required because legacy rows contain numeric Orbs
+// while fractional canonical rows contain exact decimal strings.
+export function compareCanonicalPayloads(storedJson, requestedJson) {
   if (storedJson === requestedJson) return 'match';
-  return 'conflict';
+  try {
+    const normalize = (value) => stableStringify(
+      normalizeEvidenceForComparison(JSON.parse(value), CANONICAL_PAYLOAD_MONEY_PATHS)
+    );
+    return normalize(storedJson) === normalize(requestedJson) ? 'match' : 'conflict';
+  } catch {
+    return 'conflict';
+  }
 }
 
 // Legacy fallback: compare the stored journal entry and lines directly.
@@ -279,8 +295,9 @@ async function duplicateResult(db, entries, error, schema) {
         [existing.id]
       );
       if (payloadRow) {
-        const requested = buildCanonicalPayload(entry);
-        comparison = comparePayloads(payloadRow.canonical_payload_json, requested);
+        const moneyScale = await getMoneyScale(db, entry.seasonId);
+        const requested = buildCanonicalPayload(entry, { moneyScale });
+        comparison = compareCanonicalPayloads(payloadRow.canonical_payload_json, requested);
       } else {
         // Legacy entry without a payload record: fail closed. We cannot
         // verify the full financial payload, so any replay attempt is a
@@ -333,10 +350,13 @@ export async function postJournalEntries(db, entries, { additionalStatements = [
 
   await validatePostingContext(db, normalized);
   const schema = await correctionSchemaAvailable(db);
+  const moneyScale = schema.payloads
+    ? await getMoneyScale(db, normalized[0].seasonId)
+    : 1;
   const statements = [
     ...normalized.flatMap((entry) => [
       ...journalEntryStatements(entry),
-      ...correctionStatements(entry, schema)
+      ...correctionStatements(entry, schema, moneyScale)
     ]),
     ...additionalStatements
   ];
@@ -381,8 +401,9 @@ export async function verifyIdempotencyMatch(db, idempotencyKey, requestedEntry)
       [existing.id]
     );
     if (payloadRow) {
-      const requested = buildCanonicalPayload(normalized);
-      comparison = comparePayloads(payloadRow.canonical_payload_json, requested);
+      const moneyScale = await getMoneyScale(db, normalized.seasonId);
+      const requested = buildCanonicalPayload(normalized, { moneyScale });
+      comparison = compareCanonicalPayloads(payloadRow.canonical_payload_json, requested);
     }
   }
   if (comparison === 'unknown') {
