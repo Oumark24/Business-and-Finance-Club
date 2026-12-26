@@ -49,7 +49,10 @@ import {
   applyForLoan,
   listLoans,
   makeLoanPayment,
-  reviewLoanApplication
+  requestLoanAdjustment,
+  requestRefinancing,
+  reviewLoanApplication,
+  reviewLoanAdjustment
 } from './loan-service.js';
 import {
   assessLearning,
@@ -151,10 +154,14 @@ function withMoneyScale(body, moneyScale) {
 }
 
 function ventureErrorResponse(error) {
+  if (error?.code === 'insufficient_funds' || /insufficient_funds/.test(error?.message ?? '')) {
+    return json({ error: 'insufficient_funds' }, 409);
+  }
   if (['invalid_employee', 'employee_already_active', 'venture_not_active', 'invalid_buyer', 'buyer_already_owner',
     'invalid_transfer_share', 'ownership_changed_after_request', 'closure_obligations_open',
     'closure_already_exists', 'closure_already_rejected', 'transfer_already_rejected',
-    'borrowing_limit_exceeded', 'loan_not_open', 'application_already_rejected'].includes(error?.code)) {
+    'borrowing_limit_exceeded', 'loan_not_open', 'application_already_rejected',
+    'refinance_already_requested', 'refinance_terms_changed', 'adjustment_already_rejected'].includes(error?.code)) {
     return json({ error: error.code }, error.status ?? 409);
   }
   if (error?.code === 'insufficient_cash') return json({ error: 'insufficient_cash' }, 409);
@@ -184,7 +191,7 @@ function ventureErrorResponse(error) {
     return json({ error: 'validation_failed' }, 400);
   }
   const message = error?.message ?? '';
-  if (/Unknown venture|Unknown note|Unknown transaction|Unknown ownership grant|Unknown ownership transfer|Unknown venture closure|Unknown loan application|Unknown loan|Unknown resident|Unknown academic period/.test(message)) {
+  if (/Unknown venture|Unknown note|Unknown transaction|Unknown ownership grant|Unknown ownership transfer|Unknown venture closure|Unknown loan application|Unknown loan adjustment|Unknown loan|Unknown resident|Unknown academic period/.test(message)) {
     return json({ error: 'not_found' }, 404);
   }
   if (/grant_venture_mismatch/.test(message)) return json({ error: 'grant_venture_mismatch' }, 404);
@@ -871,6 +878,51 @@ export async function handleSandboxApi(request, env, ctx) {
     try {
       const loans = await listLoans({ db, actor: authActor, seasonId });
       return json({ loans, moneyScale });
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+  const loanAdjustmentRoute = path.match(/^\/api\/sandbox\/loans\/([^/]+)\/adjustments$/);
+  if (loanAdjustmentRoute && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      if (typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length === 0) {
+        return json({ error: 'idempotency_key_required' }, 400);
+      }
+      const result = await requestLoanAdjustment({
+        db, actor: authActor, seasonId, loanId: loanAdjustmentRoute[1], input: body,
+        idempotencyKey: body.idempotencyKey, inputMoneyScale: 'storage'
+      });
+      return json(withMoneyScale(result, moneyScale), result.duplicate ? 200 : 201);
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+  const loanAdjustmentReviewRoute = path.match(/^\/api\/sandbox\/loans\/adjustments\/([^/]+)\/review$/);
+  if (loanAdjustmentReviewRoute && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      const result = await reviewLoanAdjustment({
+        db, actor: authActor, seasonId, adjustmentId: loanAdjustmentReviewRoute[1],
+        decision: body.decision, reviewNote: body.reviewNote ?? null
+      });
+      return json(withMoneyScale(result, moneyScale));
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+  const loanRefinanceRoute = path.match(/^\/api\/sandbox\/loans\/([^/]+)\/refinance$/);
+  if (loanRefinanceRoute && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      if (typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length === 0) {
+        return json({ error: 'idempotency_key_required' }, 400);
+      }
+      const result = await requestRefinancing({
+        db, actor: authActor, seasonId, loanId: loanRefinanceRoute[1], input: body,
+        idempotencyKey: body.idempotencyKey
+      });
+      return json(withMoneyScale(result, moneyScale), result.duplicate ? 200 : 201);
     } catch (error) {
       return ventureErrorResponse(error);
     }

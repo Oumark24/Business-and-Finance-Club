@@ -279,7 +279,9 @@ async function postPayment({ db, loan, payment, actorId, policy, occurredAt }) {
   const outstandingAfter = await outstandingPrincipal(db, loan.id) - principalAmount;
   const repaid = outstandingAfter === 0;
   const nextStatus = repaid ? (payment.kind === 'refinance' ? 'refinanced' : 'repaid') : 'active';
-  const nextPaymentDay = payment.kind === 'scheduled' && !repaid ? payment.day + loan.payment_interval_days : loan.next_payment_day;
+  const nextPaymentDay = payment.kind === 'scheduled' && !repaid
+    ? payment.day + (payment.intervalDays ?? loan.payment_interval_days)
+    : loan.next_payment_day;
   const lastPaymentDay = payment.day;
   const statements = [
     {
@@ -324,6 +326,176 @@ async function postPayment({ db, loan, payment, actorId, policy, occurredAt }) {
   }
   const result = await postJournalEntry(db, entry, { additionalStatements: statements });
   return { status: result.status, entryId: result.entryId ?? entry.id, nextStatus };
+}
+
+export async function requestRefinancing({
+  db, actor, seasonId, loanId, input = {}, idempotencyKey, occurredAt = nowIso()
+}) {
+  input = input ?? {};
+  await requireTable(db, 'loans', '0022');
+  const oldLoan = await db.get('SELECT * FROM loans WHERE id = ? AND season_id = ?', [loanId, seasonId]);
+  if (!oldLoan) throw operationError('Unknown loan', 404, 'not_found');
+  await borrowerContext(db, actor, seasonId, oldLoan.borrower_type, oldLoan.borrower_id);
+  if (!['active', 'overdue', 'defaulted'].includes(oldLoan.status)) {
+    throw operationError('loan is not eligible for refinancing', 409, 'loan_not_open');
+  }
+  const key = requiredString(idempotencyKey, 'idempotencyKey');
+  const scoped = scopedKey(seasonId, oldLoan.id, actor.id, 'loan-refinance', key);
+  const rateType = input.rateType ?? oldLoan.rate_type;
+  if (!['fixed', 'variable'].includes(rateType)) throw new RangeError('rateType must be fixed or variable');
+  const termDays = input.termDays ?? oldLoan.term_days;
+  if (!Number.isSafeInteger(termDays) || !DEFAULT_TERM_DAYS.includes(termDays)) {
+    throw new RangeError('Unsupported repayment period');
+  }
+  const outstanding = await outstandingPrincipal(db, oldLoan.id);
+  if (outstanding <= 0) throw operationError('loan is already repaid', 409, 'loan_not_open');
+  const existing = await db.get('SELECT * FROM loans WHERE idempotency_key = ?', [scoped]);
+  if (existing) {
+    if (existing.refinance_of_id !== oldLoan.id || existing.principal !== outstanding ||
+        existing.rate_type !== rateType || existing.term_days !== termDays) {
+      throw operationError('idempotency_conflict', 409, 'idempotency_conflict');
+    }
+    return { ...loanView(existing), duplicate: true };
+  }
+  const pending = await db.get("SELECT id FROM loans WHERE refinance_of_id = ? AND status = 'pending'", [oldLoan.id]);
+  if (pending) throw operationError('refinance_already_requested', 409, 'refinance_already_requested');
+  const day = await clockDay(db, seasonId);
+  const loanIdNew = `loan:${crypto.randomUUID()}`;
+  const timestamp = validTimestamp(occurredAt);
+  await db.batch([{
+    sql: `INSERT INTO loans
+            (id, season_id, borrower_type, borrower_id, principal, rate_apr_bps, rate_type,
+             term_days, payment_interval_days, next_payment_day, last_payment_day, status,
+             idempotency_key, refinance_of_id, created_at)
+          VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
+    params: [loanIdNew, seasonId, oldLoan.borrower_type, oldLoan.borrower_id, outstanding,
+      rateType, termDays, DEFAULT_PAYMENT_INTERVAL_DAYS, day + DEFAULT_PAYMENT_INTERVAL_DAYS,
+      day, scoped, oldLoan.id, timestamp]
+  }]);
+  return loanView(await db.get('SELECT * FROM loans WHERE id = ?', [loanIdNew]));
+}
+
+async function postRefinancing({ db, oldLoan, newLoan, actorId, policy, day, occurredAt }) {
+  const outstanding = await outstandingPrincipal(db, oldLoan.id);
+  if (outstanding <= 0 || outstanding !== newLoan.principal) {
+    throw operationError('refinance_terms_changed', 409, 'refinance_terms_changed');
+  }
+  if (!['active', 'overdue', 'defaulted'].includes(oldLoan.status)) {
+    throw operationError('loan is not eligible for refinancing', 409, 'loan_not_open');
+  }
+  const interest = interestForDays(
+    outstanding, rateForLoan(oldLoan, policy), Math.max(0, day - oldLoan.last_payment_day)
+  );
+  const accounts = await cityAndBorrowerAccounts(db, oldLoan.season_id, oldLoan.borrower_type, oldLoan.borrower_id);
+  const cashRow = await db.get('SELECT debit_total, credit_total FROM balance_cache WHERE account_id = ?', [accounts.cash.id]);
+  const available = cashRow ? cashRow.debit_total - cashRow.credit_total : 0;
+  if (available < interest) {
+    const error = new Error('insufficient_funds');
+    error.status = 409;
+    error.code = 'insufficient_funds';
+    throw error;
+  }
+  const key = `loan-refinance:${oldLoan.id}:${newLoan.id}`;
+  const lines = [
+    // New loan issuance and disbursement.
+    { accountId: accounts.treasury.id, description: 'Refinance loan issuance', debit: outstanding, credit: 0 },
+    { accountId: accounts.orbControl.id, description: 'Refinance loan issuance', debit: 0, credit: outstanding },
+    { accountId: accounts.cash.id, description: 'Refinance proceeds', debit: outstanding, credit: 0 },
+    { accountId: accounts.treasury.id, description: 'Refinance disbursement', debit: 0, credit: outstanding },
+    { accountId: accounts.loanAsset.id, description: 'New Central Bank loan receivable', debit: outstanding, credit: 0 },
+    { accountId: accounts.liability.id, description: 'New borrower loan liability', debit: 0, credit: outstanding },
+    // Old loan principal payoff and destruction.
+    { accountId: accounts.treasury.id, description: 'Refinance old-loan payoff', debit: outstanding, credit: 0 },
+    { accountId: accounts.cash.id, description: 'Refinance old-loan payment', debit: 0, credit: outstanding },
+    { accountId: accounts.liability.id, description: 'Old borrower loan liability repaid', debit: outstanding, credit: 0 },
+    { accountId: accounts.loanAsset.id, description: 'Old Central Bank loan receivable repaid', debit: 0, credit: outstanding },
+    { accountId: accounts.orbControl.id, description: 'Old principal destroyed', debit: outstanding, credit: 0 },
+    { accountId: accounts.treasury.id, description: 'Old principal returned to currency control', debit: 0, credit: outstanding }
+  ];
+  if (interest > 0) {
+    lines.push(
+      { accountId: accounts.treasury.id, description: 'Refinance accrued interest received', debit: interest, credit: 0 },
+      { accountId: accounts.cash.id, description: 'Refinance accrued interest paid', debit: 0, credit: interest },
+      { accountId: accounts.interestExpense.id, description: 'Refinance interest expense', debit: interest, credit: 0 },
+      { accountId: accounts.interestIncome.id, description: 'Central Bank refinance interest income', debit: 0, credit: interest }
+    );
+  }
+  const entry = {
+    id: `entry:${key}`,
+    seasonId: oldLoan.season_id,
+    policyVersionId: policy.id,
+    idempotencyKey: key,
+    memo: `Refinance loan ${oldLoan.id} into ${newLoan.id}`,
+    occurredAt,
+    metadata: {
+      actorId, operation: 'loan_refinance', entityType: oldLoan.borrower_type,
+      entityId: oldLoan.borrower_id, requestIdentity: key, policyVersionId: policy.id
+    },
+    requestPayload: {
+      operation: 'loan_refinance', oldLoanId: oldLoan.id, newLoanId: newLoan.id,
+      day, principal: outstanding, interest, newPrincipal: outstanding
+    },
+    lines
+  };
+  const moneyScale = await getMoneyScale(db, oldLoan.season_id);
+  const totalPayment = outstanding + interest;
+  const result = await postJournalEntry(db, entry, {
+    additionalStatements: [
+      {
+        sql: `UPDATE loans
+                 SET status = 'active', approved_by = ?, approved_at = ?, rejected_at = NULL,
+                     rate_apr_bps = ?, last_payment_day = ?, next_payment_day = ?
+               WHERE id = ? AND status = 'pending'`,
+        params: [actorId, occurredAt, policy.config.loanAprBps ?? newLoan.rate_apr_bps,
+          day, day + newLoan.payment_interval_days, newLoan.id]
+      },
+      {
+        sql: `UPDATE loans
+                 SET status = 'refinanced', last_payment_day = ?, next_payment_day = ?, missed_payments = 0
+               WHERE id = ? AND status IN ('active', 'overdue', 'defaulted')`,
+        params: [day, day, oldLoan.id]
+      },
+      {
+        sql: `INSERT INTO loan_payments
+                (id, loan_id, season_id, day, kind, status, amount, principal_amount, interest_amount,
+                 idempotency_key, journal_entry_id, created_at, posted_at)
+              VALUES (?, ?, ?, ?, 'refinance', 'posted', ?, ?, ?, ?, ?, ?, ?)`,
+        params: [`payment:${key}`, oldLoan.id, oldLoan.season_id, day, totalPayment,
+          outstanding, interest, key, entry.id, occurredAt, occurredAt]
+      },
+      {
+        sql: `INSERT INTO loan_events
+                (id, loan_id, season_id, event_type, from_status, to_status, amount, note, actor_id, created_at)
+              VALUES (?, ?, ?, 'refinanced', ?, 'refinanced', ?, 'Old loan paid through refinancing', ?, ?)`,
+        params: [`event:${key}:old`, oldLoan.id, oldLoan.season_id, oldLoan.status, totalPayment, actorId, occurredAt]
+      },
+      {
+        sql: `INSERT INTO loan_events
+                (id, loan_id, season_id, event_type, from_status, to_status, amount, note, actor_id, created_at)
+              VALUES (?, ?, ?, 'approved', 'pending', 'active', ?, 'Refinance loan approved and funded', ?, ?)`,
+        params: [`event:${key}:new`, newLoan.id, newLoan.season_id, outstanding, actorId, occurredAt]
+      },
+      eventStatement({
+        seasonId: oldLoan.season_id, day, key: `loan-origination:${newLoan.id}`, type: 'issuance', amount: outstanding,
+        entryId: entry.id, policyId: policy.id, debitAccountId: accounts.treasury.id,
+        creditAccountId: accounts.orbControl.id, occurredAt
+      }),
+      auditStatement({
+        seasonId: oldLoan.season_id, actorId, key: `loan-origination:${newLoan.id}`, type: 'issuance', amount: outstanding,
+        loanId: newLoan.id, day, moneyScale, occurredAt
+      }),
+      eventStatement({
+        seasonId: oldLoan.season_id, day, key: `loan-destruction:${key}`, type: 'destruction', amount: outstanding,
+        entryId: entry.id, policyId: policy.id, debitAccountId: accounts.orbControl.id,
+        creditAccountId: accounts.treasury.id, occurredAt
+      }),
+      auditStatement({
+        seasonId: oldLoan.season_id, actorId, key: `loan-destruction:${key}`, type: 'destruction', amount: outstanding,
+        loanId: oldLoan.id, day, moneyScale, occurredAt
+      })
+    ]
+  });
+  return { status: result.status, entryId: result.entryId ?? entry.id, nextStatus: 'refinanced' };
 }
 
 async function recordMissedPayment({ db, loan, payment, policy, occurredAt }) {
@@ -405,7 +577,16 @@ export async function listLoans({ db, actor, seasonId }) {
     rows = rows.filter((row) => row.borrower_id === actor.id || (row.borrower_type === 'business' && ventureIds.has(row.borrower_id)));
   }
   const result = [];
-  for (const row of rows) result.push(loanView(row, await outstandingPrincipal(db, row.id)));
+  const hasAdjustments = await hasTable(db, 'loan_adjustments');
+  for (const row of rows) {
+    const adjustments = hasAdjustments
+      ? await db.all('SELECT * FROM loan_adjustments WHERE loan_id = ? ORDER BY created_at, id', [row.id])
+      : [];
+    result.push({
+      ...loanView(row, await outstandingPrincipal(db, row.id)),
+      adjustments: adjustments.map(adjustmentView)
+    });
+  }
   return result;
 }
 
@@ -445,14 +626,28 @@ export async function reviewLoanApplication({
     ? orbAmountToStorage(loan.borrower_type === 'business' ? DEFAULT_BUSINESS_LIMIT_ORBS : DEFAULT_RESIDENT_LIMIT_ORBS, moneyScale, { inputMoneyScale: 'orbs', allowZero: false })
     : orbAmountToStorage(configuredLimit, moneyScale, { inputMoneyScale: 'storage', allowZero: false });
   const active = await db.all(
-    "SELECT id, principal FROM loans WHERE season_id = ? AND borrower_type = ? AND borrower_id = ? AND status IN ('active', 'overdue', 'defaulted')",
-    [seasonId, loan.borrower_type, loan.borrower_id]
+    "SELECT id, principal FROM loans WHERE season_id = ? AND borrower_type = ? AND borrower_id = ? AND status IN ('active', 'overdue', 'defaulted') AND id <> ?",
+    [seasonId, loan.borrower_type, loan.borrower_id, loan.refinance_of_id ?? '']
   );
   let committed = 0;
   for (const activeLoan of active) committed += await outstandingPrincipal(db, activeLoan.id);
   if (committed + loan.principal > limit) throw operationError('borrowing_limit_exceeded', 409, 'borrowing_limit_exceeded');
-  const rate = policy.config.loanAprBps ?? 500;
   const approvalDay = await clockDay(db, seasonId);
+  if (loan.refinance_of_id) {
+    const oldLoan = await db.get('SELECT * FROM loans WHERE id = ? AND season_id = ?', [loan.refinance_of_id, seasonId]);
+    if (!oldLoan) throw operationError('Unknown loan', 404, 'not_found');
+    const funded = await postRefinancing({
+      db, oldLoan, newLoan: loan, actorId: membership.member_id, policy,
+      day: approvalDay, occurredAt: timestamp
+    });
+    return {
+      ...loanView(await db.get('SELECT * FROM loans WHERE id = ?', [loan.id])),
+      oldLoan: loanView(await db.get('SELECT * FROM loans WHERE id = ?', [oldLoan.id])),
+      operationStatus: funded.status,
+      entryId: funded.entryId
+    };
+  }
+  const rate = policy.config.loanAprBps ?? 500;
   const funded = await postOrigination({
     db,
     loan: {
@@ -506,11 +701,218 @@ export async function makeLoanPayment({
   return { ...result, payment: { ...payment, status: result.status } };
 }
 
+const AUTO_PAYMENT_REDUCTION_BPS = 2500;
+const AUTO_EXTENSION_DAYS = 90;
+const AUTO_PAUSE_DAYS = 7;
+const MAX_PAUSE_DAYS = 360;
+
+function atLeastRatio(value, reference, numerator, denominator = 10000) {
+  return BigInt(value) * BigInt(denominator) >= BigInt(reference) * BigInt(numerator);
+}
+
+function adjustmentView(row) {
+  if (!row) return null;
+  return {
+    adjustmentId: row.id,
+    loanId: row.loan_id,
+    adjustmentType: row.adjustment_type,
+    amount: row.amount,
+    termDays: row.term_days,
+    pauseDays: row.pause_days,
+    pauseUntilDay: row.pause_until_day,
+    effectiveDay: row.effective_day,
+    status: row.status,
+    automatic: row.automatic === 1,
+    reason: row.reason,
+    reviewNote: row.review_note ?? null,
+    createdAt: row.created_at,
+    reviewedAt: row.reviewed_at ?? null
+  };
+}
+
+function scheduledPrincipalForLoan(loan, outstanding, termDays = loan.term_days, override = null) {
+  if (override !== null && override !== undefined) return Math.min(outstanding, override);
+  const paymentCount = Math.max(1, Math.ceil(termDays / loan.payment_interval_days));
+  return Math.min(outstanding, Math.max(1, Math.floor(loan.principal / paymentCount)));
+}
+
+function adjustmentScheduleStatements({ loan, adjustment, actorId, occurredAt }) {
+  const nextPaymentDay = adjustment.adjustment_type === 'pause'
+    ? adjustment.pause_until_day + 1
+    : adjustment.effective_day + loan.payment_interval_days;
+  return [
+    {
+      sql: `UPDATE loans SET next_payment_day = ?
+             WHERE id = ? AND status IN ('active', 'overdue', 'defaulted')`,
+      params: [nextPaymentDay, loan.id]
+    },
+    {
+      sql: `INSERT INTO loan_events
+              (id, loan_id, season_id, event_type, from_status, to_status, amount, note, actor_id, created_at)
+            VALUES (?, ?, ?, 'adjustment_approved', ?, ?, ?, ?, ?, ?)`,
+      params: [`event:${adjustment.id}:approved`, loan.id, loan.season_id, loan.status, loan.status,
+        adjustment.amount, `Approved ${adjustment.adjustment_type}; future schedule only`, actorId, occurredAt]
+    }
+  ];
+}
+
+export async function requestLoanAdjustment({
+  db, actor, seasonId, loanId, input = {}, idempotencyKey, inputMoneyScale = 'orbs', occurredAt = nowIso()
+}) {
+  input = input ?? {};
+  await requireTable(db, 'loan_adjustments', '0025');
+  const loan = await db.get('SELECT * FROM loans WHERE id = ? AND season_id = ?', [loanId, seasonId]);
+  if (!loan) throw operationError('Unknown loan', 404, 'not_found');
+  await borrowerContext(db, actor, seasonId, loan.borrower_type, loan.borrower_id);
+  if (!['active', 'overdue', 'defaulted'].includes(loan.status)) {
+    throw operationError('loan is not open for adjustments', 409, 'loan_not_open');
+  }
+  const key = requiredString(idempotencyKey, 'idempotencyKey');
+  const reason = requiredString(input.reason, 'reason', 2000);
+  const type = input.adjustmentType;
+  if (!['reduce_payment', 'extend_term', 'pause'].includes(type)) throw new RangeError('Unsupported adjustment type');
+  const scoped = scopedKey(seasonId, loan.id, actor.id, 'loan-adjustment', key);
+  const moneyScale = await getMoneyScale(db, seasonId);
+  const day = await clockDay(db, seasonId);
+  let amount = null;
+  let termDays = null;
+  let pauseDays = null;
+  let pauseUntilDay = null;
+  let automatic = false;
+  if (type === 'reduce_payment') {
+    amount = orbAmountToStorage(input.amount, moneyScale, { inputMoneyScale, allowZero: false });
+    const outstanding = await outstandingPrincipal(db, loan.id);
+    const scheduled = scheduledPrincipalForLoan(loan, outstanding);
+    if (amount >= scheduled) throw new RangeError('Requested payment must be smaller than the scheduled principal');
+    // Larger reductions remain requestable for leadership; only the
+    // automatic-approval decision uses this configurable threshold.
+    automatic = atLeastRatio(amount, scheduled, 10000 - AUTO_PAYMENT_REDUCTION_BPS);
+  } else if (type === 'extend_term') {
+    termDays = input.termDays;
+    if (!Number.isSafeInteger(termDays) || !DEFAULT_TERM_DAYS.includes(termDays) || termDays <= loan.term_days) {
+      throw new RangeError('Requested term must be a longer eligible repayment period');
+    }
+    automatic = termDays - loan.term_days <= AUTO_EXTENSION_DAYS;
+  } else {
+    pauseDays = input.pauseDays;
+    if (!Number.isSafeInteger(pauseDays) || pauseDays <= 0 || pauseDays > MAX_PAUSE_DAYS) {
+      throw new RangeError('pauseDays must be a positive integer no greater than 360');
+    }
+    pauseUntilDay = day + pauseDays;
+    automatic = pauseDays <= AUTO_PAUSE_DAYS;
+  }
+  const existing = await db.get('SELECT * FROM loan_adjustments WHERE idempotency_key = ?', [scoped]);
+  if (existing) {
+    if (existing.adjustment_type !== type || existing.amount !== amount || existing.term_days !== termDays ||
+        existing.pause_days !== pauseDays || existing.reason !== reason) {
+      throw operationError('idempotency_conflict', 409, 'idempotency_conflict');
+    }
+    return { ...adjustmentView(existing), duplicate: true };
+  }
+  const adjustmentId = `adjustment:${crypto.randomUUID()}`;
+  const timestamp = validTimestamp(occurredAt);
+  const status = automatic ? 'approved' : 'pending';
+  const statements = [
+    {
+      sql: `INSERT INTO loan_adjustments
+              (id, loan_id, season_id, requested_by, adjustment_type, amount, term_days, pause_days,
+               pause_until_day, effective_day, status, automatic, reason, idempotency_key, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      params: [adjustmentId, loan.id, seasonId, actor.id, type, amount, termDays, pauseDays,
+        pauseUntilDay, day, status, automatic ? 1 : 0, reason, scoped, timestamp]
+    },
+    {
+      sql: `INSERT INTO loan_events
+              (id, loan_id, season_id, event_type, from_status, to_status, amount, note, actor_id, created_at)
+            VALUES (?, ?, ?, 'adjustment_requested', ?, ?, ?, ?, ?, ?)`,
+      params: [`event:${adjustmentId}:requested`, loan.id, seasonId, loan.status, loan.status, amount, reason, actor.id, timestamp]
+    }
+  ];
+  if (automatic) {
+    statements.push(...adjustmentScheduleStatements({
+      loan, adjustment: { id: adjustmentId, adjustment_type: type, amount, pause_until_day: pauseUntilDay, effective_day: day },
+      actorId: actor.id, occurredAt: timestamp
+    }));
+  }
+  await db.batch(statements);
+  return {
+    ...adjustmentView(await db.get('SELECT * FROM loan_adjustments WHERE id = ?', [adjustmentId])),
+    loan: loanView(await db.get('SELECT * FROM loans WHERE id = ?', [loan.id]))
+  };
+}
+
+export async function reviewLoanAdjustment({
+  db, actor, seasonId, adjustmentId, decision, reviewNote = null, occurredAt = nowIso()
+}) {
+  await requireTable(db, 'loan_adjustments', '0025');
+  const membership = await leadership(db, actor, seasonId);
+  requiredString(adjustmentId, 'adjustmentId');
+  if (!['approve', 'reject'].includes(decision)) throw new RangeError('decision must be approve or reject');
+  const adjustment = await db.get('SELECT * FROM loan_adjustments WHERE id = ? AND season_id = ?', [adjustmentId, seasonId]);
+  if (!adjustment) throw operationError('Unknown loan adjustment', 404, 'not_found');
+  if (adjustment.status === 'approved') return { ...adjustmentView(adjustment), duplicate: true };
+  if (adjustment.status === 'rejected') throw operationError('adjustment_already_rejected', 409, 'adjustment_already_rejected');
+  const loan = await db.get('SELECT * FROM loans WHERE id = ? AND season_id = ?', [adjustment.loan_id, seasonId]);
+  if (!loan) throw operationError('Unknown loan', 404, 'not_found');
+  if (!['active', 'overdue', 'defaulted'].includes(loan.status)) {
+    throw operationError('loan is not open for adjustments', 409, 'loan_not_open');
+  }
+  const timestamp = validTimestamp(occurredAt);
+  if (decision === 'reject') {
+    await db.batch([
+      {
+        sql: 'UPDATE loan_adjustments SET status = \'rejected\', review_note = ?, reviewed_at = ? WHERE id = ? AND status = \'pending\'',
+        params: [reviewNote, timestamp, adjustment.id]
+      },
+      {
+        sql: `INSERT INTO loan_events
+                (id, loan_id, season_id, event_type, from_status, to_status, note, actor_id, created_at)
+              VALUES (?, ?, ?, 'adjustment_rejected', 'pending', 'rejected', ?, ?, ?)`,
+        params: [`event:${adjustment.id}:rejected`, loan.id, seasonId, reviewNote ?? '', membership.member_id, timestamp]
+      }
+    ]);
+    return adjustmentView(await db.get('SELECT * FROM loan_adjustments WHERE id = ?', [adjustment.id]));
+  }
+  await db.batch([
+    {
+      sql: 'UPDATE loan_adjustments SET status = \'approved\', review_note = ?, reviewed_at = ? WHERE id = ? AND status = \'pending\'',
+      params: [reviewNote, timestamp, adjustment.id]
+    },
+    ...adjustmentScheduleStatements({ loan, adjustment, actorId: membership.member_id, occurredAt: timestamp })
+  ]);
+  return {
+    ...adjustmentView(await db.get('SELECT * FROM loan_adjustments WHERE id = ?', [adjustment.id])),
+    loan: loanView(await db.get('SELECT * FROM loans WHERE id = ?', [loan.id]))
+  };
+}
+
+async function effectiveAdjustmentTerms(db, loan, day) {
+  if (!await hasTable(db, 'loan_adjustments')) {
+    return { scheduledPrincipal: null, termDays: loan.term_days, pauseUntilDay: 0 };
+  }
+  const rows = await db.all(
+    "SELECT * FROM loan_adjustments WHERE loan_id = ? AND status = 'approved' AND effective_day <= ? ORDER BY effective_day, created_at, id",
+    [loan.id, day]
+  );
+  let scheduledPrincipal = null;
+  let termDays = loan.term_days;
+  let pauseUntilDay = 0;
+  for (const row of rows) {
+    if (row.amount !== null) scheduledPrincipal = row.amount;
+    if (row.term_days !== null) termDays = row.term_days;
+    if (row.pause_until_day !== null) pauseUntilDay = Math.max(pauseUntilDay, row.pause_until_day);
+  }
+  return { scheduledPrincipal, termDays, pauseUntilDay };
+}
+
 async function processScheduledLoan({ db, loan, day, policy, occurredAt }) {
   const outstanding = await outstandingPrincipal(db, loan.id);
   if (outstanding <= 0) return { status: 'skipped' };
-  const paymentCount = Math.max(1, Math.ceil(loan.term_days / loan.payment_interval_days));
-  const scheduledPrincipal = Math.min(outstanding, Math.max(1, Math.floor(loan.principal / paymentCount)));
+  const terms = await effectiveAdjustmentTerms(db, loan, day);
+  if (terms.pauseUntilDay >= day) return { status: 'skipped' };
+  const scheduledPrincipal = scheduledPrincipalForLoan(
+    loan, outstanding, terms.termDays, terms.scheduledPrincipal
+  );
   const interest = interestForDays(outstanding, rateForLoan(loan, policy), Math.max(0, day - loan.last_payment_day));
   const payment = {
     idempotencyKey: `loan-scheduled:${loan.id}:${day}`,
@@ -518,7 +920,8 @@ async function processScheduledLoan({ db, loan, day, policy, occurredAt }) {
     kind: 'scheduled',
     amount: scheduledPrincipal + interest,
     principalAmount: scheduledPrincipal,
-    interestAmount: interest
+    interestAmount: interest,
+    intervalDays: loan.payment_interval_days
   };
   const accounts = await cityAndBorrowerAccounts(db, loan.season_id, loan.borrower_type, loan.borrower_id);
   const cashRow = await db.get('SELECT debit_total, credit_total FROM balance_cache WHERE account_id = ?', [accounts.cash.id]);

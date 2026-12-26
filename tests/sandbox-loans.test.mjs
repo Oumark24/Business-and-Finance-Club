@@ -285,3 +285,168 @@ test('automatic monetary policy records a safeguarded action once and replays wi
   assert.equal(db.get("SELECT COUNT(*) AS n FROM engine_events WHERE event_type = 'destruction'").n, 1);
   assert.equal(db.get('SELECT COUNT(*) AS n FROM policy_versions WHERE season_id = ?', ['season-1']).n, 2);
 });
+
+test('refinancing atomically replaces principal, preserves history, and reconciles supply', async (t) => {
+  const { db, call } = await fixture(t);
+  const { applied } = await applyAndApprove(call, { principal: 1000, key: 'refi-original' });
+  const oldLoanId = applied.body.loanId;
+  const nowUtc = '2026-12-19T07:00:00.000Z';
+  const tick = await runScheduledTick({ db, nowUtc, maxDaysPerTick: 1 });
+  assert.equal(tick.daysProcessed, 1, JSON.stringify(tick));
+  const requested = await call(`/api/sandbox/loans/${oldLoanId}/refinance`, ADA, {
+    method: 'POST', body: { rateType: 'fixed', termDays: 180, idempotencyKey: 'refi-request' }
+  });
+  assert.equal(requested.status, 201, JSON.stringify(requested.body));
+  assert.equal(requested.body.status, 'pending');
+  assert.equal(requested.body.principal, 100000);
+  assert.equal(requested.body.refinanceOfId, oldLoanId);
+  const newLoanId = requested.body.loanId;
+  const requestReplay = await call(`/api/sandbox/loans/${oldLoanId}/refinance`, ADA, {
+    method: 'POST', body: { rateType: 'fixed', termDays: 180, idempotencyKey: 'refi-request' }
+  });
+  assert.equal(requestReplay.status, 200);
+  assert.equal(requestReplay.body.duplicate, true);
+  const denied = await call(`/api/sandbox/loans/${oldLoanId}/refinance`, GRACE, {
+    method: 'POST', body: { rateType: 'fixed', termDays: 180, idempotencyKey: 'refi-denied' }
+  });
+  assert.equal(denied.status, 403);
+
+  const journalCount = db.get('SELECT COUNT(*) AS n FROM journal_entries').n;
+  const approved = await call(`/api/sandbox/loans/applications/${newLoanId}/review`, STEWARD, {
+    method: 'POST', body: { decision: 'approve' }
+  });
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  assert.equal(approved.body.status, 'active');
+  assert.equal(approved.body.oldLoan.status, 'refinanced');
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM journal_entries').n, journalCount + 1);
+  assert.equal(db.get('SELECT status FROM loans WHERE id = ?', [oldLoanId]).status, 'refinanced');
+  assert.equal(db.get('SELECT status FROM loans WHERE id = ?', [newLoanId]).status, 'active');
+  const payoff = db.get('SELECT * FROM loan_payments WHERE loan_id = ? AND kind = \'refinance\'', [oldLoanId]);
+  assert.equal(payoff.principal_amount, 100000);
+  assert.equal(payoff.interest_amount, 13);
+  assert.equal(payoff.amount, 100013);
+  assert.equal(balance(db, 'member', ADA, 'member-cash'), 99987);
+  assert.equal(balance(db, 'member', ADA, 'loan-liability'), 100000);
+  assert.equal((await getSupplyProjection(db, 'season-1')).reconciled, true);
+  const oldPayment = await call(`/api/sandbox/loans/${oldLoanId}/payments`, ADA, {
+    method: 'POST', body: { amount: 1, idempotencyKey: 'old-loan-payment' }
+  });
+  assert.equal(oldPayment.status, 409);
+  const approvalReplay = await call(`/api/sandbox/loans/applications/${newLoanId}/review`, STEWARD, {
+    method: 'POST', body: { decision: 'approve' }
+  });
+  assert.equal(approvalReplay.status, 200);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM journal_entries').n, journalCount + 1);
+});
+
+test('small hardship reductions are automatic and change future scheduled principal', async (t) => {
+  const { db, call } = await fixture(t);
+  const { applied } = await applyAndApprove(call, { principal: 100, key: 'hardship-small-loan' });
+  const loanId = applied.body.loanId;
+  db.sqlite.exec("UPDATE simulation_clock SET last_completed_day = 10 WHERE season_id = 'season-1'");
+  const requested = await call(`/api/sandbox/loans/${loanId}/adjustments`, ADA, {
+    method: 'POST',
+    body: { adjustmentType: 'reduce_payment', amount: 32, reason: 'Temporary income reduction', idempotencyKey: 'hardship-small' }
+  });
+  assert.equal(requested.status, 201, JSON.stringify(requested.body));
+  assert.equal(requested.body.status, 'approved');
+  assert.equal(requested.body.automatic, true);
+  assert.equal(requested.body.loan.nextPaymentDay, 40);
+  const replay = await call(`/api/sandbox/loans/${loanId}/adjustments`, ADA, {
+    method: 'POST',
+    body: { adjustmentType: 'reduce_payment', amount: 32, reason: 'Temporary income reduction', idempotencyKey: 'hardship-small' }
+  });
+  assert.equal(replay.status, 200);
+  assert.equal(replay.body.duplicate, true);
+  const policy = await db.get('SELECT * FROM policy_versions WHERE season_id = ?', ['season-1']);
+  const processed = await processLoanDay({ db, seasonId: 'season-1', day: 40, occurredAt: '2026-12-20T00:00:00.000Z', policy });
+  assert.equal(processed.posted, 1, JSON.stringify(processed));
+  const payment = db.get('SELECT * FROM loan_payments WHERE loan_id = ? AND kind = \'scheduled\'', [loanId]);
+  assert.equal(payment.principal_amount, 3200);
+  assert.equal(db.get('SELECT next_payment_day FROM loans WHERE id = ?', [loanId]).next_payment_day, 70);
+  const loanList = await call('/api/sandbox/loans', ADA);
+  assert.equal(loanList.body.loans.find((loan) => loan.loanId === loanId).adjustments.length, 1);
+});
+
+test('large hardship changes need leadership and pauses preserve debt and interest history', async (t) => {
+  const { db, call } = await fixture(t);
+  const { applied } = await applyAndApprove(call, { principal: 100, key: 'hardship-major-loan' });
+  const loanId = applied.body.loanId;
+  db.sqlite.exec("UPDATE simulation_clock SET last_completed_day = 5 WHERE season_id = 'season-1'");
+  const extended = await call(`/api/sandbox/loans/${loanId}/adjustments`, ADA, {
+    method: 'POST',
+    body: { adjustmentType: 'extend_term', termDays: 360, reason: 'Need a longer recovery period', idempotencyKey: 'hardship-extend' }
+  });
+  assert.equal(extended.status, 201, JSON.stringify(extended.body));
+  assert.equal(extended.body.status, 'pending');
+  assert.equal(extended.body.automatic, false);
+  const denied = await call(`/api/sandbox/loans/adjustments/${extended.body.adjustmentId}/review`, GRACE, {
+    method: 'POST', body: { decision: 'approve' }
+  });
+  assert.equal(denied.status, 403);
+  const approved = await call(`/api/sandbox/loans/adjustments/${extended.body.adjustmentId}/review`, STEWARD, {
+    method: 'POST', body: { decision: 'approve', reviewNote: 'Approved recovery plan' }
+  });
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  assert.equal(approved.body.status, 'approved');
+  assert.equal(approved.body.loan.nextPaymentDay, 35);
+  const paused = await call(`/api/sandbox/loans/${loanId}/adjustments`, ADA, {
+    method: 'POST',
+    body: { adjustmentType: 'pause', pauseDays: 7, reason: 'Temporary hardship', idempotencyKey: 'hardship-pause' }
+  });
+  assert.equal(paused.status, 201, JSON.stringify(paused.body));
+  assert.equal(paused.body.status, 'approved');
+  assert.equal(paused.body.loan.nextPaymentDay, 13);
+  const policy = await db.get('SELECT * FROM policy_versions WHERE season_id = ?', ['season-1']);
+  const beforePauseEnds = await processLoanDay({ db, seasonId: 'season-1', day: 12, occurredAt: '2026-12-20T00:00:00.000Z', policy });
+  assert.equal(beforePauseEnds.posted, 0, JSON.stringify(beforePauseEnds));
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM loan_payments WHERE loan_id = ?', [loanId]).n, 0);
+  const afterPause = await processLoanDay({ db, seasonId: 'season-1', day: 13, occurredAt: '2026-12-21T00:00:00.000Z', policy });
+  assert.equal(afterPause.posted, 1, JSON.stringify(afterPause));
+  const payment = db.get('SELECT * FROM loan_payments WHERE loan_id = ? AND kind = \'scheduled\'', [loanId]);
+  assert.equal(payment.principal_amount, 833);
+  assert.ok(payment.interest_amount >= 0);
+  assert.equal(db.get('SELECT principal FROM loans WHERE id = ?', [loanId]).principal, 10000);
+});
+
+test('refinancing fails closed when accrued interest cannot be funded', async (t) => {
+  const { db, call } = await fixture(t);
+  const { applied } = await applyAndApprove(call, { principal: 1000, key: 'refi-insufficient-loan' });
+  const oldLoanId = applied.body.loanId;
+  const nowUtc = '2026-12-19T07:00:00.000Z';
+  await runScheduledTick({ db, nowUtc, maxDaysPerTick: 1 });
+  const cash = db.get("SELECT id FROM accounts WHERE season_id = 'season-1' AND owner_type = 'member' AND owner_id = ? AND code = 'member-cash'", [ADA]);
+  const living = await ensureAccount(db, {
+    seasonId: 'season-1', ownerType: 'member', ownerId: ADA, code: 'living-expenses',
+    name: 'Living Expenses', category: 'expense', statementGroup: 'operating'
+  });
+  const treasury = db.get("SELECT * FROM accounts WHERE season_id = 'season-1' AND owner_type = 'city' AND code = 'treasury-cash'");
+  const cityIncome = await ensureAccount(db, {
+    seasonId: 'season-1', ownerType: 'city', ownerId: treasury.owner_id, code: 'income',
+    name: 'City Income', category: 'revenue', statementGroup: 'revenue'
+  });
+  await postJournalEntry(db, {
+    id: 'entry:refi-insufficient-drain', seasonId: 'season-1', idempotencyKey: 'refi-insufficient-drain',
+    memo: 'Drain cash before refinance', occurredAt: nowUtc,
+    lines: [
+      { accountId: living.id, description: 'Living expense', debit: 99990, credit: 0 },
+      { accountId: cash.id, description: 'Cash payment', debit: 0, credit: 99990 },
+      { accountId: treasury.id, description: 'Treasury receipt', debit: 99990, credit: 0 },
+      { accountId: cityIncome.id, description: 'City income', debit: 0, credit: 99990 }
+    ]
+  });
+  const requested = await call(`/api/sandbox/loans/${oldLoanId}/refinance`, ADA, {
+    method: 'POST', body: { rateType: 'fixed', termDays: 180, idempotencyKey: 'refi-insufficient-request' }
+  });
+  assert.equal(requested.status, 201, JSON.stringify(requested.body));
+  const journalCount = db.get('SELECT COUNT(*) AS n FROM journal_entries').n;
+  const approved = await call(`/api/sandbox/loans/applications/${requested.body.loanId}/review`, STEWARD, {
+    method: 'POST', body: { decision: 'approve' }
+  });
+  assert.equal(approved.status, 409, JSON.stringify(approved.body));
+  assert.equal(approved.body.error, 'insufficient_funds');
+  assert.equal(db.get('SELECT status FROM loans WHERE id = ?', [oldLoanId]).status, 'active');
+  assert.equal(db.get('SELECT status FROM loans WHERE id = ?', [requested.body.loanId]).status, 'pending');
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM journal_entries').n, journalCount);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM loan_payments WHERE kind = \'refinance\'').n, 0);
+});

@@ -31,6 +31,12 @@
   let loanBusy = $state(false);
   let loanNotice = $state('');
   let loanError = $state('');
+  let adjustmentLoanId = $state(null);
+  let adjustmentType = $state('reduce_payment');
+  let adjustmentAmount = $state(10);
+  let adjustmentTermDays = $state(180);
+  let adjustmentPauseDays = $state(7);
+  let adjustmentReason = $state('');
 
   // Statement totals are calculated by the Worker from posted journal lines;
   // the browser only renders the server response.
@@ -189,6 +195,68 @@
     }
   }
 
+  async function requestRefinance(loan) {
+    if (loanBusy) return;
+    loanBusy = true;
+    loanNotice = '';
+    loanError = '';
+    try {
+      await sandboxFetch(`/api/sandbox/loans/${encodeURIComponent(loan.loanId)}/refinance`, identity, {
+        method: 'POST',
+        body: { rateType: loan.rateType, termDays: loan.termDays, idempotencyKey: crypto.randomUUID() }
+      });
+      loanNotice = 'Refinancing request submitted for leadership review.';
+      await loadLedger();
+    } catch (cause) {
+      loanError = cause.message;
+    } finally {
+      loanBusy = false;
+    }
+  }
+
+  async function requestAdjustment(event) {
+    event.preventDefault();
+    if (loanBusy || !adjustmentLoanId) return;
+    loanBusy = true;
+    loanNotice = '';
+    loanError = '';
+    try {
+      const body = { adjustmentType, reason: adjustmentReason, idempotencyKey: crypto.randomUUID() };
+      if (adjustmentType === 'reduce_payment') body.amount = Number(adjustmentAmount);
+      if (adjustmentType === 'extend_term') body.termDays = Number(adjustmentTermDays);
+      if (adjustmentType === 'pause') body.pauseDays = Number(adjustmentPauseDays);
+      await sandboxFetch(`/api/sandbox/loans/${encodeURIComponent(adjustmentLoanId)}/adjustments`, identity, {
+        method: 'POST', body
+      });
+      loanNotice = 'Hardship adjustment submitted. Small predefined changes may be approved automatically.';
+      adjustmentLoanId = null;
+      adjustmentReason = '';
+      await loadLedger();
+    } catch (cause) {
+      loanError = cause.message;
+    } finally {
+      loanBusy = false;
+    }
+  }
+
+  async function reviewAdjustment(adjustment, decision) {
+    if (loanBusy) return;
+    loanBusy = true;
+    loanNotice = '';
+    loanError = '';
+    try {
+      await sandboxFetch(`/api/sandbox/loans/adjustments/${encodeURIComponent(adjustment.adjustmentId)}/review`, identity, {
+        method: 'POST', body: { decision }
+      });
+      loanNotice = `Hardship adjustment ${decision === 'approve' ? 'approved' : 'rejected'}.`;
+      await loadLedger();
+    } catch (cause) {
+      loanError = cause.message;
+    } finally {
+      loanBusy = false;
+    }
+  }
+
   function clearPeriod() {
     periodFrom = '';
     periodTo = '';
@@ -309,15 +377,58 @@
                 <button type="button" disabled={loanBusy} onclick={() => reviewLoan(loan, 'approve')}>Approve</button>
                 <button type="button" disabled={loanBusy} onclick={() => reviewLoan(loan, 'reject')}>Reject</button>
               {/if}
-              {#if ['active', 'overdue'].includes(loan.status)}
+              {#if ['active', 'overdue', 'defaulted'].includes(loan.status)}
                 <form onsubmit={(event) => { event.preventDefault(); submitLoanPayment(loan); }}>
                   <label>Additional payment (Orbs) <input type="number" min="0.01" step="0.01" bind:value={loanPaymentAmount} required /></label>
                   <button type="submit" disabled={loanBusy}>Post payment</button>
                 </form>
+                <button type="button" disabled={loanBusy} onclick={() => requestRefinance(loan)}>Request refinancing</button>
+                <button type="button" disabled={loanBusy} onclick={() => (adjustmentLoanId = loan.loanId)}>Request hardship adjustment</button>
+              {/if}
+              {#if (loan.adjustments ?? []).length > 0}
+                <ul aria-label="Hardship adjustments">
+                  {#each loan.adjustments as adjustment (adjustment.adjustmentId)}
+                    <li>
+                      {adjustment.adjustmentType} · {adjustment.status} · {adjustment.automatic ? 'automatic rule' : 'leadership review'}
+                      {#if adjustment.status === 'pending' && ['steward', 'teacher', 'admin'].includes(identity.role)}
+                        <button type="button" disabled={loanBusy} onclick={() => reviewAdjustment(adjustment, 'approve')}>Approve adjustment</button>
+                        <button type="button" disabled={loanBusy} onclick={() => reviewAdjustment(adjustment, 'reject')}>Reject adjustment</button>
+                      {/if}
+                    </li>
+                  {/each}
+                </ul>
               {/if}
             </li>
           {/each}
         </ul>
+      {/if}
+      {#if adjustmentLoanId}
+        <form onsubmit={requestAdjustment} aria-label="Request hardship adjustment">
+          <h4>Hardship adjustment</h4>
+          <label>Adjustment
+            <select bind:value={adjustmentType}>
+              <option value="reduce_payment">Reduce scheduled payment</option>
+              <option value="extend_term">Extend repayment term</option>
+              <option value="pause">Temporary payment pause</option>
+            </select>
+          </label>
+          {#if adjustmentType === 'reduce_payment'}
+            <label>New scheduled principal (Orbs) <input type="number" min="0.01" step="0.01" bind:value={adjustmentAmount} required /></label>
+          {:else if adjustmentType === 'extend_term'}
+            <label>New repayment period
+              <select bind:value={adjustmentTermDays}>
+                <option value={90}>90 days</option>
+                <option value={180}>180 days</option>
+                <option value={360}>360 days</option>
+              </select>
+            </label>
+          {:else}
+            <label>Pause length (days) <input type="number" min="1" max="360" step="1" bind:value={adjustmentPauseDays} required /></label>
+          {/if}
+          <label>Explain your circumstances <textarea bind:value={adjustmentReason} minlength="2" maxlength="2000" required></textarea></label>
+          <button type="submit" disabled={loanBusy}>Submit adjustment</button>
+          <button type="button" onclick={() => (adjustmentLoanId = null)}>Cancel</button>
+        </form>
       {/if}
     </section>
 
