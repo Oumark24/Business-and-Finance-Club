@@ -26,7 +26,7 @@ async function hasColumn(db, table, column) {
   return Boolean(row?.sql && new RegExp(`\\b${column}\\b`).test(row.sql));
 }
 
-async function ventureAccounts(db, seasonId, ventureId) {
+export async function ventureAccounts(db, seasonId, ventureId) {
   const base = { seasonId, ownerType: 'venture', ownerId: ventureId };
   const cash = await ensureAccount(db, { ...base, code: 'cash', name: 'Venture Cash', category: 'asset', statementGroup: 'cash' });
   const revenue = await ensureAccount(db, { ...base, code: 'revenue', name: 'Venture Revenue', category: 'revenue', statementGroup: 'revenue' });
@@ -36,7 +36,7 @@ async function ventureAccounts(db, seasonId, ventureId) {
   return { cash, revenue, cogs, inventory, contributedCapital };
 }
 
-async function availableCash(db, accountId) {
+export async function availableCash(db, accountId) {
   const cache = await db.get('SELECT debit_total, credit_total FROM balance_cache WHERE account_id = ?', [
     accountId
   ]);
@@ -70,7 +70,7 @@ async function availableVentureEquity(db, seasonId, ventureId) {
   return Math.max(0, equity + revenue - expenses);
 }
 
-async function getVenture(db, ventureId, seasonId = null) {
+export async function getVenture(db, ventureId, seasonId = null) {
   const venture = seasonId
     ? await db.get('SELECT * FROM ventures WHERE id = ? AND season_id = ?', [ventureId, seasonId])
     : await db.get('SELECT * FROM ventures WHERE id = ?', [ventureId]);
@@ -78,7 +78,7 @@ async function getVenture(db, ventureId, seasonId = null) {
   return venture;
 }
 
-async function requireVentureAccess(db, actor, venture) {
+export async function requireVentureAccess(db, actor, venture) {
   const membership = await requireActiveMembership(db, actor, venture.season_id);
   if (!membership || !canManageVentures({ ...actor, role: membership.role, membershipStatus: membership.status })) {
     throw new Error('forbidden: actor is not an active club member');
@@ -88,7 +88,7 @@ async function requireVentureAccess(db, actor, venture) {
   return membership;
 }
 
-async function requireVentureOwner(db, actor, venture) {
+export async function requireVentureOwner(db, actor, venture) {
   await requireVentureAccess(db, actor, venture);
   const owner = await db.get(
     'SELECT share FROM venture_owners WHERE venture_id = ? AND member_id = ?',
@@ -443,10 +443,16 @@ export async function recordRestock({
 
 export async function recordOperatingExpense({
   db, actor, ventureId, amount, category = 'operating', memo = '',
-  idempotencyKey, seasonId = null, legacyIdempotencyKey = null, occurredAt = nowIso(), inputMoneyScale = 'orbs'
+  idempotencyKey, seasonId = null, legacyIdempotencyKey = null, occurredAt = nowIso(), inputMoneyScale = 'orbs',
+  internal = false
 }) {
   const venture = await getVenture(db, ventureId, seasonId ?? actor?.seasonId);
-  await requireVentureOwner(db, actor, venture);
+  if (internal) {
+    const season = await db.get('SELECT status FROM seasons WHERE id = ?', [venture.season_id]);
+    if (!season || season.status !== 'active') throw new Error('forbidden: season is not active');
+  } else {
+    await requireVentureOwner(db, actor, venture);
+  }
   const moneyScale = await getMoneyScale(db, venture.season_id);
   const quantity = orbAmountToStorage(amount, moneyScale, { inputMoneyScale, allowZero: false });
   if (!['operating', 'rent', 'tax', 'wages'].includes(category)) {
@@ -500,7 +506,7 @@ export async function recordOperatingExpense({
       sql: `INSERT INTO venture_expenses
               (id, venture_id, season_id, category, amount, memo, requested_by, idempotency_key, journal_entry_id, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      params: [`expense:${idempotencyKey}`, ventureId, venture.season_id, category, quantity, memo, actor.id, idempotencyKey, entry.id, occurredAt]
+      params: [`expense:${idempotencyKey}`, ventureId, venture.season_id, category, quantity, memo, internal ? null : actor.id, idempotencyKey, entry.id, occurredAt]
     });
   }
   const result = await postJournalEntry(db, entry, { additionalStatements });
@@ -508,28 +514,50 @@ export async function recordOperatingExpense({
   return { status: 'posted', entryId: result.entryId, amount: quantity };
 }
 
-export async function recordSale({ db, actor, ventureId, quantity, idempotencyKey, seasonId = null, legacyIdempotencyKey = null, occurredAt = nowIso() }) {
+export async function recordSale({
+  db, actor, ventureId, quantity, idempotencyKey, seasonId = null, legacyIdempotencyKey = null,
+  occurredAt = nowIso(), internal = false, buyer = null, day = 0
+}) {
   const venture = await getVenture(db, ventureId, seasonId ?? actor?.seasonId);
-  await requireVentureAccess(db, actor, venture);
+  if (internal) {
+    if (!buyer || buyer.type !== 'market') throw new TypeError('internal sales require a market buyer');
+    const season = await db.get('SELECT status FROM seasons WHERE id = ?', [venture.season_id]);
+    if (!season || season.status !== 'active') throw new Error('forbidden: season is not active');
+  } else {
+    await requireVentureAccess(db, actor, venture);
+  }
   if (!Number.isSafeInteger(quantity) || quantity <= 0) {
     throw new RangeError('quantity must be a positive integer');
   }
   const amount = assertOrbAmount(quantity * venture.price, { allowZero: false });
   const cogs = assertOrbAmount(quantity * venture.unit_cost);
+  const actorId = internal ? 'system' : actor.id;
+  const buyerType = internal ? 'market' : 'member';
+  const buyerLabel = internal ? (buyer.label ?? 'shared market') : actor.id;
 
   const accounts = await ventureAccounts(db, venture.season_id, ventureId);
   const { cash: ventureCash, revenue: ventureRevenue, cogs: ventureCogs, inventory: ventureInventory } = accounts;
-  const memberCash = await ensureAccount(db, { seasonId: venture.season_id, ownerType: 'member', ownerId: actor.id, code: 'member-cash', name: 'Member Cash', category: 'asset', statementGroup: 'cash' });
-  const memberPurchases = await ensureAccount(db, { seasonId: venture.season_id, ownerType: 'member', ownerId: actor.id, code: 'purchases', name: 'Member Purchases', category: 'expense', statementGroup: 'operating' });
+  let buyerCash;
+  let buyerPurchases;
+  if (internal) {
+    buyerCash = await db.get('SELECT * FROM accounts WHERE id = ? AND season_id = ?', [buyer.cashAccountId, venture.season_id]);
+    buyerPurchases = await db.get('SELECT * FROM accounts WHERE id = ? AND season_id = ?', [buyer.expenseAccountId, venture.season_id]);
+    if (!buyerCash || buyerCash.category !== 'asset' || !buyerPurchases || buyerPurchases.category !== 'expense') {
+      throw new Error('market buyer accounts are invalid');
+    }
+  } else {
+    buyerCash = await ensureAccount(db, { seasonId: venture.season_id, ownerType: 'member', ownerId: actor.id, code: 'member-cash', name: 'Member Cash', category: 'asset', statementGroup: 'cash' });
+    buyerPurchases = await ensureAccount(db, { seasonId: venture.season_id, ownerType: 'member', ownerId: actor.id, code: 'purchases', name: 'Member Purchases', category: 'expense', statementGroup: 'operating' });
+  }
 
   const saleEntry = {
     id: `entry:${idempotencyKey}`,
     seasonId: venture.season_id,
     idempotencyKey,
-    memo: `Sale of ${quantity} × ${venture.name} to ${actor.id}`,
+    memo: `Sale of ${quantity} × ${venture.name} to ${buyerLabel}`,
     occurredAt,
     metadata: {
-      actorId: actor.id,
+      actorId,
       operation: 'sale',
       entityType: 'venture',
       entityId: ventureId,
@@ -538,17 +566,18 @@ export async function recordSale({ db, actor, ventureId, quantity, idempotencyKe
     requestPayload: {
       operation: 'sale',
       ventureId,
-      actorId: actor.id,
+      actorId,
       quantity,
       amount,
       price: venture.price,
-      unitCost: venture.unit_cost
+      unitCost: venture.unit_cost,
+      ...(internal ? { buyerType, buyerAccountId: buyerCash.id } : {})
     },
     lines: [
       { accountId: ventureCash.id, description: 'Sale proceeds', debit: amount, credit: 0 },
       { accountId: ventureRevenue.id, description: 'Sale revenue', debit: 0, credit: amount },
-      { accountId: memberPurchases.id, description: 'Member purchase', debit: amount, credit: 0 },
-      { accountId: memberCash.id, description: 'Member payment', debit: 0, credit: amount }
+      { accountId: buyerPurchases.id, description: internal ? 'Market purchase' : 'Member purchase', debit: amount, credit: 0 },
+      { accountId: buyerCash.id, description: internal ? 'Market payment' : 'Member payment', debit: 0, credit: amount }
     ]
   };
   const entries = [saleEntry];
@@ -560,7 +589,7 @@ export async function recordSale({ db, actor, ventureId, quantity, idempotencyKe
       memo: `Cost of goods sold for sale ${idempotencyKey}`,
       occurredAt,
       metadata: {
-        actorId: actor.id,
+        actorId,
         operation: 'sale_cogs',
         entityType: 'venture',
         entityId: ventureId,
@@ -569,7 +598,7 @@ export async function recordSale({ db, actor, ventureId, quantity, idempotencyKe
       requestPayload: {
         operation: 'sale_cogs',
         ventureId,
-        actorId: actor.id,
+        actorId,
         saleIdempotencyKey: idempotencyKey,
         quantity,
         cogs,
@@ -595,35 +624,55 @@ export async function recordSale({ db, actor, ventureId, quantity, idempotencyKe
 
   // Validate everything before posting so a rejected sale leaves no partial
   // journal entries or sales records.
-  if ((await availableCash(db, memberCash.id)) < amount) {
-    throw new RangeError('Insufficient member cash for this sale');
+  if ((await availableCash(db, buyerCash.id)) < amount) {
+    throw new RangeError(internal ? 'Insufficient market cash for this sale' : 'Insufficient member cash for this sale');
   }
   if ((await availableCash(db, ventureInventory.id)) < cogs) {
     throw new Error('Insufficient venture inventory for this sale');
   }
 
-  // The sale, COGS, cache updates, and sales record are one atomic D1 batch.
-  // A metadata constraint failure therefore cannot leave a charge without a
-  // sale record (or a sale without its COGS entry).
-  const result = await postJournalEntries(db, entries, {
-    additionalStatements: [{
-      sql: `INSERT INTO venture_sales
-              (id, venture_id, season_id, buyer_id, quantity, total_amount, idempotency_key, journal_entry_id, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  // The sale, COGS, cache updates, sales record, and behavioral reputation
+  // event are one atomic D1 batch. Legacy schemas retain the original member
+  // insert; market buyers require the 0019 buyer projection.
+  const hasBuyerProjection = await hasColumn(db, 'venture_sales', 'buyer_type');
+  if (internal && !hasBuyerProjection) throw new Error('market sale schema not available; run migration 0019');
+  const saleRecordId = `sale:${idempotencyKey}`;
+  const saleStatement = hasBuyerProjection
+    ? {
+        sql: `INSERT INTO venture_sales
+                (id, venture_id, season_id, buyer_id, buyer_type, buyer_account_id,
+                 quantity, total_amount, idempotency_key, journal_entry_id, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(idempotency_key) DO NOTHING`,
+        params: [
+          saleRecordId, ventureId, venture.season_id, internal ? null : actor.id, buyerType,
+          buyerCash.id, quantity, amount, idempotencyKey, saleEntry.id, occurredAt
+        ]
+      }
+    : {
+        sql: `INSERT INTO venture_sales
+                (id, venture_id, season_id, buyer_id, quantity, total_amount, idempotency_key, journal_entry_id, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(idempotency_key) DO NOTHING`,
+        params: [
+          saleRecordId, ventureId, venture.season_id, actor.id, quantity, amount,
+          idempotencyKey, saleEntry.id, occurredAt
+        ]
+      };
+  const additionalStatements = [saleStatement];
+  if (await hasTable(db, 'venture_reputation_events')) {
+    additionalStatements.push({
+      sql: `INSERT INTO venture_reputation_events
+              (id, venture_id, season_id, day, delta, reason, source_id, idempotency_key, created_at)
+            VALUES (?, ?, ?, ?, 1, 'fulfilled_sale', ?, ?, ?)
             ON CONFLICT(idempotency_key) DO NOTHING`,
       params: [
-        `sale:${idempotencyKey}`,
-        ventureId,
-        venture.season_id,
-        actor.id,
-        quantity,
-        amount,
-        idempotencyKey,
-        saleEntry.id,
-        occurredAt
+        `reputation:${idempotencyKey}:sale`, ventureId, venture.season_id, day,
+        saleRecordId, `reputation:${idempotencyKey}:sale`, occurredAt
       ]
-    }]
-  });
+    });
+  }
+  const result = await postJournalEntries(db, entries, { additionalStatements });
   if (result.status === 'duplicate') return { status: 'duplicate' };
   return { status: 'posted', entryId: result.entryId, amount, cogs };
 }

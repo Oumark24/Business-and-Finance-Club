@@ -9,6 +9,7 @@ import { postJournalEntry } from './ledger-service.js';
 import { getSupplyProjection } from './supply.js';
 import { ensureAccount } from './accounts.js';
 import { runSeasonReconciliation, recordReconciliationError } from './reconciliation-service.js';
+import { processBusinessDay } from './business-operations-service.js';
 
 const DEFAULT_MAX_DAYS_PER_TICK = 30;
 const STALE_CLAIM_MS = 15 * 60 * 1000;
@@ -377,6 +378,15 @@ async function processDay({ db, season, period, policy, members, accounts, nowUt
       if (status === 'posted') eventsPosted += 1;
       if (status === 'arrears') eventsArrears += 1;
     }
+    const business = await processBusinessDay({
+      db,
+      seasonId: season.id,
+      day: period.day,
+      occurredAt: period.endUtc,
+      policy
+    });
+    eventsPosted += business.posted ?? 0;
+    eventsArrears += business.shortfalls ?? 0;
 
     const snapshot = await snapshotStatement(
       db,

@@ -56,9 +56,6 @@ export function normalizeEconomyConfig(input = {}, { defaultScale = 1, inputMone
   if (!['orbs', 'storage'].includes(inputMoneyScale)) throw new RangeError(`Unknown input money scale: ${String(inputMoneyScale)}`);
   const storageInput = inputMoneyScale === 'orbs' ? orbInputToStorage(input, defaultScale) : input;
   const { dayLengthHours, daysPerRealDay, paths = {}, baselineDemandEnabled = false } = storageInput;
-  if (baselineDemandEnabled === true) {
-    throw new RangeError('baselineDemandEnabled=true is not supported: City Market baseline demand is not implemented');
-  }
   if (typeof baselineDemandEnabled !== 'boolean') {
     throw new TypeError('baselineDemandEnabled must be a boolean');
   }

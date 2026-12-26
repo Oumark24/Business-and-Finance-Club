@@ -26,12 +26,22 @@ import * as authService from './auth-service.js';
 import * as adminService from './admin-service.js';
 import { transferMemberFunds } from './banking-service.js';
 import { applyForVenture, listVentureApplications, reviewVentureApplication } from './business-service.js';
+import {
+  getVentureManagement,
+  getVentureReputation,
+  listInvestmentOptions,
+  listVentureEmployees,
+  purchaseVentureInvestment,
+  upsertVentureEmployee,
+  updateVentureTerms
+} from './business-operations-service.js';
 import { resolveActor } from './identity.js';
 import { joinSchool, selectSchool, resolveRequestedSchool } from './school-service.js';
 import { validateStateChangingRequest } from './request-security.js';
 import { getEconomyPulse, getEconomyStatus } from './pulse.js';
 import { getMoneyScale } from './money-scale.js';
 import { buildStatements } from '../domain/statements.js';
+import { reputationFromEvents, ventureCapacity } from '../domain/business-demand.js';
 import { orbInputToStorage } from '../domain/money-conversion.js';
 import { listEconomyPolicies } from './policy.js';
 import {
@@ -111,6 +121,9 @@ function withMoneyScale(body, moneyScale) {
 }
 
 function ventureErrorResponse(error) {
+  if (['invalid_employee', 'employee_already_active', 'venture_not_active'].includes(error?.code)) {
+    return json({ error: error.code }, error.status ?? 409);
+  }
   if (error?.code === 'insufficient_cash') return json({ error: 'insufficient_cash' }, 409);
   if (error?.code === 'business_limit_reached') return json({ error: 'business_limit_reached' }, 409);
   if (error?.code === 'schema_not_available') return json({ error: 'schema_not_available' }, 503);
@@ -152,7 +165,8 @@ function ventureErrorResponse(error) {
   if (/\bowners\b|forbidden|active club member/i.test(message)) return json(FORBIDDEN, 403);
   if (/not active/.test(message)) return json({ error: 'venture_not_active' }, 400);
   if (/Insufficient venture inventory/.test(message)) return json({ error: 'insufficient_inventory' }, 400);
-  if (/Insufficient member cash/.test(message)) return json({ error: 'insufficient_cash' }, 400);
+  if (/Insufficient member cash|Insufficient venture cash for investment/.test(message)) return json({ error: 'insufficient_cash' }, 409);
+  if (/market sale schema not available/.test(message)) return json({ error: 'schema_not_available' }, 503);
   return json({ error: 'request_failed' }, 500);
 }
 
@@ -161,6 +175,10 @@ function scopedIdempotencyKey(actor, ventureId, action, key) {
   // Encode every component so client text cannot inject separators or collide
   // with internal suffixes such as the sale COGS entry's `:cogs` suffix.
   return [actor.id, ventureId, action, key].map((part) => encodeURIComponent(part)).join(':');
+}
+
+async function apiTableExists(db, table) {
+  return Boolean(await db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", [table]));
 }
 
 async function listVentures(env, actor, seasonId) {
@@ -261,6 +279,30 @@ async function listVentures(env, actor, seasonId) {
     venture.margin = venture.revenue - venture.expenses;
     venture.contributedCapital = balance('contributed-capital');
     venture.lowCash = venture.cash <= 0;
+
+    const leadership = ['steward', 'teacher', 'admin'].includes(actor?.role);
+    venture.canViewPrivate = venture.currentMemberOwner || leadership;
+    venture.canOperate = venture.currentMemberOwner && venture.status === 'active';
+    let reputationEvents = [];
+    let purchases = [];
+    let employeeCount = 0;
+    if (await apiTableExists(db, 'venture_reputation_events')) {
+      reputationEvents = await db.all('SELECT delta FROM venture_reputation_events WHERE venture_id = ?', [venture.id]);
+    }
+    if (await apiTableExists(db, 'venture_investment_purchases')) {
+      purchases = await db.all('SELECT capacity_delta FROM venture_investment_purchases WHERE venture_id = ?', [venture.id]);
+    }
+    if (await apiTableExists(db, 'venture_employees')) {
+      employeeCount = await db.get('SELECT COUNT(*) AS n FROM venture_employees WHERE venture_id = ? AND active = 1', [venture.id])?.n ?? 0;
+    }
+    venture.reputation = reputationFromEvents(reputationEvents);
+    venture.employeeCount = employeeCount;
+    venture.capacity = ventureCapacity(purchases);
+    if (!venture.canViewPrivate) {
+      for (const field of ['unitCost', 'operatingCosts', 'cash', 'inventory', 'revenue', 'expenses', 'margin', 'contributedCapital', 'lowCash']) {
+        delete venture[field];
+      }
+    }
   }
   return sanitizeClubValue(ventures, privacyContext);
 }
@@ -732,6 +774,93 @@ export async function handleSandboxApi(request, env, ctx) {
         reviewNote: body.reviewNote ?? null
       });
       return json(withMoneyScale(result, moneyScale), result.status === 'duplicate' ? 200 : 200);
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  const managementRoute = path.match(/^\/api\/sandbox\/ventures\/([^/]+)\/management$/);
+  if (managementRoute && request.method === 'GET') {
+    try {
+      const management = await getVentureManagement({ db, actor: authActor, ventureId: managementRoute[1], seasonId });
+      return json(withMoneyScale(management, moneyScale));
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  const reputationRoute = path.match(/^\/api\/sandbox\/ventures\/([^/]+)\/reputation$/);
+  if (reputationRoute && request.method === 'GET') {
+    try {
+      return json(withMoneyScale(await getVentureReputation({ db, ventureId: reputationRoute[1], seasonId }), moneyScale));
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  const employeesRoute = path.match(/^\/api\/sandbox\/ventures\/([^/]+)\/employees$/);
+  if (employeesRoute && request.method === 'GET') {
+    try {
+      const employees = await listVentureEmployees({ db, actor: authActor, ventureId: employeesRoute[1], seasonId });
+      return json({ employees, moneyScale });
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+  if (employeesRoute && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      if (typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length === 0) {
+        return json({ error: 'idempotency_key_required' }, 400);
+      }
+      const result = await upsertVentureEmployee({
+        db, actor: authActor, ventureId: employeesRoute[1], seasonId,
+        memberId: body.memberId, wage: body.wage, idempotencyKey: body.idempotencyKey,
+        inputMoneyScale: 'storage'
+      });
+      return json(withMoneyScale(result, moneyScale), result.status === 'duplicate' ? 200 : 201);
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  const termsRoute = path.match(/^\/api\/sandbox\/ventures\/([^/]+)\/terms$/);
+  if (termsRoute && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      if (typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length === 0) {
+        return json({ error: 'idempotency_key_required' }, 400);
+      }
+      const result = await updateVentureTerms({
+        db, actor: authActor, ventureId: termsRoute[1], seasonId, input: body,
+        idempotencyKey: body.idempotencyKey, inputMoneyScale: 'storage'
+      });
+      return json(withMoneyScale(result, moneyScale), result.status === 'duplicate' ? 200 : 200);
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  const investmentsRoute = path.match(/^\/api\/sandbox\/ventures\/([^/]+)\/investments$/);
+  if (investmentsRoute && request.method === 'GET') {
+    try {
+      return json({ investments: await listInvestmentOptions({ db, seasonId }), moneyScale });
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+  if (investmentsRoute && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      if (typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length === 0) {
+        return json({ error: 'idempotency_key_required' }, 400);
+      }
+      const result = await purchaseVentureInvestment({
+        db, actor: authActor, ventureId: investmentsRoute[1], seasonId,
+        investmentKey: body.investmentKey, idempotencyKey: body.idempotencyKey,
+        inputMoneyScale: 'storage'
+      });
+      return json(withMoneyScale(result, moneyScale), result.status === 'duplicate' ? 200 : 201);
     } catch (error) {
       return ventureErrorResponse(error);
     }

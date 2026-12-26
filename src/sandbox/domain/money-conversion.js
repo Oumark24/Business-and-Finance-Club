@@ -18,7 +18,8 @@ const MONEY_KEYS = new Set([
   'expectedIncome', 'expectedCosts', 'projectedFirstDayCashFlow',
   'transactionVolume', 'cityCollections', 'wage', 'livingCost', 'rent', 'tax',
   'principal', 'interest', 'loanAmount', 'payment', 'debt', 'profit', 'profitLoss',
-  'startingAllocation', 'opening', 'operatingExpenses'
+  'startingAllocation', 'opening', 'operatingExpenses', 'cost', 'oldPrice', 'newPrice',
+  'oldUnitCost', 'newUnitCost', 'oldOperatingCosts', 'newOperatingCosts'
 ]);
 
 // These response properties contain JSON evidence that the server has already

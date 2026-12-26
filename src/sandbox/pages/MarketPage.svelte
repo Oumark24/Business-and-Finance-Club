@@ -27,6 +27,15 @@
   let expenseCategory = $state('operating');
   let expenseMemo = $state('');
   let form = $state({ name: '', sector: 'food', borough: 'queens', offer: '', price: 50, unitCost: 20, operatingCosts: 0 });
+  let management = $state(null);
+  let investmentOptions = $state([]);
+  let termsForm = $state({ offer: '', price: 0, unitCost: 0, operatingCosts: 0 });
+  let employeeMemberId = $state('');
+  let employeeWage = $state(25);
+  let investmentKey = $state('capacity');
+  let operationBusy = $state(false);
+  let operationTarget = $state('');
+  let operationKey = $state('');
 
   let selectedVenture = $derived(ventures.find((venture) => venture.id === selectedVentureId) ?? null);
 
@@ -64,6 +73,104 @@
     return crypto.randomUUID();
   }
 
+  function operationIdentity(target) {
+    if (operationTarget !== target) {
+      operationTarget = target;
+      operationKey = key();
+    }
+    return operationKey;
+  }
+
+  function finishOperation() {
+    operationTarget = '';
+    operationKey = '';
+  }
+
+  async function loadSelectedOperations(venture = selectedVenture) {
+    if (!venture) return;
+    try {
+      const optionsBody = await sandboxFetch(`/api/sandbox/ventures/${encodeURIComponent(venture.id)}/investments`, identity);
+      investmentOptions = optionsBody.investments;
+      management = venture.canViewPrivate
+        ? await sandboxFetch(`/api/sandbox/ventures/${encodeURIComponent(venture.id)}/management`, identity)
+        : null;
+    } catch (cause) {
+      error = cause.message;
+    }
+  }
+
+  async function selectVenture(venture) {
+    selectedVentureId = venture.id;
+    management = null;
+    termsForm = {
+      offer: venture.offer,
+      price: venture.price,
+      unitCost: venture.unitCost ?? 0,
+      operatingCosts: venture.operatingCosts ?? 0
+    };
+    await loadSelectedOperations(venture);
+  }
+
+  async function submitTerms(event) {
+    event.preventDefault();
+    if (!selectedVenture || operationBusy) return;
+    operationBusy = true;
+    error = null;
+    notice = '';
+    try {
+      await sandboxFetch(`/api/sandbox/ventures/${encodeURIComponent(selectedVenture.id)}/terms`, identity, {
+        method: 'POST',
+        body: { ...termsForm, idempotencyKey: operationIdentity(`terms:${selectedVenture.id}`) }
+      });
+      finishOperation();
+      notice = `Terms updated for ${selectedVenture.name}.`;
+      await loadVentures();
+      await loadSelectedOperations();
+    } catch (cause) {
+      error = cause.message;
+    } finally {
+      operationBusy = false;
+    }
+  }
+
+  async function submitEmployee(event) {
+    event.preventDefault();
+    if (!selectedVenture || operationBusy) return;
+    operationBusy = true;
+    error = null;
+    notice = '';
+    try {
+      await sandboxFetch(`/api/sandbox/ventures/${encodeURIComponent(selectedVenture.id)}/employees`, identity, {
+        method: 'POST',
+        body: {
+          memberId: employeeMemberId,
+          wage: Number(employeeWage),
+          idempotencyKey: operationIdentity(`employee:${selectedVenture.id}:${employeeMemberId}`)
+        }
+      });
+      finishOperation();
+      employeeMemberId = '';
+      notice = `Employee assignment saved for ${selectedVenture.name}.`;
+      await loadVentures();
+      await loadSelectedOperations();
+    } catch (cause) {
+      error = cause.message;
+    } finally {
+      operationBusy = false;
+    }
+  }
+
+  function reviewInvestment(venture) {
+    const option = investmentOptions.find((item) => item.key === investmentKey);
+    if (!option) return;
+    requestReview('investments', venture, { investmentKey, idempotencyKey: key() }, [
+      { label: 'Investment', value: option.name },
+      { label: 'Cost', value: formatOrbs(option.cost) },
+      { label: 'Expected benefit', value: option.description },
+      { label: 'Expected effect', value: 'Venture cash decreases and a recorded investment asset increases. No ownership changes.' }
+    ]);
+  }
+
   function focusMarketHeading() {
     document.getElementById('market-heading')?.focus({ preventScroll: true });
   }
@@ -82,7 +189,8 @@
     grants: 'Ownership request',
     distributions: 'Distribution',
     restock: 'Restock',
-    expenses: 'Expense'
+    expenses: 'Expense',
+    investments: 'Investment'
   };
 
   async function confirmReview() {
@@ -100,6 +208,7 @@
       reviewReturnFocus = null;
       notice = `${REVIEW_LABELS[kind] ?? kind} posted for ${venture.name}.`;
       await loadVentures();
+      await loadSelectedOperations();
       await tick();
       focusMarketHeading();
     } catch (cause) {
@@ -291,15 +400,20 @@
           <article>
             <h4>{venture.name}</h4>
             <p>{venture.sector}, {venture.borough} · {venture.offer} · {venture.status}</p>
-            <p>{formatOrbs(venture.price)}/unit · unit cost {formatOrbs(venture.unitCost)}</p>
-            <dl class="venture-metrics">
-              <dt>Cash</dt><dd>{formatOrbs(venture.cash)}</dd>
-              <dt>Revenue</dt><dd>{formatOrbs(venture.revenue)}</dd>
-              <dt>Expenses</dt><dd>{formatOrbs(venture.expenses)}</dd>
-              <dt>Margin</dt><dd>{formatOrbs(venture.margin)}</dd>
-              <dt>Contributed capital</dt><dd>{formatOrbs(venture.contributedCapital)}</dd>
-            </dl>
-            {#if venture.lowCash}<p role="status">Low cash: this venture has no available cash buffer.</p>{/if}
+            <p>{formatOrbs(venture.price)}/unit</p>
+            {#if venture.canViewPrivate}
+              <p>Unit cost {formatOrbs(venture.unitCost)} · routine costs {formatOrbs(venture.operatingCosts)}</p>
+              <dl class="venture-metrics">
+                <dt>Cash</dt><dd>{formatOrbs(venture.cash)}</dd>
+                <dt>Revenue</dt><dd>{formatOrbs(venture.revenue)}</dd>
+                <dt>Expenses</dt><dd>{formatOrbs(venture.expenses)}</dd>
+                <dt>Margin</dt><dd>{formatOrbs(venture.margin)}</dd>
+                <dt>Contributed capital</dt><dd>{formatOrbs(venture.contributedCapital)}</dd>
+              </dl>
+              {#if venture.lowCash}<p role="status">Low cash: this venture has no available cash buffer.</p>{/if}
+            {:else}
+              <p>Reputation {venture.reputation}/100 · {venture.employeeCount} employees · capacity {venture.capacity}/day</p>
+            {/if}
             <h5>Ownership</h5>
             <ul class="owner-list">
               {#each venture.owners as owner, index (index)}
@@ -340,7 +454,7 @@
                 {/each}
               </ul>
             {/if}
-            <button type="button" onclick={() => (selectedVentureId = venture.id)}>View details and actions</button>
+            <button type="button" onclick={() => selectVenture(venture)}>View details and actions</button>
           </article>
         </li>
       {/each}
@@ -351,9 +465,91 @@
     <section aria-labelledby="venture-detail-heading" class="venture-detail">
       <h3 id="venture-detail-heading">{selectedVenture.name} details</h3>
       <p>{selectedVenture.offer} · {selectedVenture.sector} · {selectedVenture.borough}</p>
-      <p>Inventory: {formatOrbs(selectedVenture.inventory)} · Contributed capital: {formatOrbs(selectedVenture.contributedCapital)}</p>
-      <p>Revenue: {formatOrbs(selectedVenture.revenue)} · Expenses: {formatOrbs(selectedVenture.expenses)} · Margin: {formatOrbs(selectedVenture.margin)} · Cash: {formatOrbs(selectedVenture.cash)}</p>
-      <p>Profit is not cash. A venture can be profitable and still run out of cash.</p>
+      {#if selectedVenture.canViewPrivate}
+        <p>Inventory: {formatOrbs(selectedVenture.inventory)} · Contributed capital: {formatOrbs(selectedVenture.contributedCapital)}</p>
+        <p>Revenue: {formatOrbs(selectedVenture.revenue)} · Expenses: {formatOrbs(selectedVenture.expenses)} · Margin: {formatOrbs(selectedVenture.margin)} · Cash: {formatOrbs(selectedVenture.cash)}</p>
+        <p>Profit is not cash. A venture can be profitable and still run out of cash.</p>
+      {:else}
+        <p>Public profile: reputation {selectedVenture.reputation}/100 · {selectedVenture.employeeCount} employees · capacity {selectedVenture.capacity}/day.</p>
+        <p>Detailed transactions and internal financial records are restricted to authorized personnel.</p>
+      {/if}
+
+      {#if selectedVenture.canViewPrivate && management}
+        <section aria-labelledby="management-heading">
+          <h4 id="management-heading">Management records</h4>
+          <p>Reputation: {management.reputation.score}/100</p>
+          <h5>Employees and wages</h5>
+          {#if management.employees.length === 0}
+            <p>No employees assigned.</p>
+          {:else}
+            <ul>
+              {#each management.employees as employee (employee.employeeId)}
+                <li>{employee.alias ?? employee.memberId} · {formatOrbs(employee.wage)}/day · {employee.active ? 'active' : 'inactive'}</li>
+              {/each}
+            </ul>
+          {/if}
+          <h5>Predefined investments</h5>
+          {#if management.investments.length === 0}
+            <p>No investment purchases yet.</p>
+          {:else}
+            <ul>
+              {#each management.investments as investment (investment.investmentId)}
+                <li>{investment.name} · {formatOrbs(investment.cost)} · +{investment.capacityDelta} capacity · +{investment.reputationDelta} reputation</li>
+              {/each}
+            </ul>
+          {/if}
+          <h5>Shortfalls and recovery</h5>
+          {#if management.distress.length === 0}
+            <p>No recorded shortfalls.</p>
+          {:else}
+            <ul>
+              {#each management.distress as item (item.id)}
+                <li>Day {item.day}: {item.operation} · {formatOrbs(item.amount)} · {item.status} · {item.memo}</li>
+              {/each}
+            </ul>
+          {/if}
+          <h5>Terms history</h5>
+          {#if management.termChanges.length === 0}
+            <p>No term changes yet.</p>
+          {:else}
+            <ul>
+              {#each management.termChanges as change (change.id)}
+                <li>{change.newOffer}: {formatOrbs(change.oldPrice)} → {formatOrbs(change.newPrice)}; unit cost {formatOrbs(change.oldUnitCost)} → {formatOrbs(change.newUnitCost)}</li>
+              {/each}
+            </ul>
+          {/if}
+        </section>
+      {/if}
+
+      {#if selectedVenture.canOperate}
+        <div class="action-grid">
+          <form onsubmit={submitTerms} oninput={finishOperation} onchange={finishOperation}>
+            <h4>Update owner terms</h4>
+            <label>Offer <input bind:value={termsForm.offer} required maxlength="120" /></label>
+            <label>Price (Orbs) <input type="number" min="0.01" step="0.01" bind:value={termsForm.price} required /></label>
+            <label>Unit cost (Orbs) <input type="number" min="0" step="0.01" bind:value={termsForm.unitCost} required /></label>
+            <label>Routine costs/day (Orbs) <input type="number" min="0" step="0.01" bind:value={termsForm.operatingCosts} required /></label>
+            <button type="submit" disabled={operationBusy}>Save terms</button>
+          </form>
+          <form onsubmit={submitEmployee} oninput={finishOperation} onchange={finishOperation}>
+            <h4>Hire or change wage</h4>
+            <label>Member ID <input bind:value={employeeMemberId} required /></label>
+            <label>Wage/day (Orbs) <input type="number" min="0.01" step="0.01" bind:value={employeeWage} required /></label>
+            <button type="submit" disabled={operationBusy}>Save employee</button>
+          </form>
+          <form onsubmit={(event) => { event.preventDefault(); reviewInvestment(selectedVenture); }}>
+            <h4>Predefined investment</h4>
+            <label>Investment
+              <select bind:value={investmentKey}>
+                {#each investmentOptions as option (option.key)}
+                  <option value={option.key}>{option.name} — {formatOrbs(option.cost)}</option>
+                {/each}
+              </select>
+            </label>
+            <button type="submit">Review investment</button>
+          </form>
+        </div>
+      {/if}
 
       {#if selectedVenture.status === 'active'}
         <div class="action-grid">

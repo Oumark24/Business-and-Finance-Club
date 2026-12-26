@@ -20,11 +20,9 @@ test('baseline demand accepts false and defaults to false when omitted', () => {
   assert.equal(normalizeEconomyConfig().baselineDemandEnabled, false);
 });
 
-test('baseline demand true is rejected with a clear unsupported-feature error', () => {
-  assert.throws(
-    () => normalizeEconomyConfig({ baselineDemandEnabled: true }),
-    /baselineDemandEnabled=true is not supported: City Market baseline demand is not implemented/
-  );
+test('baseline demand true is accepted and invalid values are rejected', () => {
+  assert.equal(normalizeEconomyConfig({ baselineDemandEnabled: true }).baselineDemandEnabled, true);
+  assert.throws(() => normalizeEconomyConfig({ baselineDemandEnabled: 'yes' }), TypeError);
 });
 
 test('continuous clock is the default while explicit legacy policies stay fixed', () => {
@@ -41,20 +39,16 @@ test('continuous clock is the default while explicit legacy policies stay fixed'
   assert.equal(custom.dayLengthHours, 12);
 });
 
-test('initialization cannot create a policy claiming unsupported demand is enabled', async (t) => {
+test('initialization persists the approved baseline-demand policy flag', async (t) => {
   const db = dbForTest(t);
-  await assert.rejects(
-    initializeEconomy({
-      db,
-      seasonId: 'season-1',
-      baselineDemandEnabled: true,
-      nowUtc: T0
-    }),
-    /baselineDemandEnabled=true is not supported/
-  );
-  for (const table of ['seasons', 'accounts', 'policy_versions', 'simulation_clock']) {
-    assert.equal(db.all(`SELECT COUNT(*) AS n FROM ${table}`)[0].n, 0, `${table} must remain untouched`);
-  }
+  await initializeEconomy({
+    db,
+    seasonId: 'season-1',
+    baselineDemandEnabled: true,
+    nowUtc: T0
+  });
+  const policy = db.get('SELECT config_json FROM policy_versions WHERE season_id = ?', ['season-1']);
+  assert.equal(JSON.parse(policy.config_json).baselineDemandEnabled, true);
 });
 
 test('initialization stores the continuous policy and pulse exposes its exact rate', async (t) => {
