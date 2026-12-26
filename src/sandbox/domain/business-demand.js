@@ -26,7 +26,14 @@ export function backgroundDemandBonus(backgroundWeight = 0) {
   return Math.min(3, Math.floor(backgroundWeight / 5));
 }
 
-export function estimateDailyDemand({ venture, competitors = [], reputation = BASE_REPUTATION, capacity, backgroundWeight = 0 }) {
+export function estimateDailyDemand({
+  venture,
+  competitors = [],
+  reputation = BASE_REPUTATION,
+  capacity,
+  backgroundWeight = 0,
+  customerFunds = null
+}) {
   if (!venture || venture.status !== 'active') return 0;
   const availableCapacity = Number.isSafeInteger(capacity) && capacity >= 0 ? capacity : ventureCapacity();
   const base = 1 + Math.floor(Math.max(0, Math.min(100, reputation)) / 25);
@@ -38,9 +45,16 @@ export function estimateDailyDemand({ venture, competitors = [], reputation = BA
     candidate.price < venture.price
   ).length;
   const affordabilityPenalty = venture.unit_cost > 0 && venture.price > venture.unit_cost * 3 ? 1 : 0;
-  const quantity = Math.max(0, Math.min(
-    availableCapacity,
-    base + backgroundDemandBonus(backgroundWeight) - cheaperCompetitors - affordabilityPenalty
-  ));
+  const projected = base + backgroundDemandBonus(backgroundWeight) - cheaperCompetitors - affordabilityPenalty;
+  // When a real customer cash account is supplied, demand is also bounded by
+  // the units that account can actually pay for. No quantity is projected from
+  // thin air when that account is empty or its balance is invalid.
+  const hasFundingLimit = customerFunds !== null && customerFunds !== undefined;
+  const affordableCapacity = !hasFundingLimit
+    ? availableCapacity
+    : Number.isSafeInteger(customerFunds) && customerFunds >= 0 && venture.price > 0
+      ? Math.floor(customerFunds / venture.price)
+      : 0;
+  const quantity = Math.max(0, Math.min(availableCapacity, affordableCapacity, projected));
   return Number.isSafeInteger(quantity) ? quantity : 0;
 }

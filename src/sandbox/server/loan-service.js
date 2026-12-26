@@ -8,7 +8,13 @@ import { requireActiveMembership } from './authorization.js';
 import { ensureAccount } from './accounts.js';
 import { getMoneyScale } from './money-scale.js';
 import { postJournalEntry } from './ledger-service.js';
-import { getVenture } from './venture-service.js';
+import { getVenture, isVentureOwner } from './venture-service.js';
+import {
+  activeResidentAssignment,
+  hasColumn,
+  requireEconomicSubject,
+  subjectEntity
+} from './economic-subject-service.js';
 import {
   hasTable,
   operationError,
@@ -52,6 +58,13 @@ async function clockDay(db, seasonId) {
   return await db.get('SELECT last_completed_day FROM simulation_clock WHERE season_id = ?', [seasonId])?.last_completed_day ?? 0;
 }
 
+async function requireActiveSeason(db, seasonId) {
+  const season = await db.get('SELECT status FROM seasons WHERE id = ?', [seasonId]);
+  if (!season || season.status !== 'active') {
+    throw operationError('season is not active', 409, 'season_not_active');
+  }
+}
+
 function loanView(row, outstanding = null) {
   if (!row) return null;
   return {
@@ -59,6 +72,7 @@ function loanView(row, outstanding = null) {
     seasonId: row.season_id,
     borrowerType: row.borrower_type,
     borrowerId: row.borrower_id,
+    subjectResidentId: row.resident_id ?? null,
     principal: row.principal,
     outstandingPrincipal: outstanding ?? null,
     rateAprBps: row.rate_apr_bps,
@@ -92,15 +106,99 @@ async function borrowerContext(db, actor, seasonId, borrowerType, borrowerId) {
   const membership = await requireActiveMembership(db, actor, seasonId);
   if (!membership) throw operationError('forbidden: active school membership required', 403, 'forbidden');
   if (borrowerType === 'resident') {
-    if (borrowerId !== actor.id) throw operationError('forbidden: residents can borrow only for themselves', 403, 'forbidden');
+    if (borrowerId === actor.id) {
+      // Legacy member-scoped loans remain payable and visible. New resident
+      // applications use the resident ID rather than this compatibility path.
+      return membership;
+    }
+    const resident = await db.get('SELECT id FROM residents WHERE id = ? AND season_id = ?', [borrowerId, seasonId]);
+    if (!resident) throw operationError('forbidden: unknown resident borrower', 403, 'forbidden');
+    const assignment = await activeResidentAssignment(db, actor, seasonId);
+    if (!assignment || assignment.resident_id !== borrowerId) {
+      throw operationError('forbidden: residents can borrow only for the actively assigned resident', 403, 'forbidden');
+    }
     return membership;
   }
   if (borrowerType !== 'business') throw new RangeError('borrowerType must be resident or business');
   const venture = await getVenture(db, borrowerId, seasonId);
   if (venture.status !== 'active') throw operationError('venture is not active', 409, 'venture_not_active');
-  const owner = await db.get('SELECT 1 FROM venture_owners WHERE venture_id = ? AND member_id = ?', [borrowerId, actor.id]);
+  const owner = await isVentureOwner(db, actor, venture);
   if (!owner) throw operationError('forbidden: only the authorized business owner can borrow', 403, 'forbidden');
   return membership;
+}
+
+// The scoped idempotency key already contains the authenticated requester.
+// New rows also get an explicit immutable application event; the key remains
+// a compatibility fallback for applications written before that event existed.
+function requesterFromIdempotencyKey(loan) {
+  const parts = String(loan.idempotency_key ?? '').split(':');
+  if (parts.length !== 6 || parts[0] !== 'business-operation' ||
+      parts[1] !== encodeURIComponent(loan.season_id)) return null;
+  const action = parts[4];
+  const subject = action === 'loan-application'
+    ? loan.borrower_id
+    : action === 'loan-refinance' ? loan.refinance_of_id : null;
+  if (!subject || parts[2] !== encodeURIComponent(subject)) return null;
+  try {
+    const actorId = decodeURIComponent(parts[3]);
+    return actorId ? { id: actorId } : null;
+  } catch {
+    return null;
+  }
+}
+
+async function originalRequester(db, loan) {
+  const event = await db.get(
+    `SELECT actor_id FROM loan_events
+      WHERE loan_id = ? AND event_type IN ('application_requested', 'refinance_requested')
+        AND actor_id IS NOT NULL
+      ORDER BY created_at, id LIMIT 1`,
+    [loan.id]
+  );
+  if (event?.actor_id) return { id: event.actor_id };
+  const keyedRequester = requesterFromIdempotencyKey(loan);
+  if (keyedRequester) return keyedRequester;
+  // Pre-resident member-scoped rows have no separate economic binding. Do
+  // not guess a requester for resident-bound or venture rows without one.
+  if (loan.borrower_type === 'resident' && (loan.resident_id ?? null) === null) {
+    const member = await db.get('SELECT id FROM members WHERE id = ?', [loan.borrower_id]);
+    if (member) return { id: member.id };
+  }
+  return null;
+}
+
+async function revalidateApprovalBorrower(db, loan) {
+  await requireActiveSeason(db, loan.season_id);
+  const requester = await originalRequester(db, loan);
+  if (!requester) {
+    throw operationError('application requester binding is missing', 409, 'requester_binding_missing');
+  }
+  // This deliberately uses the original requester, not the leadership
+  // reviewer. Membership, current resident assignment, venture status, and
+  // current ownership are all re-read from the database at approval time.
+  await borrowerContext(db, requester, loan.season_id, loan.borrower_type, loan.borrower_id);
+  if (await hasColumn(db, 'loans', 'resident_id')) {
+    const legacyMemberLoan = loan.borrower_type === 'resident' &&
+      loan.borrower_id === requester.id && (loan.resident_id ?? null) === null;
+    if (!legacyMemberLoan) {
+      const boundResident = loan.resident_id ?? null;
+      if (loan.borrower_type === 'resident') {
+        const resident = await db.get(
+          'SELECT status FROM residents WHERE id = ? AND season_id = ?',
+          [boundResident ?? loan.borrower_id, loan.season_id]
+        );
+        if (!resident || resident.status !== 'active') {
+          throw operationError('forbidden: unknown or inactive resident borrower', 403, 'forbidden');
+        }
+      }
+      const subject = await requireEconomicSubject(db, requester, loan.season_id);
+      if (!subject || boundResident !== (subject.subjectResidentId ?? null) ||
+          (loan.borrower_type === 'resident' && loan.borrower_id !== subject.ownerId)) {
+        throw operationError('forbidden: loan resident binding is no longer authorized', 403, 'forbidden');
+      }
+    }
+  }
+  return requester;
 }
 
 async function leadership(db, actor, seasonId) {
@@ -127,9 +225,12 @@ async function cityAndBorrowerAccounts(db, seasonId, borrowerType, borrowerId) {
   const base = borrowerType === 'resident'
     ? { seasonId, ownerType: 'member', ownerId: borrowerId }
     : { seasonId, ownerType: 'venture', ownerId: borrowerId };
+  const resident = borrowerType === 'resident' && await hasTable(db, 'residents')
+    ? await db.get('SELECT id FROM residents WHERE id = ? AND season_id = ?', [borrowerId, seasonId])
+    : null;
   const cash = await ensureAccount(db, {
-    ...base, code: borrowerType === 'resident' ? 'member-cash' : 'cash',
-    name: borrowerType === 'resident' ? 'Member Cash' : 'Venture Cash', category: 'asset', statementGroup: 'cash'
+    ...base, code: borrowerType === 'resident' ? (resident ? 'resident-cash' : 'member-cash') : 'cash',
+    name: borrowerType === 'resident' ? (resident ? 'Resident Cash' : 'Member Cash') : 'Venture Cash', category: 'asset', statementGroup: 'cash'
   });
   const liability = await ensureAccount(db, {
     ...base, code: 'loan-liability', name: 'Central Bank Loan Liability', category: 'liability', statementGroup: 'loan'
@@ -167,6 +268,17 @@ function auditStatement({ seasonId, actorId, key, type, amount, loanId, day, mon
   };
 }
 
+function applicationEventStatement({ loanId, seasonId, actorId, eventType, amount, note, occurredAt }) {
+  return {
+    sql: `INSERT INTO loan_events
+            (id, loan_id, season_id, event_type, from_status, to_status, amount, note, actor_id, created_at)
+          VALUES (?, ?, ?, ?, NULL, 'pending', ?, ?, ?, ?)`,
+    params: [
+      `event:${loanId}:${eventType}`, loanId, seasonId, eventType, amount, note, actorId, occurredAt
+    ]
+  };
+}
+
 function interestForDays(principal, aprBps, days) {
   if (principal <= 0 || aprBps <= 0 || days <= 0) return 0;
   const value = (BigInt(principal) * BigInt(aprBps) * BigInt(days)) / (10000n * 365n);
@@ -178,7 +290,7 @@ function rateForLoan(loan, policy) {
   return loan.rate_type === 'variable' ? (policy.config.loanAprBps ?? loan.rate_apr_bps) : loan.rate_apr_bps;
 }
 
-async function postOrigination({ db, loan, actorId, policy, occurredAt }) {
+async function postOrigination({ db, loan, actorId, policy, occurredAt, approvalClaim = null }) {
   const accounts = await cityAndBorrowerAccounts(db, loan.season_id, loan.borrower_type, loan.borrower_id);
   const amount = loan.principal;
   const key = `loan-origination:${loan.id}`;
@@ -208,6 +320,8 @@ async function postOrigination({ db, loan, actorId, policy, occurredAt }) {
     ]
   };
   const moneyScale = await getMoneyScale(db, loan.season_id);
+  const approvalParams = [actorId, occurredAt, loan.rate_apr_bps, loan.last_payment_day, loan.next_payment_day, loan.id];
+  if (approvalClaim) approvalParams.push(approvalClaim);
   const result = await postJournalEntry(db, entry, {
     additionalStatements: [
       eventStatement({
@@ -223,8 +337,8 @@ async function postOrigination({ db, loan, actorId, policy, occurredAt }) {
         sql: `UPDATE loans
                  SET status = 'active', approved_by = ?, approved_at = ?, rejected_at = NULL,
                      rate_apr_bps = ?, last_payment_day = ?, next_payment_day = ?
-               WHERE id = ? AND status = 'pending'`,
-        params: [actorId, occurredAt, loan.rate_apr_bps, loan.last_payment_day, loan.next_payment_day, loan.id]
+               WHERE id = ? AND status = 'pending'${approvalClaim ? ' AND approved_by = ?' : ''}`,
+        params: approvalParams
       },
       {
         sql: `INSERT INTO loan_events
@@ -341,6 +455,7 @@ export async function requestRefinancing({
   }
   const key = requiredString(idempotencyKey, 'idempotencyKey');
   const scoped = scopedKey(seasonId, oldLoan.id, actor.id, 'loan-refinance', key);
+  const hasBinding = await hasColumn(db, 'loans', 'resident_id');
   const rateType = input.rateType ?? oldLoan.rate_type;
   if (!['fixed', 'variable'].includes(rateType)) throw new RangeError('rateType must be fixed or variable');
   const termDays = input.termDays ?? oldLoan.term_days;
@@ -352,7 +467,8 @@ export async function requestRefinancing({
   const existing = await db.get('SELECT * FROM loans WHERE idempotency_key = ?', [scoped]);
   if (existing) {
     if (existing.refinance_of_id !== oldLoan.id || existing.principal !== outstanding ||
-        existing.rate_type !== rateType || existing.term_days !== termDays) {
+        existing.rate_type !== rateType || existing.term_days !== termDays ||
+        (hasBinding && (existing.resident_id ?? null) !== (oldLoan.resident_id ?? null))) {
       throw operationError('idempotency_conflict', 409, 'idempotency_conflict');
     }
     return { ...loanView(existing), duplicate: true };
@@ -362,26 +478,38 @@ export async function requestRefinancing({
   const day = await clockDay(db, seasonId);
   const loanIdNew = `loan:${crypto.randomUUID()}`;
   const timestamp = validTimestamp(occurredAt);
-  await db.batch([{
-    sql: `INSERT INTO loans
-            (id, season_id, borrower_type, borrower_id, principal, rate_apr_bps, rate_type,
-             term_days, payment_interval_days, next_payment_day, last_payment_day, status,
-             idempotency_key, refinance_of_id, created_at)
-          VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
-    params: [loanIdNew, seasonId, oldLoan.borrower_type, oldLoan.borrower_id, outstanding,
-      rateType, termDays, DEFAULT_PAYMENT_INTERVAL_DAYS, day + DEFAULT_PAYMENT_INTERVAL_DAYS,
-      day, scoped, oldLoan.id, timestamp]
-  }]);
+  const columns = hasBinding
+    ? '(id, season_id, borrower_type, borrower_id, resident_id, principal, rate_apr_bps, rate_type, term_days, payment_interval_days, next_payment_day, last_payment_day, status, idempotency_key, refinance_of_id, created_at)'
+    : '(id, season_id, borrower_type, borrower_id, principal, rate_apr_bps, rate_type, term_days, payment_interval_days, next_payment_day, last_payment_day, status, idempotency_key, refinance_of_id, created_at)';
+  const rateIndex = hasBinding ? 6 : 5;
+  const values = hasBinding
+    ? [loanIdNew, seasonId, oldLoan.borrower_type, oldLoan.borrower_id, oldLoan.resident_id ?? null, outstanding, null, rateType, termDays, DEFAULT_PAYMENT_INTERVAL_DAYS, day + DEFAULT_PAYMENT_INTERVAL_DAYS, day]
+    : [loanIdNew, seasonId, oldLoan.borrower_type, oldLoan.borrower_id, outstanding, null, rateType, termDays, DEFAULT_PAYMENT_INTERVAL_DAYS, day + DEFAULT_PAYMENT_INTERVAL_DAYS, day];
+  const placeholders = values.map((_, index) => index === rateIndex ? '0' : '?').join(', ');
+  await db.batch([
+    {
+      sql: `INSERT INTO loans ${columns} VALUES (${placeholders}, 'pending', ?, ?, ?)`,
+      params: [...values.filter((_, index) => index !== rateIndex), scoped, oldLoan.id, timestamp]
+    },
+    applicationEventStatement({
+      loanId: loanIdNew, seasonId, actorId: actor.id, eventType: 'refinance_requested',
+      amount: outstanding, note: 'Refinance application requested', occurredAt: timestamp
+    })
+  ]);
   return loanView(await db.get('SELECT * FROM loans WHERE id = ?', [loanIdNew]));
 }
 
-async function postRefinancing({ db, oldLoan, newLoan, actorId, policy, day, occurredAt }) {
+async function postRefinancing({ db, oldLoan, newLoan, actorId, policy, day, occurredAt, approvalClaim = null }) {
   const outstanding = await outstandingPrincipal(db, oldLoan.id);
   if (outstanding <= 0 || outstanding !== newLoan.principal) {
     throw operationError('refinance_terms_changed', 409, 'refinance_terms_changed');
   }
   if (!['active', 'overdue', 'defaulted'].includes(oldLoan.status)) {
     throw operationError('loan is not eligible for refinancing', 409, 'loan_not_open');
+  }
+  if (await hasColumn(db, 'loans', 'resident_id') &&
+      (oldLoan.resident_id ?? null) !== (newLoan.resident_id ?? null)) {
+    throw operationError('refinance_terms_changed', 409, 'refinance_terms_changed');
   }
   const interest = interestForDays(
     outstanding, rateForLoan(oldLoan, policy), Math.max(0, day - oldLoan.last_payment_day)
@@ -439,15 +567,17 @@ async function postRefinancing({ db, oldLoan, newLoan, actorId, policy, day, occ
   };
   const moneyScale = await getMoneyScale(db, oldLoan.season_id);
   const totalPayment = outstanding + interest;
+  const approvalParams = [actorId, occurredAt, policy.config.loanAprBps ?? newLoan.rate_apr_bps,
+    day, day + newLoan.payment_interval_days, newLoan.id];
+  if (approvalClaim) approvalParams.push(approvalClaim);
   const result = await postJournalEntry(db, entry, {
     additionalStatements: [
       {
         sql: `UPDATE loans
                  SET status = 'active', approved_by = ?, approved_at = ?, rejected_at = NULL,
                      rate_apr_bps = ?, last_payment_day = ?, next_payment_day = ?
-               WHERE id = ? AND status = 'pending'`,
-        params: [actorId, occurredAt, policy.config.loanAprBps ?? newLoan.rate_apr_bps,
-          day, day + newLoan.payment_interval_days, newLoan.id]
+               WHERE id = ? AND status = 'pending'${approvalClaim ? ' AND approved_by = ?' : ''}`,
+        params: approvalParams
       },
       {
         sql: `UPDATE loans
@@ -530,9 +660,11 @@ export async function applyForLoan({
   db, actor, seasonId, input, idempotencyKey, inputMoneyScale = 'orbs', occurredAt = nowIso()
 }) {
   await requireTable(db, 'loans', '0022');
-  await borrowerContext(db, actor, seasonId, input?.borrowerType ?? 'resident', input?.borrowerType === 'business' ? input?.ventureId : actor.id);
-  const borrowerType = input?.borrowerType ?? 'resident';
-  const borrowerId = borrowerType === 'business' ? input.ventureId : actor.id;
+  input = input ?? {};
+  const borrowerType = input.borrowerType ?? 'resident';
+  const subject = await requireEconomicSubject(db, actor, seasonId);
+  const borrowerId = borrowerType === 'business' ? input.ventureId : subject.ownerId;
+  await borrowerContext(db, actor, seasonId, borrowerType, borrowerId);
   const key = requiredString(idempotencyKey, 'idempotencyKey');
   const moneyScale = await getMoneyScale(db, seasonId);
   const principal = orbAmountToStorage(input?.principal, moneyScale, { inputMoneyScale, allowZero: false });
@@ -543,7 +675,9 @@ export async function applyForLoan({
   const scoped = scopedKey(seasonId, borrowerId, actor.id, 'loan-application', key);
   const existing = await db.get('SELECT * FROM loans WHERE idempotency_key = ?', [scoped]);
   if (existing) {
-    if (existing.borrower_id !== borrowerId || existing.principal !== principal || existing.rate_type !== rateType || existing.term_days !== termDays) {
+    const hasBinding = await hasColumn(db, 'loans', 'resident_id');
+    const sameSubject = !hasBinding || (existing.resident_id ?? null) === (subject.subjectResidentId ?? null);
+    if (!sameSubject || existing.borrower_id !== borrowerId || existing.principal !== principal || existing.rate_type !== rateType || existing.term_days !== termDays) {
       throw operationError('idempotency_conflict', 409, 'idempotency_conflict');
     }
     return { ...loanView(existing), duplicate: true };
@@ -551,15 +685,25 @@ export async function applyForLoan({
   const day = await clockDay(db, seasonId);
   const loanId = `loan:${crypto.randomUUID()}`;
   const timestamp = validTimestamp(occurredAt);
-  await db.batch([{
-    sql: `INSERT INTO loans
-            (id, season_id, borrower_type, borrower_id, principal, rate_apr_bps, rate_type,
-             term_days, payment_interval_days, next_payment_day, last_payment_day, status,
-             idempotency_key, created_at)
-          VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
-    params: [loanId, seasonId, borrowerType, borrowerId, principal, rateType, termDays,
-      DEFAULT_PAYMENT_INTERVAL_DAYS, day + DEFAULT_PAYMENT_INTERVAL_DAYS, day, scoped, timestamp]
-  }]);
+  const hasBinding = await hasColumn(db, 'loans', 'resident_id');
+  const columns = hasBinding
+    ? '(id, season_id, borrower_type, borrower_id, resident_id, principal, rate_apr_bps, rate_type, term_days, payment_interval_days, next_payment_day, last_payment_day, status, idempotency_key, created_at)'
+    : '(id, season_id, borrower_type, borrower_id, principal, rate_apr_bps, rate_type, term_days, payment_interval_days, next_payment_day, last_payment_day, status, idempotency_key, created_at)';
+  const rateIndex = hasBinding ? 6 : 5;
+  const values = hasBinding
+    ? [loanId, seasonId, borrowerType, borrowerId, subject.subjectResidentId ?? null, principal, null, rateType, termDays, DEFAULT_PAYMENT_INTERVAL_DAYS, day + DEFAULT_PAYMENT_INTERVAL_DAYS, day]
+    : [loanId, seasonId, borrowerType, borrowerId, principal, null, rateType, termDays, DEFAULT_PAYMENT_INTERVAL_DAYS, day + DEFAULT_PAYMENT_INTERVAL_DAYS, day];
+  const placeholders = values.map((_, index) => index === rateIndex ? '0' : '?').join(', ');
+  await db.batch([
+    {
+      sql: `INSERT INTO loans ${columns} VALUES (${placeholders}, 'pending', ?, ?)`,
+      params: [...values.filter((_, index) => index !== rateIndex), scoped, timestamp]
+    },
+    applicationEventStatement({
+      loanId, seasonId, actorId: actor.id, eventType: 'application_requested',
+      amount: principal, note: 'Loan application requested', occurredAt: timestamp
+    })
+  ]);
   return loanView(await db.get('SELECT * FROM loans WHERE id = ?', [loanId]));
 }
 
@@ -574,7 +718,17 @@ export async function listLoans({ db, actor, seasonId }) {
   if (!leadershipView) {
     const owned = await db.all('SELECT venture_id FROM venture_owners WHERE member_id = ?', [actor.id]);
     const ventureIds = new Set(owned.map((row) => row.venture_id));
-    rows = rows.filter((row) => row.borrower_id === actor.id || (row.borrower_type === 'business' && ventureIds.has(row.borrower_id)));
+    const assignments = await hasTable(db, 'resident_assignments')
+      ? await db.all('SELECT resident_id FROM resident_assignments WHERE season_id = ? AND member_id = ?', [seasonId, actor.id])
+      : [];
+    const residentIds = new Set(assignments.map((row) => row.resident_id));
+    const hasBinding = await hasColumn(db, 'loans', 'resident_id');
+    rows = rows.filter((row) => {
+      const boundResident = hasBinding && row.resident_id && residentIds.has(row.resident_id);
+      const legacyResident = row.borrower_type === 'resident' && row.borrower_id === actor.id;
+      const ownedBusiness = row.borrower_type === 'business' && ventureIds.has(row.borrower_id);
+      return row.borrower_id === actor.id || legacyResident || boundResident || ownedBusiness;
+    });
   }
   const result = [];
   const hasAdjustments = await hasTable(db, 'loan_adjustments');
@@ -590,6 +744,85 @@ export async function listLoans({ db, actor, seasonId }) {
   return result;
 }
 
+// Reserve an approval and check the borrower limit in one atomic D1 batch.
+// Pending rows with a reservation are counted just like open loans. A pending
+// refinance reservation replaces its old loan in the aggregate, avoiding both
+// double-counting and a race between two different applications.
+function approvalClaimStatement({ loan, limit, claimToken, timestamp }) {
+  return {
+    sql: `UPDATE loans
+             SET approved_by = ?, approved_at = ?
+           WHERE id = ? AND season_id = ? AND status = 'pending'
+             AND approved_by IS NULL
+             AND ? + COALESCE((
+               SELECT SUM(
+                 CASE WHEN l.status = 'pending' THEN l.principal
+                      ELSE MAX(l.principal - COALESCE(p.paid, 0), 0)
+                 END
+               )
+               FROM loans l
+               LEFT JOIN (
+                 SELECT loan_id, SUM(principal_amount) AS paid
+                 FROM loan_payments WHERE status = 'posted' GROUP BY loan_id
+               ) p ON p.loan_id = l.id
+               WHERE l.season_id = ? AND l.borrower_type = ? AND l.borrower_id = ?
+                 AND l.id NOT IN (?, ?)
+                 AND (l.status IN ('active', 'overdue', 'defaulted')
+                      OR (l.status = 'pending' AND l.approved_by IS NOT NULL))
+                 AND NOT EXISTS (
+                   SELECT 1 FROM loans r
+                   WHERE r.refinance_of_id = l.id
+                     AND r.status = 'pending' AND r.approved_by IS NOT NULL
+                 )
+             ), 0) <= ?
+             AND (
+               ? IS NULL OR (
+                 EXISTS (
+                   SELECT 1 FROM loans old_loan
+                   WHERE old_loan.id = ? AND old_loan.season_id = ?
+                     AND old_loan.status IN ('active', 'overdue', 'defaulted')
+                 )
+                 AND NOT EXISTS (
+                   SELECT 1 FROM loans other_loan
+                   WHERE other_loan.refinance_of_id = ? AND other_loan.id <> ?
+                     AND other_loan.status = 'pending' AND other_loan.approved_by IS NOT NULL
+                 )
+               )
+             )`,
+    params: [
+      claimToken, timestamp, loan.id, loan.season_id, loan.principal,
+      loan.season_id, loan.borrower_type, loan.borrower_id,
+      loan.id, loan.refinance_of_id ?? '', limit,
+      loan.refinance_of_id ?? null, loan.refinance_of_id ?? null, loan.season_id,
+      loan.refinance_of_id ?? null, loan.id
+    ]
+  };
+}
+
+async function releaseApprovalClaim(db, loanId, claimToken) {
+  await db.batch([{
+    sql: `UPDATE loans SET approved_by = NULL, approved_at = NULL
+           WHERE id = ? AND status = 'pending' AND approved_by = ?`,
+    params: [loanId, claimToken]
+  }]);
+}
+
+async function refinanceClaimConflict(db, loan) {
+  if (!loan.refinance_of_id) return null;
+  const oldLoan = await db.get('SELECT status FROM loans WHERE id = ? AND season_id = ?', [loan.refinance_of_id, loan.season_id]);
+  if (!oldLoan) return operationError('Unknown loan', 404, 'not_found');
+  if (!['active', 'overdue', 'defaulted'].includes(oldLoan.status)) {
+    return operationError('loan is not eligible for refinancing', 409, 'loan_not_open');
+  }
+  const other = await db.get(
+    `SELECT id FROM loans
+      WHERE refinance_of_id = ? AND id <> ? AND status = 'pending' AND approved_by IS NOT NULL
+      LIMIT 1`,
+    [loan.refinance_of_id, loan.id]
+  );
+  return other ? operationError('refinance_already_requested', 409, 'refinance_already_requested') : null;
+}
+
 export async function reviewLoanApplication({
   db, actor, applicationId, seasonId, decision, reviewNote = null, occurredAt = nowIso()
 }) {
@@ -601,22 +834,36 @@ export async function reviewLoanApplication({
   if (!loan) throw operationError('Unknown loan application', 404, 'not_found');
   if (loan.status === 'active' || loan.status === 'overdue' || loan.status === 'defaulted') return { ...loanView(loan), duplicate: true };
   if (loan.status === 'rejected') throw operationError('application_already_rejected', 409, 'application_already_rejected');
+  if (loan.status !== 'pending') {
+    throw operationError('loan application is not pending', 409, 'application_not_pending');
+  }
   const timestamp = validTimestamp(occurredAt);
   if (decision === 'reject') {
     await db.batch([
       {
-        sql: `UPDATE loans SET status = 'rejected', rejection_note = ?, rejected_at = ? WHERE id = ? AND status = 'pending'`,
+        sql: `UPDATE loans SET status = 'rejected', rejection_note = ?, rejected_at = ?
+               WHERE id = ? AND status = 'pending' AND approved_by IS NULL`,
         params: [reviewNote, timestamp, loan.id]
       },
       {
-        sql: `INSERT INTO loan_events
+        sql: `INSERT OR IGNORE INTO loan_events
                 (id, loan_id, season_id, event_type, from_status, to_status, note, actor_id, created_at)
-              VALUES (?, ?, ?, 'rejected', 'pending', 'rejected', ?, ?, ?)`,
-        params: [`event:${loan.id}:rejected`, loan.id, seasonId, reviewNote ?? '', actor.id, timestamp]
+              SELECT ?, ?, ?, 'rejected', 'pending', 'rejected', ?, ?, ?
+              FROM loans WHERE id = ? AND status = 'rejected'`,
+        params: [`event:${loan.id}:rejected`, loan.id, seasonId, reviewNote ?? '', actor.id, timestamp, loan.id]
       }
     ]);
-    return loanView(await db.get('SELECT * FROM loans WHERE id = ?', [loan.id]));
+    const rejected = await db.get('SELECT * FROM loans WHERE id = ? AND season_id = ?', [loan.id, seasonId]);
+    if (rejected?.status !== 'rejected') {
+      throw operationError('loan application is not pending', 409, 'application_not_pending');
+    }
+    return loanView(rejected);
   }
+
+  await requireActiveSeason(db, seasonId);
+  // Revalidate before reserving, then again after the atomic reservation so
+  // a membership/assignment/ownership change cannot slip between the checks.
+  await revalidateApprovalBorrower(db, loan);
   const policy = await currentPolicy(db, seasonId);
   const moneyScale = await getMoneyScale(db, seasonId);
   const configuredLimit = loan.borrower_type === 'business'
@@ -625,46 +872,69 @@ export async function reviewLoanApplication({
   const limit = configuredLimit === undefined || configuredLimit === null
     ? orbAmountToStorage(loan.borrower_type === 'business' ? DEFAULT_BUSINESS_LIMIT_ORBS : DEFAULT_RESIDENT_LIMIT_ORBS, moneyScale, { inputMoneyScale: 'orbs', allowZero: false })
     : orbAmountToStorage(configuredLimit, moneyScale, { inputMoneyScale: 'storage', allowZero: false });
-  const active = await db.all(
-    "SELECT id, principal FROM loans WHERE season_id = ? AND borrower_type = ? AND borrower_id = ? AND status IN ('active', 'overdue', 'defaulted') AND id <> ?",
-    [seasonId, loan.borrower_type, loan.borrower_id, loan.refinance_of_id ?? '']
-  );
-  let committed = 0;
-  for (const activeLoan of active) committed += await outstandingPrincipal(db, activeLoan.id);
-  if (committed + loan.principal > limit) throw operationError('borrowing_limit_exceeded', 409, 'borrowing_limit_exceeded');
   const approvalDay = await clockDay(db, seasonId);
-  if (loan.refinance_of_id) {
-    const oldLoan = await db.get('SELECT * FROM loans WHERE id = ? AND season_id = ?', [loan.refinance_of_id, seasonId]);
-    if (!oldLoan) throw operationError('Unknown loan', 404, 'not_found');
-    const funded = await postRefinancing({
-      db, oldLoan, newLoan: loan, actorId: membership.member_id, policy,
-      day: approvalDay, occurredAt: timestamp
+  const claimToken = `loan-approval:${crypto.randomUUID()}`;
+  let claimed;
+  try {
+    await db.batch([approvalClaimStatement({ loan, limit, claimToken, timestamp })]);
+    claimed = await db.get('SELECT * FROM loans WHERE id = ? AND season_id = ?', [loan.id, seasonId]);
+  } catch (error) {
+    await releaseApprovalClaim(db, loan.id, claimToken).catch(() => {});
+    throw error;
+  }
+  if (!claimed || claimed.status !== 'pending' || claimed.approved_by !== claimToken) {
+    if (claimed?.status === 'pending' && !claimed.approved_by) {
+      const refinanceConflict = await refinanceClaimConflict(db, loan);
+      if (refinanceConflict) throw refinanceConflict;
+      throw operationError('borrowing_limit_exceeded', 409, 'borrowing_limit_exceeded');
+    }
+    if (claimed?.status === 'pending') {
+      throw operationError('application approval is already in progress', 409, 'application_approval_in_progress');
+    }
+    throw operationError('loan application is not pending', 409, 'application_not_pending');
+  }
+
+  try {
+    await revalidateApprovalBorrower(db, claimed);
+    if (claimed.refinance_of_id) {
+      const oldLoan = await db.get('SELECT * FROM loans WHERE id = ? AND season_id = ?', [claimed.refinance_of_id, seasonId]);
+      if (!oldLoan) throw operationError('Unknown loan', 404, 'not_found');
+      const funded = await postRefinancing({
+        db, oldLoan, newLoan: claimed, actorId: membership.member_id, policy,
+        day: approvalDay, occurredAt: timestamp, approvalClaim: claimToken
+      });
+      return {
+        ...loanView(await db.get('SELECT * FROM loans WHERE id = ?', [claimed.id])),
+        oldLoan: loanView(await db.get('SELECT * FROM loans WHERE id = ?', [oldLoan.id])),
+        operationStatus: funded.status,
+        entryId: funded.entryId
+      };
+    }
+    const rate = policy.config.loanAprBps ?? 500;
+    const funded = await postOrigination({
+      db,
+      loan: {
+        ...claimed,
+        rate_apr_bps: rate,
+        last_payment_day: approvalDay,
+        next_payment_day: approvalDay + claimed.payment_interval_days
+      },
+      actorId: membership.member_id,
+      policy,
+      occurredAt: timestamp,
+      approvalClaim: claimToken
     });
     return {
-      ...loanView(await db.get('SELECT * FROM loans WHERE id = ?', [loan.id])),
-      oldLoan: loanView(await db.get('SELECT * FROM loans WHERE id = ?', [oldLoan.id])),
+      ...loanView(await db.get('SELECT * FROM loans WHERE id = ?', [claimed.id])),
       operationStatus: funded.status,
       entryId: funded.entryId
     };
+  } catch (error) {
+    // A failed eligibility check or journal posting must not leave a pending
+    // loan permanently reserved or count it against a later approval.
+    await releaseApprovalClaim(db, claimed.id, claimToken).catch(() => {});
+    throw error;
   }
-  const rate = policy.config.loanAprBps ?? 500;
-  const funded = await postOrigination({
-    db,
-    loan: {
-      ...loan,
-      rate_apr_bps: rate,
-      last_payment_day: approvalDay,
-      next_payment_day: approvalDay + loan.payment_interval_days
-    },
-    actorId: membership.member_id,
-    policy,
-    occurredAt: timestamp
-  });
-  return {
-    ...loanView(await db.get('SELECT * FROM loans WHERE id = ?', [loan.id])),
-    operationStatus: funded.status,
-    entryId: funded.entryId
-  };
 }
 
 export async function makeLoanPayment({
@@ -906,23 +1176,50 @@ async function effectiveAdjustmentTerms(db, loan, day) {
 }
 
 async function processScheduledLoan({ db, loan, day, policy, occurredAt }) {
+  const idempotencyKey = `loan-scheduled:${loan.id}:${day}`;
+  const existing = await db.get(
+    'SELECT * FROM loan_payments WHERE idempotency_key = ? AND loan_id = ?',
+    [idempotencyKey, loan.id]
+  );
+  if (existing?.status === 'posted') return { status: 'duplicate' };
+  if (existing && existing.status !== 'overdue') return { status: 'duplicate' };
+
   const outstanding = await outstandingPrincipal(db, loan.id);
   if (outstanding <= 0) return { status: 'skipped' };
   const terms = await effectiveAdjustmentTerms(db, loan, day);
   if (terms.pauseUntilDay >= day) return { status: 'skipped' };
-  const scheduledPrincipal = scheduledPrincipalForLoan(
-    loan, outstanding, terms.termDays, terms.scheduledPrincipal
-  );
-  const interest = interestForDays(outstanding, rateForLoan(loan, policy), Math.max(0, day - loan.last_payment_day));
-  const payment = {
-    idempotencyKey: `loan-scheduled:${loan.id}:${day}`,
-    day,
-    kind: 'scheduled',
-    amount: scheduledPrincipal + interest,
-    principalAmount: scheduledPrincipal,
-    interestAmount: interest,
-    intervalDays: loan.payment_interval_days
-  };
+
+  let payment;
+  if (existing?.status === 'overdue') {
+    // The overdue row is immutable financial evidence. In particular, do not
+    // recalculate interest from a newer variable-rate policy on retry.
+    payment = {
+      idempotencyKey: existing.idempotency_key,
+      day: existing.day,
+      kind: existing.kind,
+      amount: existing.amount,
+      principalAmount: existing.principal_amount,
+      interestAmount: existing.interest_amount,
+      intervalDays: loan.payment_interval_days
+    };
+    if (payment.principalAmount > outstanding) {
+      throw operationError('stored payment exceeds outstanding principal', 409, 'loan_payment_conflict');
+    }
+  } else {
+    const scheduledPrincipal = scheduledPrincipalForLoan(
+      loan, outstanding, terms.termDays, terms.scheduledPrincipal
+    );
+    const interest = interestForDays(outstanding, rateForLoan(loan, policy), Math.max(0, day - loan.last_payment_day));
+    payment = {
+      idempotencyKey,
+      day,
+      kind: 'scheduled',
+      amount: scheduledPrincipal + interest,
+      principalAmount: scheduledPrincipal,
+      interestAmount: interest,
+      intervalDays: loan.payment_interval_days
+    };
+  }
   const accounts = await cityAndBorrowerAccounts(db, loan.season_id, loan.borrower_type, loan.borrower_id);
   const cashRow = await db.get('SELECT debit_total, credit_total FROM balance_cache WHERE account_id = ?', [accounts.cash.id]);
   const available = cashRow ? cashRow.debit_total - cashRow.credit_total : 0;

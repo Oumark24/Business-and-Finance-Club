@@ -265,12 +265,25 @@ test('automatic monetary policy records a safeguarded action once and replays wi
     }
   });
   const policy = await db.get('SELECT * FROM policy_versions WHERE season_id = ?', ['season-1']);
-  await db.batch([{
-    sql: `INSERT INTO engine_snapshots
-            (id, season_id, day, outstanding_orbs, total_cash, issued_orbs, destroyed_orbs, policy_version_id, created_at)
-          VALUES ('snapshot-baseline', 'season-1', 1, 50000, 50000, 0, 0, ?, ?)`,
-    params: [policy.id, T0]
-  }]);
+  await db.batch([
+    {
+      sql: `INSERT INTO engine_snapshots
+              (id, season_id, day, outstanding_orbs, total_cash, issued_orbs, destroyed_orbs, policy_version_id, created_at)
+            VALUES ('snapshot-baseline', 'season-1', 1, 50000, 50000, 0, 0, ?, ?)`,
+      params: [policy.id, T0]
+    },
+    // Monetary policy requires a transparent price index, not supply growth.
+    {
+      sql: `INSERT INTO steward_actions (id, season_id, actor_id, action, detail_json, created_at)
+            VALUES ('observation-baseline', 'season-1', 'system', 'price_index_observation', ?, ?)`,
+      params: [JSON.stringify({ day: 1, priceIndexBps: 10000 }), T0]
+    },
+    {
+      sql: `INSERT INTO steward_actions (id, season_id, actor_id, action, detail_json, created_at)
+            VALUES ('observation-current', 'season-1', 'system', 'price_index_observation', ?, ?)`,
+      params: [JSON.stringify({ day: 2, priceIndexBps: 11000 }), T0]
+    }
+  ]);
   const first = await runMonetaryPolicyDay({ db, seasonId: 'season-1', day: 2, occurredAt: T0, policy });
   assert.equal(first.status, 'posted', JSON.stringify(first));
   assert.equal(first.type, 'destruction');

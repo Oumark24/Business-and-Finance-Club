@@ -8,7 +8,8 @@
   import PortfolioPanel from '../features/finances/PortfolioPanel.svelte';
   import PageHeading from '../components/PageHeading.svelte';
 
-  let { identity } = $props();
+  let { identity, residentId = null } = $props();
+  let ownerId = $derived(residentId ?? identity.id);
 
   let loading = $state(true);
   let error = $state(null);
@@ -92,12 +93,12 @@
     loading = true;
     error = null;
     try {
-      const params = new URLSearchParams({ owner: identity.id });
+      const params = new URLSearchParams({ owner: ownerId });
       if (periodFrom) params.set('from', new Date(periodFrom).toISOString());
       if (periodTo) params.set('to', new Date(periodTo).toISOString());
       const [ledgerResult, financesResult, loansResult, monetaryResult, cashRequestsResult] = await Promise.all([
         sandboxFetch(`/api/sandbox/finances/ledger?${params}`, identity),
-        sandboxFetch(`/api/sandbox/finances?owner=${encodeURIComponent(identity.id)}`, identity),
+        sandboxFetch(`/api/sandbox/finances?owner=${encodeURIComponent(ownerId)}`, identity),
         sandboxFetch('/api/sandbox/loans', identity),
         sandboxFetch('/api/sandbox/economy/monetary-policy', identity),
         sandboxFetch('/api/sandbox/finances/cash-requests', identity)

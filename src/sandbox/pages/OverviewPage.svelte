@@ -4,7 +4,8 @@
   import { formatOrbs, sandboxFetch } from '../api-client.js';
   import PageHeading from '../components/PageHeading.svelte';
 
-  let { identity } = $props();
+  let { identity, residentId = null } = $props();
+  let ownerId = $derived(residentId ?? identity.id);
 
   let loading = $state(true);
   let error = $state(null);
@@ -66,9 +67,9 @@
     error = null;
     try {
       const [financesResult, pulseResult, ledgerResult, venturesResult, notificationsResult] = await Promise.all([
-        sandboxFetch(`/api/sandbox/finances?owner=${encodeURIComponent(identity.id)}`, identity),
+        sandboxFetch(`/api/sandbox/finances?owner=${encodeURIComponent(ownerId)}`, identity),
         sandboxFetch('/api/sandbox/economy/pulse', identity),
-        sandboxFetch(`/api/sandbox/finances/ledger?owner=${encodeURIComponent(identity.id)}`, identity),
+        sandboxFetch(`/api/sandbox/finances/ledger?owner=${encodeURIComponent(ownerId)}`, identity),
         sandboxFetch('/api/sandbox/ventures', identity),
         sandboxFetch('/api/sandbox/notifications', identity)
       ]);

@@ -10,6 +10,7 @@ import { postJournalEntry } from './ledger-service.js';
 import {
   availableCash,
   getVenture,
+  isVentureOwner,
   ventureAccounts
 } from './venture-service.js';
 import {
@@ -30,7 +31,15 @@ export const CLOSURE_IMPACT_THRESHOLDS = Object.freeze({
   revenueOrbs: 1000,
   employees: 5,
   customers: 100,
-  marketShareBps: 2500
+  marketShareBps: 2500,
+  // A relative share is meaningful only with a multi-venture revenue base or
+  // an economy-wide revenue floor. relativeRevenueOrbs is that economy-wide
+  // floor; relativeVentureRevenueOrbs optionally floors the venture's own
+  // revenue. Positive net revenue is always required, so a tiny business is
+  // not high impact merely because it has 100% of a small market.
+  relativeRevenueOrbs: 1000,
+  relativeVentureRevenueOrbs: 0,
+  relativeMinVentures: 2
 });
 
 const LEADERSHIP_ROLES = new Set(['steward', 'teacher', 'admin']);
@@ -160,7 +169,7 @@ export async function getVentureQuarterlyReport({
   if (!membership) throw operationError('forbidden: active school membership required', 403, 'forbidden');
   const venture = await getVenture(db, ventureId, seasonId);
   if (privateDetail) {
-    const owner = await db.get('SELECT 1 FROM venture_owners WHERE venture_id = ? AND member_id = ?', [ventureId, actor.id]);
+    const owner = await isVentureOwner(db, actor, venture);
     if (!owner && !LEADERSHIP_ROLES.has(membership.role)) {
       throw operationError('forbidden: only owners and leadership can inspect private business records', 403, 'forbidden');
     }
@@ -269,7 +278,8 @@ export async function listOwnershipTransfers({ db, actor, ventureId, seasonId })
   await requireTable(db, 'ownership_transfers', '0020');
   const membership = await requireActiveMembership(db, actor, seasonId);
   if (!membership) throw operationError('forbidden: active school membership required', 403, 'forbidden');
-  const owner = await db.get('SELECT 1 FROM venture_owners WHERE venture_id = ? AND member_id = ?', [ventureId, actor.id]);
+  const venture = await getVenture(db, ventureId, seasonId);
+  const owner = await isVentureOwner(db, actor, venture);
   if (!owner && !LEADERSHIP_ROLES.has(membership.role)) {
     throw operationError('forbidden: only owners and leadership can inspect transfers', 403, 'forbidden');
   }
@@ -318,6 +328,8 @@ export async function reviewOwnershipTransfer({
   if (!transfer || (ventureId && transfer.venture_id !== ventureId)) throw operationError('Unknown ownership transfer', 404, 'not_found');
   if (transfer.status === 'completed') return duplicateTransferView(transfer);
   if (transfer.status === 'rejected') throw operationError('transfer_already_rejected', 409, 'transfer_already_rejected');
+  const venture = await getVenture(db, transfer.venture_id, seasonId);
+  if (venture.status !== 'active') throw operationError('venture is not active', 409, 'venture_not_active');
   if (decision === 'reject') {
     await db.batch([{
       sql: `UPDATE ownership_transfers SET status = 'rejected', reviewed_by = ?, review_note = ?, reviewed_at = ?
@@ -326,8 +338,6 @@ export async function reviewOwnershipTransfer({
     }]);
     return transferView(await db.get('SELECT * FROM ownership_transfers WHERE id = ?', [transferId]));
   }
-  const venture = await getVenture(db, transfer.venture_id, seasonId);
-  if (venture.status !== 'active') throw operationError('venture is not active', 409, 'venture_not_active');
   let entryId = null;
   if (transfer.amount > 0) {
     const accounts = await ventureAccounts(db, seasonId, transfer.venture_id);
@@ -381,34 +391,152 @@ export async function reviewOwnershipTransfer({
   return { ...transferView(completed), entryId };
 }
 
-async function signedAccountBalance(db, seasonId, ventureId, code) {
-  const row = await db.get(
-    `SELECT a.category, COALESCE(c.debit_total, 0) AS debit, COALESCE(c.credit_total, 0) AS credit
-       FROM accounts a LEFT JOIN balance_cache c ON c.account_id = a.id
-      WHERE a.season_id = ? AND a.owner_type = 'venture' AND a.owner_id = ? AND a.code = ?`,
-    [seasonId, ventureId, code]
-  );
-  if (!row) return 0;
-  return row.category === 'asset' || row.category === 'expense' ? row.debit - row.credit : row.credit - row.debit;
+function closureThreshold(config, names, fallback, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) {
+  const key = names.find((candidate) => config?.[candidate] !== undefined && config?.[candidate] !== null);
+  const value = key ? config[key] : fallback;
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    throw new RangeError(`${names[0]} must be a safe integer between ${min} and ${max}`);
+  }
+  return value;
 }
 
-export async function assessVentureImpact(db, ventureId, seasonId) {
-  const venture = await getVenture(db, ventureId, seasonId);
-  const moneyScale = await getMoneyScale(db, seasonId);
-  const revenue = Math.max(0, await signedAccountBalance(db, seasonId, ventureId, 'revenue'));
-  const employeeCount = await db.get('SELECT COUNT(*) AS n FROM venture_employees WHERE venture_id = ? AND active = 1', [ventureId])?.n ?? 0;
-  const customerCount = await db.get('SELECT COALESCE(SUM(quantity), 0) AS n FROM venture_sales WHERE venture_id = ?', [ventureId])?.n ?? 0;
-  const revenueRows = await db.all(
-    `SELECT a.owner_id, COALESCE(c.credit_total, 0) - COALESCE(c.debit_total, 0) AS revenue
-       FROM accounts a LEFT JOIN balance_cache c ON c.account_id = a.id
-      WHERE a.season_id = ? AND a.owner_type = 'venture' AND a.code = 'revenue'`,
+// Thresholds live in policy configuration as Orb-denominated values. Both a
+// nested closureImpact object and flat closure-prefixed keys are accepted so
+// existing policy documents remain readable.
+export function resolveClosureImpactThresholds(config = {}) {
+  let source = config;
+  if (typeof source === 'string') {
+    try {
+      source = JSON.parse(source);
+    } catch {
+      throw new RangeError('closure impact config must be valid JSON');
+    }
+  }
+  if (source === null || source === undefined) source = {};
+  if (typeof source !== 'object' || Array.isArray(source)) {
+    throw new TypeError('closure impact config must be an object');
+  }
+  source = source.closureImpact ?? source.closure_impact ?? source.closureImpactThresholds ?? source;
+  if (source === null || source === undefined) source = {};
+  if (typeof source !== 'object' || Array.isArray(source)) {
+    throw new TypeError('closure impact config must be an object');
+  }
+  return {
+    revenueOrbs: closureThreshold(source, ['revenueOrbs', 'closureRevenueOrbs'], CLOSURE_IMPACT_THRESHOLDS.revenueOrbs),
+    employees: closureThreshold(source, ['employees', 'closureEmployees'], CLOSURE_IMPACT_THRESHOLDS.employees),
+    customers: closureThreshold(source, ['customers', 'closureCustomers'], CLOSURE_IMPACT_THRESHOLDS.customers),
+    marketShareBps: closureThreshold(source, ['marketShareBps', 'closureMarketShareBps'], CLOSURE_IMPACT_THRESHOLDS.marketShareBps, { max: 10000 }),
+    relativeRevenueOrbs: closureThreshold(
+      source,
+      ['relativeRevenueOrbs', 'relativeEconomyRevenueOrbs', 'marketShareMinRevenueOrbs', 'closureRelativeRevenueOrbs'],
+      CLOSURE_IMPACT_THRESHOLDS.relativeRevenueOrbs
+    ),
+    relativeVentureRevenueOrbs: closureThreshold(
+      source,
+      ['relativeVentureRevenueOrbs', 'marketShareMinVentureRevenueOrbs', 'closureRelativeVentureRevenueOrbs'],
+      CLOSURE_IMPACT_THRESHOLDS.relativeVentureRevenueOrbs
+    ),
+    relativeMinVentures: closureThreshold(
+      source,
+      ['relativeMinVentures', 'marketShareMinVentures', 'closureRelativeMinVentures'],
+      CLOSURE_IMPACT_THRESHOLDS.relativeMinVentures,
+      { min: 1 }
+    )
+  };
+}
+
+// Revenue is aggregated from immutable journal lines, not the derived balance
+// cache. Reversal entries therefore reduce net revenue instead of leaving a
+// temporary spike permanently classified as high impact.
+async function immutableRevenueRows(db, seasonId) {
+  return db.all(
+    `SELECT a.owner_id, COALESCE(SUM(jl.credit - jl.debit), 0) AS revenue
+       FROM accounts a
+       LEFT JOIN journal_lines jl ON jl.account_id = a.id
+       LEFT JOIN journal_entries je ON je.id = jl.entry_id AND je.season_id = a.season_id
+      WHERE a.season_id = ? AND a.owner_type = 'venture' AND a.code = 'revenue'
+      GROUP BY a.owner_id`,
     [seasonId]
   );
+}
+
+// Sale quantities come from the sale/ledger link. When canonical payloads are
+// available they are authoritative; reversed sale entries subtract their units.
+// This preserves the legacy units-sold meaning of customerCount while avoiding
+// a mutable balance-cache input.
+async function immutableCustomerUnits(db, ventureId, seasonId) {
+  const hasPayloads = await hasTable(db, 'journal_request_payloads');
+  const rows = await db.all(
+    `SELECT vs.quantity, vs.journal_entry_id,
+            je.reverses_entry_id AS reversed_entry, reversal.id AS reversal_id
+       FROM venture_sales vs
+       LEFT JOIN journal_entries je ON je.id = vs.journal_entry_id
+       LEFT JOIN journal_entries reversal ON reversal.reverses_entry_id = je.id
+      WHERE vs.venture_id = ? AND vs.season_id = ?`,
+    [ventureId, seasonId]
+  );
+  let total = 0;
+  for (const row of rows) {
+    let quantity = row.quantity;
+    if (hasPayloads && row.journal_entry_id) {
+      const payload = await db.get(
+        'SELECT canonical_payload_json FROM journal_request_payloads WHERE entry_id = ?',
+        [row.journal_entry_id]
+      );
+      if (payload?.canonical_payload_json) {
+        try {
+          const parsed = JSON.parse(payload.canonical_payload_json);
+          if (Number.isSafeInteger(parsed.quantity) && parsed.quantity >= 0) quantity = parsed.quantity;
+        } catch {
+          // The operational sale row remains the legacy fallback when an old
+          // payload is malformed; financial revenue still comes from the journal.
+        }
+      }
+    }
+    total += row.reversal_id || row.reversed_entry ? -quantity : quantity;
+  }
+  return Math.max(0, total);
+}
+
+export async function assessVentureImpact(db, ventureId, seasonId, options = {}) {
+  await getVenture(db, ventureId, seasonId);
+  const moneyScale = await getMoneyScale(db, seasonId);
+  const config = options?.config_json
+    ? options.config_json
+    : options?.config ?? options?.thresholds ?? options;
+  const thresholds = resolveClosureImpactThresholds(config);
+  const [revenueRows, employeeRow, customerCount, activeVentureRow] = await Promise.all([
+    immutableRevenueRows(db, seasonId),
+    db.get('SELECT COUNT(*) AS n FROM venture_employees WHERE venture_id = ? AND season_id = ? AND active = 1', [ventureId, seasonId]),
+    immutableCustomerUnits(db, ventureId, seasonId),
+    db.get("SELECT COUNT(*) AS n FROM ventures WHERE season_id = ? AND status = 'active'", [seasonId])
+  ]);
+  const revenue = Math.max(0, revenueRows.find((row) => row.owner_id === ventureId)?.revenue ?? 0);
+  const employeeCount = employeeRow?.n ?? 0;
   const totalRevenue = revenueRows.reduce((sum, row) => sum + Math.max(0, row.revenue), 0);
-  const marketShareBps = totalRevenue > 0 ? Math.trunc((revenue * 10000) / totalRevenue) : 0;
-  const revenueThreshold = orbAmountToStorage(CLOSURE_IMPACT_THRESHOLDS.revenueOrbs, moneyScale, { inputMoneyScale: 'orbs', allowZero: false });
-  const high = revenue >= revenueThreshold || employeeCount >= CLOSURE_IMPACT_THRESHOLDS.employees ||
-    customerCount >= CLOSURE_IMPACT_THRESHOLDS.customers || marketShareBps >= CLOSURE_IMPACT_THRESHOLDS.marketShareBps;
+  const revenueGeneratingVentureCount = revenueRows.filter((row) => Math.max(0, row.revenue) > 0).length;
+  const marketShareBps = totalRevenue > 0
+    ? Math.min(10000, Math.trunc((revenue * 10000) / totalRevenue))
+    : 0;
+  const activeVentureCount = activeVentureRow?.n ?? 0;
+  const revenueThreshold = orbAmountToStorage(thresholds.revenueOrbs, moneyScale, { inputMoneyScale: 'orbs', allowZero: true });
+  const relativeEconomyRevenueThreshold = orbAmountToStorage(thresholds.relativeRevenueOrbs, moneyScale, { inputMoneyScale: 'orbs', allowZero: true });
+  const relativeVentureRevenueThreshold = orbAmountToStorage(thresholds.relativeVentureRevenueOrbs, moneyScale, { inputMoneyScale: 'orbs', allowZero: true });
+  const absoluteHigh =
+    (thresholds.revenueOrbs > 0 && revenue >= revenueThreshold) ||
+    (thresholds.employees > 0 && employeeCount >= thresholds.employees) ||
+    (thresholds.customers > 0 && customerCount >= thresholds.customers);
+  // Market share is a relative indicator, not a stand-alone absolute trigger.
+  // It requires a multi-venture economy and either multiple revenue-generating
+  // ventures or the configured economy-wide floor. Positive net revenue and
+  // the optional venture floor still apply. Thus 100% of a tiny sole business
+  // stays low, while small multi-business markets can be assessed relatively.
+  const relativeHigh = activeVentureCount >= thresholds.relativeMinVentures &&
+    revenue > 0 && revenue >= relativeVentureRevenueThreshold &&
+    (revenueGeneratingVentureCount >= thresholds.relativeMinVentures ||
+      totalRevenue >= relativeEconomyRevenueThreshold) &&
+    marketShareBps >= thresholds.marketShareBps;
+  const high = absoluteHigh || relativeHigh;
   return {
     ventureId,
     revenue,
@@ -420,17 +548,33 @@ export async function assessVentureImpact(db, ventureId, seasonId) {
   };
 }
 
-async function assertClosureObligationsResolved(db, ventureId, seasonId) {
-  const distress = await db.get("SELECT id FROM venture_distress WHERE venture_id = ? AND status = 'open' LIMIT 1", [ventureId]);
-  const arrears = await db.get("SELECT id FROM arrears WHERE debtor_type = 'venture' AND debtor_id = ? AND season_id = ? AND status = 'open' LIMIT 1", [ventureId, seasonId]);
-  if (distress || arrears) throw operationError('closure_obligations_open', 409, 'closure_obligations_open');
+async function closureObligationGuard(db, ventureId, seasonId) {
+  const clauses = [
+    {
+      sql: "NOT EXISTS (SELECT 1 FROM venture_distress od WHERE od.venture_id = ? AND od.status = 'open')",
+      params: [ventureId]
+    },
+    {
+      sql: "NOT EXISTS (SELECT 1 FROM arrears oa WHERE oa.debtor_type = 'venture' AND oa.debtor_id = ? AND oa.season_id = ? AND oa.status = 'open')",
+      params: [ventureId, seasonId]
+    }
+  ];
   if (await hasTable(db, 'loans')) {
-    const loan = await db.get(
-      "SELECT id FROM loans WHERE season_id = ? AND borrower_type = 'venture' AND borrower_id = ? AND status IN ('active', 'overdue', 'defaulted') LIMIT 1",
-      [seasonId, ventureId]
-    );
-    if (loan) throw operationError('closure_obligations_open', 409, 'closure_obligations_open');
+    clauses.push({
+      sql: "NOT EXISTS (SELECT 1 FROM loans ol WHERE ol.season_id = ? AND ol.borrower_type = 'venture' AND ol.borrower_id = ? AND ol.status IN ('active', 'overdue', 'defaulted'))",
+      params: [seasonId, ventureId]
+    });
   }
+  return {
+    sql: clauses.map((clause) => clause.sql).join(' AND '),
+    params: clauses.flatMap((clause) => clause.params)
+  };
+}
+
+async function assertClosureObligationsResolved(db, ventureId, seasonId) {
+  const guard = await closureObligationGuard(db, ventureId, seasonId);
+  const clear = await db.get(`SELECT 1 AS clear WHERE ${guard.sql}`, guard.params);
+  if (!clear) throw operationError('closure_obligations_open', 409, 'closure_obligations_open');
 }
 
 export async function requestVentureClosure({
@@ -449,29 +593,70 @@ export async function requestVentureClosure({
   const prior = await db.get('SELECT * FROM venture_closures WHERE venture_id = ?', [ventureId]);
   if (prior) throw operationError('closure_already_exists', 409, 'closure_already_exists');
   await assertClosureObligationsResolved(db, ventureId, seasonId);
-  const impact = await assessVentureImpact(db, ventureId, seasonId);
+  const policy = await db.get(
+    'SELECT config_json FROM policy_versions WHERE season_id = ? ORDER BY version DESC LIMIT 1',
+    [seasonId]
+  );
+  const impact = await assessVentureImpact(db, ventureId, seasonId, { config: policy?.config_json ?? {} });
   const timestamp = validTimestamp(occurredAt);
   const closureId = `closure:${crypto.randomUUID()}`;
   const status = impact.approvalRequired ? 'pending' : 'closed';
+  const guard = await closureObligationGuard(db, ventureId, seasonId);
   const statements = [{
     sql: `INSERT INTO venture_closures
             (id, venture_id, season_id, requested_by, revenue, employee_count, customer_count,
              market_share_bps, impact_level, approval_required, status, idempotency_key, created_at, closed_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+           WHERE EXISTS (
+                   SELECT 1 FROM ventures v
+                    WHERE v.id = ? AND v.season_id = ? AND v.status = 'active'
+                 )
+             AND NOT EXISTS (SELECT 1 FROM venture_closures pc WHERE pc.venture_id = ?)
+             AND ${guard.sql}`,
     params: [
       closureId, ventureId, seasonId, actor.id, impact.revenue, impact.employeeCount,
       impact.customerCount, impact.marketShareBps, impact.impactLevel, impact.approvalRequired,
-      status, scoped, timestamp, status === 'closed' ? timestamp : null
+      status, scoped, timestamp, status === 'closed' ? timestamp : null,
+      ventureId, seasonId, ventureId, ...guard.params
     ]
   }];
   if (status === 'closed') {
     statements.push({
-      sql: "UPDATE ventures SET status = 'closed' WHERE id = ? AND season_id = ? AND status = 'active'",
-      params: [ventureId, seasonId]
+      sql: `UPDATE ventures SET status = 'closed'
+             WHERE id = ? AND season_id = ? AND status = 'active'
+               AND EXISTS (SELECT 1 FROM venture_closures vc WHERE vc.id = ? AND vc.status = 'closed')
+               AND ${guard.sql}`,
+      params: [ventureId, seasonId, closureId, ...guard.params]
     });
   }
-  await db.batch(statements);
-  return closureView(await db.get('SELECT * FROM venture_closures WHERE id = ?', [closureId]));
+  try {
+    await db.batch(statements);
+  } catch (error) {
+    const concurrent = await db.get('SELECT * FROM venture_closures WHERE idempotency_key = ?', [scoped]);
+    if (concurrent) {
+      if (concurrent.requested_by !== actor.id) throw operationError('idempotency_conflict', 409, 'idempotency_conflict');
+      return duplicateClosureView(concurrent);
+    }
+    const priorClosure = await db.get('SELECT id FROM venture_closures WHERE venture_id = ?', [ventureId]);
+    if (priorClosure) throw operationError('closure_already_exists', 409, 'closure_already_exists');
+    throw error;
+  }
+  const created = await db.get('SELECT * FROM venture_closures WHERE id = ?', [closureId]);
+  if (!created) {
+    await assertClosureObligationsResolved(db, ventureId, seasonId);
+    const priorClosure = await db.get('SELECT id FROM venture_closures WHERE venture_id = ?', [ventureId]);
+    if (priorClosure) throw operationError('closure_already_exists', 409, 'closure_already_exists');
+    const current = await getVenture(db, ventureId, seasonId);
+    if (current.status !== 'active') throw operationError('venture is not active', 409, 'venture_not_active');
+    throw operationError('closure_write_conflict', 409, 'idempotency_conflict');
+  }
+  if (status === 'closed') {
+    const current = await getVenture(db, ventureId, seasonId);
+    if (current.status !== 'closed') {
+      throw operationError('closure_write_conflict', 409, 'idempotency_conflict');
+    }
+  }
+  return closureView(created);
 }
 
 export async function reviewVentureClosure({
@@ -487,6 +672,8 @@ export async function reviewVentureClosure({
   if (closure.status === 'closed') return duplicateClosureView(closure);
   if (closure.status === 'rejected') throw operationError('closure_already_rejected', 409, 'closure_already_rejected');
   if (decision === 'reject') {
+    const venture = await getVenture(db, closure.venture_id, seasonId);
+    if (venture.status !== 'active') throw operationError('venture is not active', 409, 'venture_not_active');
     await db.batch([{
       sql: `UPDATE venture_closures SET status = 'rejected', reviewed_by = ?, review_note = ?, reviewed_at = ?
              WHERE id = ? AND status = 'pending'`,
@@ -495,26 +682,47 @@ export async function reviewVentureClosure({
     return closureView(await db.get('SELECT * FROM venture_closures WHERE id = ?', [closureId]));
   }
   await assertClosureObligationsResolved(db, closure.venture_id, seasonId);
+  const venture = await getVenture(db, closure.venture_id, seasonId);
+  if (venture.status !== 'active') throw operationError('venture is not active', 409, 'venture_not_active');
+  const guard = await closureObligationGuard(db, closure.venture_id, seasonId);
   await db.batch([
-    {
-      sql: "UPDATE ventures SET status = 'closed' WHERE id = ? AND season_id = ? AND status = 'active'",
-      params: [closure.venture_id, seasonId]
-    },
     {
       sql: `UPDATE venture_closures
                SET status = 'closed', reviewed_by = ?, review_note = ?, reviewed_at = ?, closed_at = ?
-             WHERE id = ? AND status = 'pending'`,
-      params: [actor.id, reviewNote, timestamp, timestamp, closureId]
+             WHERE id = ? AND season_id = ? AND status = 'pending'
+               AND EXISTS (
+                     SELECT 1 FROM ventures v
+                      WHERE v.id = ? AND v.season_id = ? AND v.status = 'active'
+                   )
+               AND ${guard.sql}`,
+      params: [
+        actor.id, reviewNote, timestamp, timestamp, closureId, seasonId,
+        closure.venture_id, seasonId, ...guard.params
+      ]
+    },
+    {
+      sql: `UPDATE ventures SET status = 'closed'
+             WHERE id = ? AND season_id = ? AND status = 'active'
+               AND EXISTS (SELECT 1 FROM venture_closures vc WHERE vc.id = ? AND vc.status = 'closed')
+               AND ${guard.sql}`,
+      params: [closure.venture_id, seasonId, closureId, ...guard.params]
     }
   ]);
-  return closureView(await db.get('SELECT * FROM venture_closures WHERE id = ?', [closureId]));
+  const updated = await db.get('SELECT * FROM venture_closures WHERE id = ?', [closureId]);
+  const current = await getVenture(db, closure.venture_id, seasonId);
+  if (updated?.status === 'closed' && current.status === 'closed') return closureView(updated);
+  if (updated?.status === 'rejected') throw operationError('closure_already_rejected', 409, 'closure_already_rejected');
+  await assertClosureObligationsResolved(db, closure.venture_id, seasonId);
+  if (current.status !== 'active') throw operationError('venture is not active', 409, 'venture_not_active');
+  throw operationError('closure_write_conflict', 409, 'idempotency_conflict');
 }
 
 export async function getVentureClosure({ db, actor, ventureId, seasonId }) {
   await requireTable(db, 'venture_closures', '0020');
   const membership = await requireActiveMembership(db, actor, seasonId);
   if (!membership) throw operationError('forbidden: active school membership required', 403, 'forbidden');
-  const owner = await db.get('SELECT 1 FROM venture_owners WHERE venture_id = ? AND member_id = ?', [ventureId, actor.id]);
+  const venture = await getVenture(db, ventureId, seasonId);
+  const owner = await isVentureOwner(db, actor, venture);
   if (!owner && !LEADERSHIP_ROLES.has(membership.role)) {
     throw operationError('forbidden: only owners and leadership can inspect closure review', 403, 'forbidden');
   }

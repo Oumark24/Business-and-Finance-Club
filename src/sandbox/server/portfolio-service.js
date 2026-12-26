@@ -16,6 +16,12 @@ import { requireActiveMembership } from './authorization.js';
 import { getMoneyScale } from './money-scale.js';
 import { postJournalEntry } from './ledger-service.js';
 import { hasTable, operationError, requiredString, requireTable, validTimestamp } from './business-operations-service.js';
+import {
+  hasColumn,
+  requireEconomicSubject,
+  subjectCashCode,
+  subjectEntity
+} from './economic-subject-service.js';
 
 const TRADE_FEE_BPS = 50n;
 const MAX_SHARES = 1000000;
@@ -25,6 +31,18 @@ async function membershipFor(db, actor, seasonId) {
   const membership = await requireActiveMembership(db, actor, seasonId);
   if (!membership) throw operationError('forbidden: active school membership required', 403, 'forbidden');
   return membership;
+}
+
+async function bindingFilter(db, table, subject) {
+  const hasBinding = await hasColumn(db, table, 'resident_id');
+  if (subject.subjectResidentId) {
+    if (!hasBinding) throw operationError('This operation requires the resident binding migration.', 503, 'schema_not_available');
+    return { sql: `member_id = ? AND resident_id = ?`, params: [subject.ownerId, subject.ownerId] };
+  }
+  return {
+    sql: hasBinding ? 'member_id = ? AND resident_id IS NULL' : 'member_id = ?',
+    params: [subject.ownerId]
+  };
 }
 
 function monthForDay(day) {
@@ -124,13 +142,15 @@ function tradeView(row) {
 }
 
 export async function getPersonalPortfolio({ db, actor, seasonId }) {
-  const membership = await membershipFor(db, actor, seasonId);
+  await membershipFor(db, actor, seasonId);
+  const subject = await requireEconomicSubject(db, actor, seasonId);
   await requireTable(db, 'portfolio_positions', '0029');
   const day = await clockDay(db, seasonId);
   const market = await advanceMarketToDay(db, seasonId, day);
+  const positionFilter = await bindingFilter(db, 'portfolio_positions', subject);
   const rows = await db.all(
-    'SELECT * FROM portfolio_positions WHERE season_id = ? AND member_id = ? AND shares > 0 ORDER BY symbol',
-    [seasonId, membership.member_id]
+    `SELECT * FROM portfolio_positions WHERE season_id = ? AND ${positionFilter.sql} AND shares > 0 ORDER BY symbol`,
+    [seasonId, ...positionFilter.params]
   );
   const quoteBySymbol = new Map(market.quotes.map((quote) => [quote.symbol, quote]));
   const positions = [];
@@ -147,9 +167,10 @@ export async function getPersonalPortfolio({ db, actor, seasonId }) {
       positionGainLoss: calculatePositionGainLossCents(position, quote)
     });
   }
+  const tradeFilter = await bindingFilter(db, 'portfolio_trades', subject);
   const realized = await db.get(
-    "SELECT COALESCE(SUM(realized_pl), 0) AS n FROM portfolio_trades WHERE season_id = ? AND member_id = ? AND side = 'sell'",
-    [seasonId, membership.member_id]
+    `SELECT COALESCE(SUM(realized_pl), 0) AS n FROM portfolio_trades WHERE season_id = ? AND ${tradeFilter.sql} AND side = 'sell'`,
+    [seasonId, ...tradeFilter.params]
   );
   const totals = calculatePortfolioTotalsCents(
     rows.map((row) => ({ symbol: row.symbol, shares: row.shares, cost_basis_cents: row.cost_basis })),
@@ -157,11 +178,12 @@ export async function getPersonalPortfolio({ db, actor, seasonId }) {
     realized?.n ?? 0
   );
   const trades = await db.all(
-    'SELECT * FROM portfolio_trades WHERE season_id = ? AND member_id = ? ORDER BY created_at DESC, id DESC LIMIT 50',
-    [seasonId, membership.member_id]
+    `SELECT * FROM portfolio_trades WHERE season_id = ? AND ${tradeFilter.sql} ORDER BY created_at DESC, id DESC LIMIT 50`,
+    [seasonId, ...tradeFilter.params]
   );
   return {
     marketMonth: market.currentMonthId,
+    subjectResidentId: subject.subjectResidentId,
     quotes: market.quotes.map((quote) => ({ symbol: quote.symbol, price: quote.price_cents, changeBps: quote.change_bps })),
     positions,
     totals,
@@ -180,7 +202,8 @@ export async function executePersonalTrade({
 }) {
   input = input ?? {};
   await requireTable(db, 'portfolio_trades', '0029');
-  const membership = await membershipFor(db, actor, seasonId);
+  await membershipFor(db, actor, seasonId);
+  const subject = await requireEconomicSubject(db, actor, seasonId);
   const symbol = requiredString(input.symbol, 'symbol', 10).toUpperCase();
   if (!SYMBOLS.has(symbol)) throw new RangeError('Choose a listed fictional classroom asset');
   const side = input.side;
@@ -188,10 +211,12 @@ export async function executePersonalTrade({
   const shares = input.shares;
   if (!Number.isSafeInteger(shares) || shares <= 0 || shares > MAX_SHARES) throw new RangeError('shares must be a positive whole number');
   const key = requiredString(idempotencyKey, 'idempotencyKey');
-  const scoped = ['portfolio-trade', seasonId, membership.member_id, key].map((part) => encodeURIComponent(part)).join(':');
+  const scoped = ['portfolio-trade', seasonId, subject.ownerId, key].map((part) => encodeURIComponent(part)).join(':');
   const existing = await db.get('SELECT * FROM portfolio_trades WHERE idempotency_key = ?', [scoped]);
   if (existing) {
-    if (existing.symbol !== symbol || existing.side !== side || existing.shares !== shares) {
+    const hasBinding = await hasColumn(db, 'portfolio_trades', 'resident_id');
+    const sameSubject = !hasBinding || (existing.resident_id ?? null) === (subject.subjectResidentId ?? null);
+    if (!sameSubject || existing.symbol !== symbol || existing.side !== side || existing.shares !== shares) {
       throw operationError('idempotency_conflict', 409, 'idempotency_conflict');
     }
     return { ...tradeView(existing), duplicate: true };
@@ -209,14 +234,15 @@ export async function executePersonalTrade({
   const feeBig = (grossBig * TRADE_FEE_BPS + 5000n) / 10000n;
   if (feeBig > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError('Trade fee is outside the safe range');
   const fee = Number(feeBig);
-  const base = { seasonId, ownerType: 'member', ownerId: membership.member_id };
-  const cash = await ensureAccount(db, { ...base, code: 'member-cash', name: 'Member Cash', category: 'asset', statementGroup: 'cash' });
+  const base = { seasonId, ownerType: subject.ownerType ?? 'member', ownerId: subject.ownerId };
+  const cash = await ensureAccount(db, { ...base, code: subjectCashCode(subject), name: subject.subjectResidentId ? 'Resident Cash' : 'Member Cash', category: 'asset', statementGroup: 'cash' });
   const investment = await ensureAccount(db, {
     ...base, code: `investment-${symbol}`, name: `Investment in ${symbol}`, category: 'asset', statementGroup: 'investment'
   });
   const income = await ensureAccount(db, { ...base, code: 'investment-income', name: 'Investment Income', category: 'revenue', statementGroup: 'investment-income' });
   const expense = await ensureAccount(db, { ...base, code: 'investment-expenses', name: 'Investment Losses', category: 'expense', statementGroup: 'operating' });
-  const position = await db.get('SELECT * FROM portfolio_positions WHERE season_id = ? AND member_id = ? AND symbol = ?', [seasonId, membership.member_id, symbol]);
+  const positionFilter = await bindingFilter(db, 'portfolio_positions', subject);
+  const position = await db.get(`SELECT * FROM portfolio_positions WHERE season_id = ? AND ${positionFilter.sql} AND symbol = ?`, [seasonId, ...positionFilter.params, symbol]);
   const timestamp = validTimestamp(occurredAt);
   let lines;
   let positionStatements;
@@ -243,12 +269,26 @@ export async function executePersonalTrade({
           sql: 'UPDATE portfolio_positions SET shares = shares + ?, cost_basis = cost_basis + ?, updated_at = ? WHERE id = ?',
           params: [shares, total, timestamp, position.id]
         }]
-      : [{
-          sql: `INSERT INTO portfolio_positions
-                  (id, season_id, member_id, symbol, shares, cost_basis, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          params: [`position:${crypto.randomUUID()}`, seasonId, membership.member_id, symbol, shares, total, timestamp, timestamp]
-        }];
+      : await (async () => {
+          const hasBinding = await hasColumn(db, 'portfolio_positions', 'resident_id');
+          const hasActor = await hasColumn(db, 'portfolio_positions', 'actor_member_id');
+          const columns = ['id', 'season_id', 'member_id'];
+          const params = [`position:${crypto.randomUUID()}`, seasonId, subject.ownerId];
+          if (hasActor) {
+            columns.push('actor_member_id');
+            params.push(subject.actorMemberId ?? actor.id);
+          }
+          if (hasBinding) {
+            columns.push('resident_id');
+            params.push(subject.subjectResidentId ?? null);
+          }
+          columns.push('symbol', 'shares', 'cost_basis', 'created_at', 'updated_at');
+          params.push(symbol, shares, total, timestamp, timestamp);
+          return [{
+            sql: `INSERT INTO portfolio_positions (${columns.join(', ')}) VALUES (${params.map(() => '?').join(', ')})`,
+            params
+          }];
+        })();
   } else {
     if (!position || position.shares < shares) throw operationError('Insufficient portfolio shares', 409, 'insufficient_position');
     const proceeds = gross - fee;
@@ -276,21 +316,31 @@ export async function executePersonalTrade({
     idempotencyKey: scoped,
     memo: `${side === 'buy' ? 'Bought' : 'Sold'} ${shares} fictional ${symbol} share${shares === 1 ? '' : 's'}`,
     occurredAt: timestamp,
-    metadata: { actorId: membership.member_id, operation: 'portfolio_trade', entityType: 'member', entityId: membership.member_id, requestIdentity: scoped },
-    requestPayload: { operation: 'portfolio_trade', symbol, side, shares, price, gross, fee, releasedCostBasis: released, realizedPl: realized },
+    metadata: { actorId: actor.id, operation: 'portfolio_trade', ...subjectEntity(subject), subjectResidentId: subject.subjectResidentId, requestIdentity: scoped },
+    requestPayload: { operation: 'portfolio_trade', symbol, side, shares, price, gross, fee, releasedCostBasis: released, realizedPl: realized, subjectResidentId: subject.subjectResidentId },
     lines
   };
   const tradeId = `trade:${crypto.randomUUID()}`;
+  const hasTradeBinding = await hasColumn(db, 'portfolio_trades', 'resident_id');
+  const hasTradeActor = await hasColumn(db, 'portfolio_trades', 'actor_member_id');
+  const tradeColumns = ['id', 'season_id', 'member_id'];
+  const tradeParams = [tradeId, seasonId, subject.ownerId];
+  if (hasTradeActor) {
+    tradeColumns.push('actor_member_id');
+    tradeParams.push(actor.id);
+  }
+  if (hasTradeBinding) {
+    tradeColumns.push('resident_id');
+    tradeParams.push(subject.subjectResidentId ?? null);
+  }
+  tradeColumns.push('symbol', 'side', 'shares', 'price', 'gross', 'fee', 'released_cost_basis', 'realized_pl', 'journal_entry_id', 'idempotency_key', 'created_at');
+  tradeParams.push(symbol, side, shares, price, gross, fee, released, realized, entry.id, scoped, timestamp);
   const result = await postJournalEntry(db, entry, {
     additionalStatements: [
       ...positionStatements,
       {
-        sql: `INSERT INTO portfolio_trades
-                (id, season_id, member_id, symbol, side, shares, price, gross, fee,
-                 released_cost_basis, realized_pl, journal_entry_id, idempotency_key, created_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        params: [tradeId, seasonId, membership.member_id, symbol, side, shares, price, gross, fee,
-          released, realized, entry.id, scoped, timestamp]
+        sql: `INSERT INTO portfolio_trades (${tradeColumns.join(', ')}) VALUES (${tradeParams.map(() => '?').join(', ')})`,
+        params: tradeParams
       }
     ]
   });

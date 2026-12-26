@@ -12,6 +12,10 @@ import { ensureSchoolTenant } from './tenant-service.js';
 const PATH_NAMES = ['earner', 'operator', 'investor'];
 export const DEFAULT_RESIDENT_LIMIT_ORBS = 1000;
 export const DEFAULT_BUSINESS_LIMIT_ORBS = 5000;
+// Newly initialized economies opt into funded simulated demand. The
+// normalizeEconomyConfig helper retains its legacy false default for callers
+// that use it independently; initializeEconomy supplies the new default below.
+export const DEFAULT_BASELINE_DEMAND_ENABLED = true;
 
 // Illustrative first-season defaults required by the blueprint's configurable
 // starting-path model. Seasons may replace every value through policy; these
@@ -58,7 +62,7 @@ export function normalizeEconomyConfig(input = {}, { defaultScale = 1, inputMone
   if (!['orbs', 'storage'].includes(inputMoneyScale)) throw new RangeError(`Unknown input money scale: ${String(inputMoneyScale)}`);
   const storageInput = inputMoneyScale === 'orbs' ? orbInputToStorage(input, defaultScale) : input;
   const {
-    dayLengthHours, daysPerRealDay, paths = {}, baselineDemandEnabled = false,
+    dayLengthHours, daysPerRealDay, paths = {}, baselineDemandEnabled = false, closureImpact,
     loanAprBps = 500, maxResidentLoan, maxBusinessLoan,
     monetaryPolicyIntervalDays = 30, inflationThresholdBps = 500,
     slowdownThresholdBps = -500, rateStepBps = 100, supplyStepBps = 100,
@@ -93,6 +97,11 @@ export function normalizeEconomyConfig(input = {}, { defaultScale = 1, inputMone
   if (typeof baselineDemandEnabled !== 'boolean') {
     throw new TypeError('baselineDemandEnabled must be a boolean');
   }
+  if (closureImpact !== undefined && closureImpact !== null &&
+      (typeof closureImpact !== 'object' || Array.isArray(closureImpact))) {
+    throw new TypeError('closureImpact must be an object');
+  }
+  const normalizedClosureImpact = closureImpact ?? null;
   const hasLegacyDayLength = dayLengthHours !== undefined;
   const hasContinuousRate = daysPerRealDay !== undefined;
   if (hasLegacyDayLength && !hasContinuousRate &&
@@ -115,6 +124,7 @@ export function normalizeEconomyConfig(input = {}, { defaultScale = 1, inputMone
       dayLengthHours,
       paths: normalizedPaths,
       baselineDemandEnabled: Boolean(baselineDemandEnabled),
+      ...(normalizedClosureImpact ? { closureImpact: normalizedClosureImpact } : {}),
       loanAprBps,
       maxResidentLoan: normalizedMaxResidentLoan,
       maxBusinessLoan: normalizedMaxBusinessLoan,
@@ -127,6 +137,7 @@ export function normalizeEconomyConfig(input = {}, { defaultScale = 1, inputMone
     daysPerRealDay: continuousRate,
     paths: normalizedPaths,
     baselineDemandEnabled: Boolean(baselineDemandEnabled),
+    ...(normalizedClosureImpact ? { closureImpact: normalizedClosureImpact } : {}),
     loanAprBps,
     maxResidentLoan: normalizedMaxResidentLoan,
     maxBusinessLoan: normalizedMaxBusinessLoan,
@@ -154,7 +165,8 @@ export async function initializeEconomy({
   dayLengthHours,
   daysPerRealDay,
   paths = {},
-  baselineDemandEnabled = false,
+  baselineDemandEnabled = DEFAULT_BASELINE_DEMAND_ENABLED,
+  closureImpact,
   loanAprBps = 500,
   maxResidentLoan,
   maxBusinessLoan,
@@ -170,7 +182,7 @@ export async function initializeEconomy({
   const anchor = timestamp(nowUtc, 'nowUtc');
   const config = normalizeEconomyConfig(
     {
-      dayLengthHours, daysPerRealDay, paths: storageInput.paths, baselineDemandEnabled,
+      dayLengthHours, daysPerRealDay, paths: storageInput.paths, baselineDemandEnabled, closureImpact,
       loanAprBps, maxResidentLoan: storageInput.maxResidentLoan,
       maxBusinessLoan: storageInput.maxBusinessLoan, ...monetaryPolicy
     },

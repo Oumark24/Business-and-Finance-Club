@@ -9,6 +9,8 @@ import { ensureAccount } from './accounts.js';
 import { requireActiveMembership } from './authorization.js';
 import { getMoneyScale } from './money-scale.js';
 import { postJournalEntry } from './ledger-service.js';
+import { hasColumn } from './economic-subject-service.js';
+import { generateReflectionFeedback } from './ai-reflection-service.js';
 import {
   hasTable,
   operationError,
@@ -48,7 +50,7 @@ async function residentAccounts(db, seasonId, residentId) {
   return { cash, income, living, rent, tax, capital };
 }
 
-async function createResident({ db, seasonId, alias, background = '', populationTier = 'detailed', path = 'earner', spendingWeight = 1, occurredAt }) {
+async function createResident({ db, seasonId, alias, background = '', populationTier = 'detailed', path = 'earner', spendingWeight = 1, occurredAt, provisionStartingCash = true }) {
   const residentId = `resident:${crypto.randomUUID()}`;
   const timestamp = validTimestamp(occurredAt);
   await db.batch([{
@@ -64,7 +66,7 @@ async function createResident({ db, seasonId, alias, background = '', population
   if (!treasury) throw new Error('treasury account missing');
   const treasuryCache = await db.get('SELECT debit_total, credit_total FROM balance_cache WHERE account_id = ?', [treasury.id]);
   const available = treasuryCache ? treasuryCache.debit_total - treasuryCache.credit_total : 0;
-  if (available >= startingCash) {
+  if (provisionStartingCash && available >= startingCash) {
     const allocation = await ensureAccount(db, {
       seasonId, ownerType: 'city', ownerId: treasury.owner_id, code: 'resident-allocation-expenses',
       name: 'Resident Starting Allocation Expenses', category: 'expense', statementGroup: 'operating'
@@ -278,7 +280,24 @@ async function selectResident(db, seasonId, memberId) {
   return scored[0].resident;
 }
 
-export async function assignResident({ db, actor, seasonId, academicPeriodId = null, occurredAt = nowIso() }) {
+async function bindLegacyVenturesToResident(db, seasonId, memberId, residentId) {
+  if (!await hasTable(db, 'venture_owners') || !await hasColumn(db, 'venture_owners', 'resident_id')) return;
+  const owned = await db.all(
+    `SELECT vo.venture_id FROM venture_owners vo
+       JOIN ventures v ON v.id = vo.venture_id
+      WHERE v.season_id = ? AND vo.member_id = ? AND vo.resident_id IS NULL`,
+    [seasonId, memberId]
+  );
+  for (const row of owned) {
+    await db.batch([{
+      sql: `UPDATE venture_owners SET resident_id = ?
+             WHERE venture_id = ? AND member_id = ? AND resident_id IS NULL`,
+      params: [residentId, row.venture_id, memberId]
+    }]);
+  }
+}
+
+export async function assignResident({ db, actor, seasonId, academicPeriodId = null, occurredAt = nowIso(), provisionStartingCash = true, forceNewResident = false }) {
   await requireTable(db, 'resident_assignments', '0023');
   await membershipFor(db, actor, seasonId);
   const timestamp = validTimestamp(occurredAt);
@@ -291,17 +310,21 @@ export async function assignResident({ db, actor, seasonId, academicPeriodId = n
   // Prepare everything that can fail before changing the current assignment.
   // The completion and replacement inserts then commit in one D1 batch.
   await ensurePlanningCalendar(db, seasonId, timestamp, academicPeriod);
-  let resident = await selectResident(db, seasonId, actor.id);
+  let resident = forceNewResident ? null : await selectResident(db, seasonId, actor.id);
   if (!resident) {
     resident = await createResident({
       db, seasonId, alias: `New York Resident ${hash(`${seasonId}:${actor.id}:${Date.now()}`) % 10000}`,
-      background: 'A detailed resident beginning a new investigation', occurredAt: timestamp
+      background: 'A detailed resident beginning a new investigation', occurredAt: timestamp,
+      provisionStartingCash
     });
   }
   const assignmentIndex = await db.get(
     'SELECT COUNT(*) AS n FROM resident_assignments WHERE season_id = ? AND member_id = ?',
     [seasonId, actor.id]
   )?.n ?? 0;
+  if (assignmentIndex === 0) {
+    await bindLegacyVenturesToResident(db, seasonId, actor.id, resident.id);
+  }
   const assignmentId = `assignment:${crypto.randomUUID()}`;
   const statements = [];
   const active = await db.get(
@@ -374,6 +397,10 @@ export async function processResidentAssignments({ db, seasonId, nowUtc = nowIso
       ? await db.get('SELECT * FROM academic_periods WHERE id = ? AND season_id = ?', [assignment.academic_period_id, seasonId])
       : null;
     const periodEnded = Boolean(oldPeriod?.ends_on && today > oldPeriod.ends_on);
+    if (!periodEnded && await hasColumn(db, 'school_calendar_days', 'is_exam')) {
+      const examDay = await db.get('SELECT is_exam FROM school_calendar_days WHERE season_id = ? AND date = ?', [seasonId, today]);
+      if (examDay?.is_exam === 1) continue;
+    }
     if (!periodEnded && sessionDays < assignment.school_session_days) continue;
     try {
       const targetPeriod = periodEnded
@@ -413,17 +440,7 @@ export async function processResidentAssignments({ db, seasonId, nowUtc = nowIso
 }
 
 async function reflectionFeedback({ env, facts, explanation }) {
-  if (typeof env?.AI_REFLECTION_HANDLER === 'function') {
-    const result = await env.AI_REFLECTION_HANDLER({ facts, explanation });
-    if (typeof result === 'string' && result.length > 0 && result.length <= 4000) return { text: result, provider: 'configured-ai' };
-    if (typeof result?.text === 'string' && result.text.length > 0 && result.text.length <= 4000) {
-      return { text: result.text, provider: typeof result.provider === 'string' ? result.provider.slice(0, 80) : 'configured-ai' };
-    }
-  }
-  return {
-    provider: 'verified-record-rules',
-    text: `Facts: available cash ${facts.availableCash} Orbs; net worth ${facts.netWorth} Orbs; ${facts.recentActivityCount} recent recorded activities. Your interpretation: ${explanation} Next, identify one money-inflow, one outflow, and one trade-off to investigate. This feedback does not judge the outcome or change financial records.`
-  };
+  return generateReflectionFeedback({ env, facts, explanation });
 }
 
 export async function createLearningReflection({ db, env, actor, seasonId, assignmentId, explanation, occurredAt = nowIso() }) {
@@ -462,6 +479,7 @@ export async function createLearningReflection({ db, env, actor, seasonId, assig
     memberExplanation: cleanExplanation,
     aiFeedback: feedback.text,
     provider: feedback.provider,
+    providerStatus: feedback.providerStatus,
     createdAt: timestamp
   };
 }

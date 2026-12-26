@@ -8,6 +8,10 @@
 //   expiring, and stored only as SHA-256 hashes.
 // - Login/recovery responses are generic to avoid account enumeration.
 // - The client can never choose a role: registration always creates `member`.
+// - Registration requires server-verified Cloudflare Turnstile in production;
+//   rate limiting remains in force for every valid attempt, including replays.
+// - Registration idempotency compares canonical evidence without persisting a
+//   fast hash of a plaintext password.
 // - Email delivery goes through email.js providers; when no provider is
 //   configured the API fails closed (email_not_configured) instead of
 //   pretending an email was sent.
@@ -15,6 +19,7 @@
 import { hashPassword, verifyPassword, getDummyPasswordHash } from './passwords.js';
 import { randomToken, hashToken, newId } from './tokens.js';
 import { sendEmail, EmailNotConfiguredError, emailSetupInstructions, requireAppBaseUrl, assertEmailDeliveryConfigured } from './email.js';
+import { isProductionRuntime } from './identity.js';
 import {
   RATE_LIMIT_POLICIES,
   checkRateLimitBuckets,
@@ -42,6 +47,8 @@ const MAX_PASSWORD_LENGTH = 128;
 const EMAIL_TOKEN_TTL_MS = 24 * 3600 * 1000;
 const RESET_TOKEN_TTL_MS = 3600 * 1000;
 const VERIFICATION_LOCK_MS = 120 * 1000;
+const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+const MAX_TURNSTILE_TOKEN_LENGTH = 8192;
 
 function json(status, body, extra = {}) {
   return { status, body, ...extra };
@@ -53,6 +60,229 @@ export function normalizeIdentifier(value) {
 
 function normalizeEmail(value) {
   return String(value ?? '').trim().toLowerCase();
+}
+
+// Only fields that define a registration are part of its idempotency payload.
+// In particular, role injection and a freshly issued Turnstile token must not
+// make an otherwise identical retry conflict. Passwords are hashed before they
+// are persisted; the plaintext value exists only transiently in this payload.
+export function canonicalRegistrationPayload(body = {}) {
+  const password = String(body.password ?? '');
+  return {
+    username: normalizeIdentifier(body.username).toLowerCase(),
+    email: normalizeEmail(body.email),
+    password,
+    // Registration historically allowed an omitted confirmation. Treat that
+    // form and an explicit matching confirmation as the same canonical body.
+    passwordConfirmation: body.passwordConfirmation === undefined
+      ? password
+      : String(body.passwordConfirmation)
+  };
+}
+
+function canonicalJson(value) {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map((key) =>
+      `${JSON.stringify(key)}:${canonicalJson(value[key])}`
+    ).join(',')}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function canonicalRegistrationEvidence(body, passwordHash) {
+  const canonical = canonicalRegistrationPayload(body);
+  // Never persist a fast hash of the plaintext password. The PBKDF2 hash is
+  // the password evidence needed to compare a later retry, even if the
+  // member's current password has since changed.
+  return {
+    username: canonical.username,
+    email: canonical.email,
+    passwordHash: String(passwordHash ?? '')
+  };
+}
+
+function canonicalRegistrationEvidenceJson(body, passwordHash) {
+  return canonicalJson(canonicalRegistrationEvidence(body, passwordHash));
+}
+
+function registrationIterations(env) {
+  const parsed = Number.parseInt(env?.PASSWORD_ITERATIONS ?? '', 10);
+  return Number.isSafeInteger(parsed) && parsed >= 10000 && parsed <= 2000000
+    ? parsed
+    : 100000;
+}
+
+function toB64(bytes) {
+  return btoa(String.fromCharCode(...new Uint8Array(bytes)));
+}
+
+// A hash-only registration_keys schema cannot retain the original random
+// PBKDF2 hash. Derive a deterministic, salted PBKDF2 evidence hash instead;
+// the idempotency key is the salt, so retries remain comparable after a later
+// password change without storing or fast-hashing the plaintext password.
+async function deterministicRegistrationPasswordHash(password, idempotencyKey, env) {
+  const iterations = registrationIterations(env);
+  const salt = new Uint8Array(await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(`registration-idempotency:${idempotencyKey}`)
+  ));
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt, iterations },
+    keyMaterial,
+    256
+  );
+  return `pbkdf2$sha256$${iterations}$${toB64(salt)}$${toB64(bits)}`;
+}
+
+async function deterministicRegistrationEvidenceJson(body, idempotencyKey, env) {
+  const passwordHash = await deterministicRegistrationPasswordHash(
+    String(body.password ?? ''),
+    idempotencyKey,
+    env
+  );
+  return canonicalRegistrationEvidenceJson(body, passwordHash);
+}
+
+function turnstileSecret(env) {
+  return String(env?.TURNSTILE_SECRET_KEY ?? env?.TURNSTILE_SECRET ?? '').trim();
+}
+
+function turnstileRequired(env) {
+  return isProductionRuntime(env) || env?.TURNSTILE_REQUIRED === 'true';
+}
+
+function turnstileToken(body, request) {
+  const candidates = [
+    body?.turnstileToken,
+    body?.captchaToken,
+    body?.['cf-turnstile-response'],
+    request.headers.get('cf-turnstile-response'),
+    request.headers.get('x-turnstile-token')
+  ];
+  const token = candidates.find((value) => typeof value === 'string' && value.trim());
+  return token ? token.trim() : '';
+}
+
+function turnstileFailure(status, error) {
+  return json(status, { error });
+}
+
+// Returns null when registration may continue, otherwise an API response.
+// Production never treats a missing secret, missing token, provider error, or
+// malformed response as a successful challenge. Development can opt in with
+// TURNSTILE_REQUIRED=true; when no secret is configured it remains optional.
+async function verifyRegistrationTurnstile({ body, env, request }) {
+  const required = turnstileRequired(env);
+  const secret = turnstileSecret(env);
+  const token = turnstileToken(body, request);
+  if (!secret) {
+    return required ? turnstileFailure(503, 'turnstile_not_configured') : null;
+  }
+  if (!token) {
+    return required ? turnstileFailure(400, 'turnstile_required') : null;
+  }
+  if (token.length > MAX_TURNSTILE_TOKEN_LENGTH) {
+    return turnstileFailure(400, 'turnstile_failed');
+  }
+
+  const params = new URLSearchParams({ secret, response: token });
+  const ip = requestIp(request, env);
+  if (ip !== 'unknown') params.set('remoteip', ip);
+  let response;
+  try {
+    response = await fetch(TURNSTILE_VERIFY_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: params
+    });
+  } catch {
+    return turnstileFailure(503, 'turnstile_unavailable');
+  }
+  if (!response?.ok) return turnstileFailure(503, 'turnstile_unavailable');
+
+  let verification;
+  try {
+    verification = await response.json();
+  } catch {
+    return turnstileFailure(503, 'turnstile_unavailable');
+  }
+  if (verification?.success !== true) return turnstileFailure(400, 'turnstile_failed');
+  return null;
+}
+
+async function registrationKeyPayloadColumns(db) {
+  try {
+    const row = await db.get(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'registration_keys'"
+    );
+    const sql = typeof row?.sql === 'string' ? row.sql : '';
+    return {
+      canonical: /\bcanonical_payload_json\b/i.test(sql),
+      hash: /\bpayload_hash\b/i.test(sql)
+    };
+  } catch {
+    // A db port without sqlite_master introspection uses the legacy-safe
+    // member/password comparison below rather than assuming new columns.
+    return { canonical: false, hash: false };
+  }
+}
+
+async function duplicateRegistration(db, existing) {
+  const member = await db.get('SELECT email_verified_at FROM members WHERE id = ?', [existing.member_id]);
+  if (!member) return json(409, { error: 'idempotency_conflict' });
+  return json(200, {
+    duplicate: true,
+    memberId: existing.member_id,
+    verificationRequired: !member.email_verified_at
+  });
+}
+
+async function registrationPayloadMatches(db, existing, body, env) {
+  const canonical = canonicalRegistrationPayload(body);
+  if (canonical.password !== canonical.passwordConfirmation) return false;
+
+  if (Object.prototype.hasOwnProperty.call(existing, 'canonical_payload_json')) {
+    if (Object.prototype.hasOwnProperty.call(existing, 'payload_hash') && existing.payload_hash) {
+      if (typeof existing.canonical_payload_json !== 'string' ||
+          existing.payload_hash !== await hashToken(existing.canonical_payload_json)) {
+        return false;
+      }
+    }
+    let stored;
+    try {
+      stored = JSON.parse(existing.canonical_payload_json);
+    } catch {
+      return false;
+    }
+    if (!stored || typeof stored.passwordHash !== 'string' || !stored.passwordHash) return false;
+    return canonical.username === stored.username &&
+      canonical.email === stored.email &&
+      await verifyPassword(canonical.password, stored.passwordHash, env);
+  }
+  if (Object.prototype.hasOwnProperty.call(existing, 'payload_hash') && existing.payload_hash) {
+    const idempotencyKey = String(existing.idempotency_key ?? '');
+    if (!idempotencyKey) return false;
+    const candidate = await deterministicRegistrationEvidenceJson(body, idempotencyKey, env);
+    return existing.payload_hash === await hashToken(candidate);
+  }
+
+  // The original registration_keys schema has no payload column. Compare the
+  // canonical identity fields with the persisted member and verify against
+  // its one-way hash. If that hash has changed, the legacy replay is
+  // ambiguous and returns a conflict instead of guessing.
+  const member = await db.get('SELECT * FROM members WHERE id = ?', [existing.member_id]);
+  if (!member) return false;
+  return canonical.username === normalizeIdentifier(member.username).toLowerCase() &&
+    canonical.email === normalizeEmail(member.email) &&
+    await verifyPassword(canonical.password, member.password_hash, env);
 }
 
 function validateUsername(username) {
@@ -89,7 +319,7 @@ function requestIp(request, env) {
   if (cloudflareIp) return cloudflareIp;
   // Forwarding headers are caller-controlled outside Cloudflare. Never trust
   // them for a production runtime; use a shared fail-closed bucket instead.
-  if (env?.ENVIRONMENT === 'production' || env?.SANDBOX_RUNTIME === 'production') return 'unknown';
+  if (isProductionRuntime(env)) return 'unknown';
   const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0].trim();
   return forwarded || 'unknown';
 }
@@ -269,20 +499,8 @@ async function deliverVerificationEmail(env, member, token) {
 // Public. Idempotent via the Idempotency-Key request header. Never accepts
 // a role from the client. Account creation does not create a school membership;
 // the verified user joins a school separately with its access code.
-export async function register({ db, env, body, request, now = new Date() }) {
+export async function register({ db, env, body = {}, request, now = new Date() }) {
   const idempotencyKey = String(request.headers.get('idempotency-key') ?? '').trim();
-  if (idempotencyKey) {
-    const existing = await db.get('SELECT * FROM registration_keys WHERE idempotency_key = ?', [idempotencyKey]);
-    if (existing) {
-      const member = await db.get('SELECT email_verified_at FROM members WHERE id = ?', [existing.member_id]);
-      return json(200, {
-        duplicate: true,
-        memberId: existing.member_id,
-        verificationRequired: !member?.email_verified_at
-      });
-    }
-  }
-
   const username = normalizeIdentifier(body.username);
   const email = normalizeEmail(body.email);
   const passwordError = validateNewPassword(body.password, body.passwordConfirmation);
@@ -296,7 +514,9 @@ export async function register({ db, env, body, request, now = new Date() }) {
   }
 
   // Validate first so malformed probes do not consume registration quota;
-  // valid automated attempts are limited by both identifier and IP.
+  // every valid attempt, including an idempotent replay, is limited by both
+  // identifier and IP. Turnstile is an additional check, never a replacement
+  // for these atomic buckets or for password-verification throttling.
   const registrationRate = await checkAuthRateLimit(
     db,
     env,
@@ -307,6 +527,25 @@ export async function register({ db, env, body, request, now = new Date() }) {
   );
   if (!registrationRate.rate.allowed) {
     return json(429, { error: 'rate_limited', retryAfterMs: registrationRate.rate.retryAfterMs });
+  }
+
+  const turnstileFailureResponse = await verifyRegistrationTurnstile({ body, env, request });
+  if (turnstileFailureResponse) return turnstileFailureResponse;
+
+  const payloadColumns = idempotencyKey
+    ? await registrationKeyPayloadColumns(db)
+    : { canonical: false, hash: false };
+  if (idempotencyKey) {
+    const existingRegistration = await db.get(
+      'SELECT * FROM registration_keys WHERE idempotency_key = ?',
+      [idempotencyKey]
+    );
+    if (existingRegistration) {
+      if (!await registrationPayloadMatches(db, existingRegistration, body, env)) {
+        return json(409, { error: 'idempotency_conflict' });
+      }
+      return duplicateRegistration(db, existingRegistration);
+    }
   }
 
   const existing = await findMemberByIdentifier(db, username) ?? await findMemberByIdentifier(db, email);
@@ -335,16 +574,55 @@ export async function register({ db, env, body, request, now = new Date() }) {
     }
   ];
   if (idempotencyKey) {
-    statements.push({
-      sql: `INSERT INTO registration_keys (idempotency_key, member_id, created_at) VALUES (?, ?, ?)`,
-      params: [idempotencyKey, memberId, createdAt]
-    });
+    if (payloadColumns.canonical || payloadColumns.hash) {
+      const evidenceJson = payloadColumns.canonical
+        ? canonicalRegistrationEvidenceJson(body, passwordHash)
+        : await deterministicRegistrationEvidenceJson(body, idempotencyKey, env);
+      const columns = [
+        'idempotency_key',
+        'member_id',
+        'created_at',
+        ...(payloadColumns.canonical ? ['canonical_payload_json'] : []),
+        ...(payloadColumns.hash ? ['payload_hash'] : [])
+      ];
+      const params = [
+        idempotencyKey,
+        memberId,
+        createdAt,
+        ...(payloadColumns.canonical ? [evidenceJson] : []),
+        ...(payloadColumns.hash ? [await hashToken(evidenceJson)] : [])
+      ];
+      statements.push({
+        sql: `INSERT INTO registration_keys (${columns.join(', ')})
+              VALUES (${columns.map(() => '?').join(', ')})`,
+        params
+      });
+    } else {
+      statements.push({
+        sql: `INSERT INTO registration_keys (idempotency_key, member_id, created_at) VALUES (?, ?, ?)`,
+        params: [idempotencyKey, memberId, createdAt]
+      });
+    }
   }
   try {
     await db.batch(statements);
   } catch (error) {
-    // Unique-index race: another request created the same username/email.
+    // A unique-index race can be either an account collision or two requests
+    // using the same idempotency key. Resolve the latter by canonical payload
+    // instead of returning a misleading account_exists response.
     if (String(error?.message ?? '').includes('UNIQUE')) {
+      if (idempotencyKey) {
+        const concurrent = await db.get(
+          'SELECT * FROM registration_keys WHERE idempotency_key = ?',
+          [idempotencyKey]
+        );
+        if (concurrent) {
+          if (!await registrationPayloadMatches(db, concurrent, body, env)) {
+            return json(409, { error: 'idempotency_conflict' });
+          }
+          return duplicateRegistration(db, concurrent);
+        }
+      }
       return json(409, { error: 'account_exists' });
     }
     throw error;

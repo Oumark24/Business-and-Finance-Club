@@ -17,7 +17,6 @@
 import {
   canAccessStewardRoom,
   canAdminister,
-  canReadOwner,
   canViewAggregate,
   resolveSeasonId
 } from './authorization.js';
@@ -68,6 +67,7 @@ import {
 } from './resident-service.js';
 import { importSchoolCalendar, listSchoolCalendar } from './calendar-service.js';
 import { resolveActor } from './identity.js';
+import { resolveEconomicSubject } from './economic-subject-service.js';
 import { joinSchool, selectSchool, resolveRequestedSchool } from './school-service.js';
 import { validateStateChangingRequest } from './request-security.js';
 import { getEconomyPulse, getEconomyStatus } from './pulse.js';
@@ -374,7 +374,7 @@ function signedBalance(category, debitTotal, creditTotal) {
   return category === 'asset' || category === 'expense' ? debit - credit : credit - debit;
 }
 
-async function getOwnerFinances(env, ownerId, seasonId) {
+async function getOwnerFinances(env, ownerId, seasonId, subject = null) {
   const db = env.DB;
   if (!db) return null;
   const rows = await db.all(
@@ -404,7 +404,7 @@ async function getOwnerFinances(env, ownerId, seasonId) {
   const liabilityTotal = accounts
     .filter((account) => account.category === 'liability')
     .reduce((sum, account) => sum + account.balance, 0);
-  return { ownerId, availableCash, netWorth: assets - liabilityTotal, accounts, moneyScale: await getMoneyScale(db, seasonId) };
+  return { ownerId, subjectResidentId: subject?.subjectResidentId ?? null, availableCash, netWorth: assets - liabilityTotal, accounts, moneyScale: await getMoneyScale(db, seasonId) };
 }
 
 // Converts an auth/admin service result ({status, body, cookie?}) into a
@@ -768,8 +768,9 @@ export async function handleSandboxApi(request, env, ctx) {
   if (path === '/api/sandbox/finances' && request.method === 'GET') {
     const owner = url.searchParams.get('owner');
     if (!owner) return json({ error: 'owner_required' }, 400);
-    if (!canReadOwner(authActor, owner)) return json(FORBIDDEN, 403);
-    const finances = await getOwnerFinances(env, owner, seasonId);
+    const subject = await resolveEconomicSubject(env.DB, authActor, seasonId);
+    if (!subject || owner !== subject.ownerId) return json(FORBIDDEN, 403);
+    const finances = await getOwnerFinances(env, owner, seasonId, subject);
     if (!finances) return json({ error: 'database_unavailable' }, 503);
     return json(finances);
   }
@@ -917,7 +918,8 @@ export async function handleSandboxApi(request, env, ctx) {
   if (path === '/api/sandbox/finances/ledger' && request.method === 'GET') {
     const owner = url.searchParams.get('owner');
     if (!owner) return json({ error: 'owner_required' }, 400);
-    if (!canReadOwner(authActor, owner)) return json(FORBIDDEN, 403);
+    const subject = await resolveEconomicSubject(db, authActor, seasonId);
+    if (!subject || owner !== subject.ownerId) return json(FORBIDDEN, 403);
     const from = url.searchParams.get('from');
     const to = url.searchParams.get('to');
     if ((from && !Number.isFinite(Date.parse(from))) || (to && !Number.isFinite(Date.parse(to))) ||
@@ -981,6 +983,7 @@ export async function handleSandboxApi(request, env, ctx) {
     const lines = pseudonymizeLedgerLines(rawLines, owner, privacyContext);
     return json({
       ownerId: owner,
+      subjectResidentId: subject.subjectResidentId,
       period: { from, to },
       ownerAccountIds,
       accounts,

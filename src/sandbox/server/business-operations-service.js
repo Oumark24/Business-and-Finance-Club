@@ -11,8 +11,12 @@ import { requireActiveMembership } from './authorization.js';
 import { getMoneyScale } from './money-scale.js';
 import { postJournalEntry } from './ledger-service.js';
 import {
+  assertVentureActive,
+  assertVentureNotClosed,
   availableCash,
+  availableCashFromLedger,
   getVenture,
+  isVentureOwner,
   recordOperatingExpense,
   recordSale,
   requireVentureOwner,
@@ -59,6 +63,7 @@ export async function ownerContext(db, actor, ventureId, seasonId) {
   const membership = await requireActiveMembership(db, actor, seasonId);
   if (!membership) throw operationError('forbidden: active school membership required', 403, 'forbidden');
   const venture = await getVenture(db, ventureId, seasonId);
+  assertVentureNotClosed(venture);
   await requireVentureOwner(db, actor, venture);
   return { membership, venture };
 }
@@ -280,7 +285,7 @@ export async function listVentureEmployees({ db, actor, ventureId, seasonId }) {
   const membership = await requireActiveMembership(db, actor, seasonId);
   if (!membership) throw operationError('forbidden: active school membership required', 403, 'forbidden');
   const venture = await getVenture(db, ventureId, seasonId);
-  const owner = await db.get('SELECT 1 FROM venture_owners WHERE venture_id = ? AND member_id = ?', [ventureId, actor.id]);
+  const owner = await isVentureOwner(db, actor, venture);
   if (!owner && !LEADERSHIP_ROLES.has(membership.role)) {
     throw operationError('forbidden: only owners and leadership can inspect employees', 403, 'forbidden');
   }
@@ -321,7 +326,7 @@ async function recordDistress({
   db, venture, day, operation, operationKey, amount, quantity = null,
   employeeId = null, category = null, memo = '', policyVersionId = null, occurredAt
 }) {
-  if (!Number.isSafeInteger(amount) || amount <= 0) return { status: 'ignored' };
+  if (!Number.isSafeInteger(amount) || amount <= 0 || venture.status === 'closed') return { status: 'ignored' };
   const existing = await db.get('SELECT id FROM venture_distress WHERE operation_key = ?', [operationKey]);
   if (existing) return { status: 'duplicate' };
   const distressId = `distress:${operationKey}`;
@@ -360,6 +365,8 @@ export async function recordVenturePayroll({
   requiredString(idempotencyKey, 'idempotencyKey');
   if (!Number.isSafeInteger(day) || day <= 0) throw new RangeError('day must be a positive integer');
   const timestamp = validTimestamp(occurredAt);
+  const venture = await getVenture(db, ventureId, seasonId);
+  assertVentureActive(venture);
   const existing = await db.get('SELECT * FROM venture_payrolls WHERE idempotency_key = ?', [idempotencyKey]);
   if (existing) {
     if (existing.venture_id !== ventureId || existing.season_id !== seasonId || existing.employee_id !== employeeId || existing.day !== day) {
@@ -372,8 +379,6 @@ export async function recordVenturePayroll({
   if (!employee || employee.active !== 1) throw operationError('employee is not active', 409, 'invalid_employee');
   const ownerAssignment = await db.get('SELECT 1 FROM venture_owners WHERE venture_id = ? AND member_id = ?', [ventureId, employee.member_id]);
   if (ownerAssignment) throw operationError('venture owners cannot receive employee wages', 409, 'invalid_employee');
-  const venture = await getVenture(db, ventureId, seasonId);
-  if (venture.status !== 'active') throw operationError('venture is not active', 409, 'venture_not_active');
   const membership = await requireActiveMembership(db, { id: employee.member_id, seasonId }, seasonId);
   if (!membership) throw operationError('employee is not an active member of this school', 409, 'invalid_employee');
   const accounts = await ventureAccounts(db, seasonId, ventureId);
@@ -431,7 +436,7 @@ export async function getVentureManagement({ db, actor, ventureId, seasonId }) {
   const membership = await requireActiveMembership(db, actor, seasonId);
   if (!membership) throw operationError('forbidden: active school membership required', 403, 'forbidden');
   const venture = await getVenture(db, ventureId, seasonId);
-  const owner = await db.get('SELECT 1 FROM venture_owners WHERE venture_id = ? AND member_id = ?', [ventureId, actor.id]);
+  const owner = await isVentureOwner(db, actor, venture);
   if (!owner && !LEADERSHIP_ROLES.has(membership.role)) {
     throw operationError('forbidden: only owners and leadership can inspect management records', 403, 'forbidden');
   }
@@ -642,9 +647,17 @@ export async function processBusinessDay({ db, seasonId, day, occurredAt, policy
     const reputationEvents = await db.all('SELECT delta FROM venture_reputation_events WHERE venture_id = ?', [venture.id]);
     const reputation = reputationFromEvents(reputationEvents);
     const capacity = ventureCapacity(purchases);
-    const quantity = config.baselineDemandEnabled === true
-      ? estimateDailyDemand({ venture, competitors: allVentures, reputation, capacity, backgroundWeight })
+    const demandInput = { venture, competitors: allVentures, reputation, capacity, backgroundWeight };
+    const projectedQuantity = config.baselineDemandEnabled === true
+      ? estimateDailyDemand(demandInput)
       : 0;
+    const customerFunds = projectedQuantity > 0
+      ? await availableCashFromLedger(db, treasury.id)
+      : 0;
+    const quantity = projectedQuantity > 0
+      ? estimateDailyDemand({ ...demandInput, customerFunds })
+      : 0;
+    if (projectedQuantity > 0 && quantity === 0) skipped += 1;
     if (quantity > 0) {
       const key = `business-sale:${seasonId}:day:${day}:venture:${venture.id}`;
       try {
@@ -666,6 +679,9 @@ export async function processBusinessDay({ db, seasonId, day, occurredAt, policy
         } else if (/Insufficient market cash/.test(error?.message ?? '')) {
           // The shared market does not have enough cash. Do not blame the
           // venture or create money; the unfulfilled demand is simply skipped.
+          skipped += 1;
+        } else if (/not active|venture_not_active/.test(error?.message ?? '') || error?.code === 'venture_not_active') {
+          // Closure may win the race after the active venture was selected.
           skipped += 1;
         } else {
           throw error;
@@ -690,7 +706,10 @@ export async function processBusinessDay({ db, seasonId, day, occurredAt, policy
             memo: 'Venture cash was insufficient for scheduled payroll', occurredAt: timestamp
           });
           shortfalls += 1;
-        } else if (/invalid_employee|employee is not active|employee is not an active member|venture is not active/.test(error?.message ?? '')) {
+        } else if (/not active|venture_not_active/.test(error?.message ?? '') || error?.code === 'venture_not_active') {
+          // A closed venture must not receive new payroll or distress writes.
+          skipped += 1;
+        } else if (/invalid_employee|employee is not active|employee is not an active member/.test(error?.message ?? '')) {
           // Suspension or deactivation is a persistent condition, not a reason
           // to wedge the shared clock. Record the missed payroll and retry it
           // if the employee becomes eligible again.
@@ -725,6 +744,8 @@ export async function processBusinessDay({ db, seasonId, day, occurredAt, policy
             memo: 'Venture cash was insufficient for routine operating expense', occurredAt: timestamp
           });
           shortfalls += 1;
+        } else if (/not active|venture_not_active/.test(error?.message ?? '') || error?.code === 'venture_not_active') {
+          skipped += 1;
         } else {
           throw error;
         }

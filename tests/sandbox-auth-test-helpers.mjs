@@ -1,7 +1,8 @@
 // Shared helpers for authentication/account-management integration tests.
 // These tests exercise the REAL session-cookie auth path with synthetic
-// identities disabled (SANDBOX_RUNTIME=production) and the `test` email
-// provider outbox. This file is a helper, not a test suite.
+// identities explicitly disabled and the `test` email provider outbox. The
+// environment is non-production so the test provider is allowed; dedicated
+// production-runtime tests cover the fail-closed provider/Turnstile rules.
 import assert from 'node:assert/strict';
 
 import { handleSandboxApi } from '../src/sandbox/server/api.js';
@@ -26,9 +27,11 @@ export async function createAuthContext(t) {
   const db = createNodeSqliteDb({ migrations: MIGRATIONS });
   t.after(() => db.sqlite.close());
   const env = {
-    // 'production' runtime disables synthetic test identities, so only real
-    // session-cookie authentication can authenticate these requests.
-    SANDBOX_RUNTIME: 'production',
+    // Development without synthetic opt-in disables header identities while
+    // retaining the real session-cookie path and the test email outbox.
+    SANDBOX_RUNTIME: 'development',
+    ENVIRONMENT: 'test',
+    SANDBOX_ALLOW_SYNTHETIC: 'false',
     SANDBOX_SEASON_ID: 'season-1',
     EMAIL_PROVIDER: 'test',
     EMAIL_OUTBOX: [],

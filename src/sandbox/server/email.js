@@ -2,10 +2,10 @@
 //
 // Providers (selected with env.EMAIL_PROVIDER):
 //   test      - test-only: appends messages to env.EMAIL_OUTBOX (an array).
-//               Never usable when ENVIRONMENT=production.
+//               Never usable in either production runtime.
 //   console   - development only: logs metadata, never the message body or
 //               token-bearing link. Requires ALLOW_CONSOLE_EMAIL=true and is
-//               hard-disabled when ENVIRONMENT=production.
+//               hard-disabled in either production runtime.
 //   resend    - production provider via the Resend HTTPS API using fetch.
 //               Requires env.RESEND_API_KEY and env.EMAIL_FROM.
 //
@@ -13,7 +13,8 @@
 // APP_BASE_URL is therefore required before any provider accepts the message;
 // otherwise delivery fails closed rather than sending a nonfunctional link.
 // Raw tokens are never written to server logs (the test outbox is test data,
-// not a log).
+// not a log). Both production markers disable test/console delivery and HTTP
+// application URLs through the shared runtime predicate.
 //
 // Required environment variables for production email delivery:
 //   EMAIL_PROVIDER=resend
@@ -21,15 +22,15 @@
 //   EMAIL_FROM=<verified sender, e.g. sandbox@example.club>
 //   APP_BASE_URL=<public base URL used to build verification/recovery links>
 
+import { isProductionRuntime } from './identity.js';
+
+export { isProductionRuntime } from './identity.js';
+
 export class EmailNotConfiguredError extends Error {
   constructor() {
     super('email_not_configured');
     this.name = 'EmailNotConfiguredError';
   }
-}
-
-function isProduction(env) {
-  return env?.ENVIRONMENT === 'production';
 }
 
 export function requireAppBaseUrl(env) {
@@ -40,7 +41,7 @@ export function requireAppBaseUrl(env) {
   } catch {
     throw new EmailNotConfiguredError();
   }
-  const requireHttps = isProduction(env) || env?.EMAIL_PROVIDER === 'resend';
+  const requireHttps = isProductionRuntime(env) || env?.EMAIL_PROVIDER === 'resend';
   const allowedProtocol = requireHttps ? url.protocol === 'https:' : url.protocol === 'https:' || url.protocol === 'http:';
   if (
     !allowedProtocol ||
@@ -60,11 +61,11 @@ export function assertEmailDeliveryConfigured(env) {
   requireAppBaseUrl(env);
   const provider = env?.EMAIL_PROVIDER;
   if (provider === 'test') {
-    if (isProduction(env) || !Array.isArray(env.EMAIL_OUTBOX)) throw new EmailNotConfiguredError();
+    if (isProductionRuntime(env) || !Array.isArray(env.EMAIL_OUTBOX)) throw new EmailNotConfiguredError();
     return;
   }
   if (provider === 'console') {
-    if (isProduction(env) || env.ALLOW_CONSOLE_EMAIL !== 'true') throw new EmailNotConfiguredError();
+    if (isProductionRuntime(env) || env.ALLOW_CONSOLE_EMAIL !== 'true') throw new EmailNotConfiguredError();
     return;
   }
   if (provider === 'resend') {
@@ -81,21 +82,21 @@ export async function sendEmail(env, { to, subject, text }) {
   const provider = env?.EMAIL_PROVIDER;
 
   if (provider === 'test') {
-    if (isProduction(env)) throw new EmailNotConfiguredError();
+    if (isProductionRuntime(env)) throw new EmailNotConfiguredError();
     if (!Array.isArray(env.EMAIL_OUTBOX)) throw new EmailNotConfiguredError();
     env.EMAIL_OUTBOX.push({ to, subject, text });
     return { delivery: 'test-outbox' };
   }
 
   if (provider === 'console') {
-    if (isProduction(env) || env.ALLOW_CONSOLE_EMAIL !== 'true') throw new EmailNotConfiguredError();
+    if (isProductionRuntime(env) || env.ALLOW_CONSOLE_EMAIL !== 'true') throw new EmailNotConfiguredError();
     // Do not print `text`: it contains the raw verification/reset token.
     console.info(`[sandbox-email] development message to ${to}; subject: ${subject}; body omitted from logs`);
     return { delivery: 'console-log' };
   }
 
   if (provider === 'resend') {
-    if (isProduction(env) && !env.RESEND_API_KEY) throw new EmailNotConfiguredError();
+    if (isProductionRuntime(env) && !env.RESEND_API_KEY) throw new EmailNotConfiguredError();
     if (!env.RESEND_API_KEY || !env.EMAIL_FROM) throw new EmailNotConfiguredError();
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',

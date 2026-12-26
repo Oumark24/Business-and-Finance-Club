@@ -16,6 +16,7 @@ import { processResidentAssignments } from './resident-service.js';
 import { syncSeasonNotifications } from './notification-service.js';
 import { processSavingsInterestDay } from './savings-service.js';
 import { processPersonalMarketDay } from './portfolio-service.js';
+import { activeResidentAssignment, hasDetailedResidents } from './economic-subject-service.js';
 
 const DEFAULT_MAX_DAYS_PER_TICK = 30;
 const STALE_CLAIM_MS = 15 * 60 * 1000;
@@ -80,8 +81,19 @@ async function getMembers(db, seasonId) {
       ORDER BY mem.id`,
     [seasonId]
   );
-  const members = [];
   const setupIssues = [];
+  // Once detailed residents exist, residents are the only ongoing personal
+  // event stream. Former residents remain in getResidentEventIdentities so
+  // their autonomous lives continue; assigned members are not processed a
+  // second time through member-cash.
+  if (await hasDetailedResidents(db, seasonId)) {
+    for (const member of rows) {
+      const assignment = await activeResidentAssignment(db, { id: member.id }, seasonId);
+      if (!assignment) setupIssues.push({ memberId: member.id, reason: 'missing_active_resident_assignment' });
+    }
+    return { members: [], setupIssues };
+  }
+  const members = [];
   for (const member of rows) {
     if (!member.path || !member.cashAccountId) {
       setupIssues.push({ memberId: member.id, reason: 'missing_starting_path_or_member_cash' });

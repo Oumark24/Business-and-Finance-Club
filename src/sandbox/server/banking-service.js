@@ -8,6 +8,11 @@ import { getMoneyScale } from './money-scale.js';
 import { postJournalEntry } from './ledger-service.js';
 import { ensureAccount } from './accounts.js';
 import { stewardDetailToOrbs } from '../domain/evidence-money.js';
+import {
+  hasColumn,
+  requireEconomicSubject,
+  subjectEntity
+} from './economic-subject-service.js';
 
 const LEADERSHIP_ROLES = new Set(['steward', 'teacher', 'admin']);
 const DEFAULT_MEMBER_DEPOSIT_LIMIT_ORBS = 1000;
@@ -19,15 +24,15 @@ function requiredString(value, field, max = 200) {
   return value.trim();
 }
 
-async function memberAccount(db, { seasonId, memberId, accountId }) {
+async function memberAccount(db, { seasonId, ownerId, ownerType = 'member', accountId }) {
   const account = await db.get(
     `SELECT a.*, COALESCE(c.debit_total, 0) AS debit_total, COALESCE(c.credit_total, 0) AS credit_total
        FROM accounts a LEFT JOIN balance_cache c ON c.account_id = a.id
-      WHERE a.id = ? AND a.season_id = ? AND a.owner_type = 'member' AND a.owner_id = ?`,
-    [accountId, seasonId, memberId]
+      WHERE a.id = ? AND a.season_id = ? AND a.owner_type = ? AND a.owner_id = ?`,
+    [accountId, seasonId, ownerType, ownerId]
   );
   if (!account) {
-    const error = new Error('forbidden: account is not owned by this member');
+    const error = new Error('forbidden: account is not owned by this economic subject');
     error.status = 403;
     throw error;
   }
@@ -44,14 +49,10 @@ export async function transferMemberFunds({
   memo = '',
   idempotencyKey,
   occurredAt = new Date().toISOString(),
-  inputMoneyScale = 'orbs'
+  inputMoneyScale = 'orbs',
+  subject = null
 }) {
-  const membership = await requireActiveMembership(db, actor, seasonId);
-  if (!membership) {
-    const error = new Error('forbidden: active school membership required');
-    error.status = 403;
-    throw error;
-  }
+  subject = subject ?? await requireEconomicSubject(db, actor, seasonId);
   const fromId = requiredString(fromAccountId, 'fromAccountId');
   const toId = requiredString(toAccountId, 'toAccountId');
   if (fromId === toId) throw new RangeError('Transfer accounts must be different');
@@ -62,9 +63,10 @@ export async function transferMemberFunds({
 
   const moneyScale = await getMoneyScale(db, seasonId);
   const quantity = orbAmountToStorage(amount, moneyScale, { inputMoneyScale, allowZero: false });
+  const ownerType = subject.ownerType ?? 'member';
   const [from, to] = await Promise.all([
-    memberAccount(db, { seasonId, memberId: actor.id, accountId: fromId }),
-    memberAccount(db, { seasonId, memberId: actor.id, accountId: toId })
+    memberAccount(db, { seasonId, ownerId: subject.ownerId, ownerType, accountId: fromId }),
+    memberAccount(db, { seasonId, ownerId: subject.ownerId, ownerType, accountId: toId })
   ]);
   if (from.code.startsWith('goal-') || to.code.startsWith('goal-')) {
     const error = new RangeError('Goal accounts can only be changed through savings goal contributions');
@@ -90,7 +92,7 @@ export async function transferMemberFunds({
     throw error;
   }
 
-  const scopedKey = ['bank-transfer', seasonId, actor.id, key]
+  const scopedKey = ['bank-transfer', seasonId, subject.ownerId, key]
     .map((part) => encodeURIComponent(part))
     .join(':');
   const entry = {
@@ -102,8 +104,7 @@ export async function transferMemberFunds({
     metadata: {
       actorId: actor.id,
       operation: 'member_transfer',
-      entityType: 'member',
-      entityId: actor.id,
+      ...subjectEntity(subject),
       requestIdentity: key
     },
     requestPayload: {
@@ -111,7 +112,8 @@ export async function transferMemberFunds({
       fromAccountId: fromId,
       toAccountId: toId,
       amount: quantity,
-      memo: note
+      memo: note,
+      subjectResidentId: subject.subjectResidentId
     },
     lines: [
       { accountId: to.id, description: note || 'Transfer receipt', debit: quantity, credit: 0 },
@@ -125,7 +127,8 @@ export async function transferMemberFunds({
     fromAccountId: fromId,
     toAccountId: toId,
     amount: quantity,
-    memo: note
+    memo: note,
+    subjectResidentId: subject.subjectResidentId
   };
 }
 
@@ -145,6 +148,7 @@ function cashRequestView(row) {
     requestId: row.id,
     seasonId: row.season_id,
     memberId: row.member_id,
+    subjectResidentId: row.resident_id ?? null,
     requestType: row.request_type,
     amount: row.amount,
     memo: row.memo,
@@ -176,7 +180,8 @@ export async function requestMemberCash({
 }) {
   await requireCashRequestTable(db);
   input = input ?? {};
-  const membership = await cashRequestMembership(db, actor, seasonId);
+  await cashRequestMembership(db, actor, seasonId);
+  const subject = await requireEconomicSubject(db, actor, seasonId);
   const type = input.requestType ?? input.type;
   if (!['deposit', 'withdrawal'].includes(type)) throw new RangeError('requestType must be deposit or withdrawal');
   const key = requiredString(idempotencyKey, 'idempotencyKey', 200);
@@ -193,10 +198,12 @@ export async function requestMemberCash({
       throw error;
     }
   }
-  const scoped = cashRequestKey(seasonId, actor.id, key);
+  const scoped = cashRequestKey(seasonId, subject.ownerId, key);
   const existing = await db.get('SELECT * FROM member_cash_requests WHERE idempotency_key = ?', [scoped]);
   if (existing) {
-    if (existing.request_type !== type || existing.amount !== quantity || existing.memo !== memo.trim()) {
+    const hasBinding = await hasColumn(db, 'member_cash_requests', 'resident_id');
+    const sameSubject = !hasBinding || (existing.resident_id ?? null) === (subject.subjectResidentId ?? null);
+    if (!sameSubject || existing.request_type !== type || existing.amount !== quantity || existing.memo !== memo.trim()) {
       const error = new Error('idempotency_conflict');
       error.status = 409;
       error.code = 'idempotency_conflict';
@@ -207,11 +214,16 @@ export async function requestMemberCash({
   if (!Number.isFinite(Date.parse(occurredAt))) throw new TypeError('occurredAt must be a valid timestamp');
   const requestId = `cash-request:${crypto.randomUUID()}`;
   const timestamp = new Date(Date.parse(occurredAt)).toISOString();
+  const hasBinding = await hasColumn(db, 'member_cash_requests', 'resident_id');
+  const columns = hasBinding
+    ? '(id, season_id, member_id, resident_id, request_type, amount, memo, status, idempotency_key, requested_at)'
+    : '(id, season_id, member_id, request_type, amount, memo, status, idempotency_key, requested_at)';
+  const values = hasBinding
+    ? [requestId, seasonId, actor.id, subject.subjectResidentId ?? null, type, quantity, memo.trim()]
+    : [requestId, seasonId, actor.id, type, quantity, memo.trim()];
   await db.batch([{
-    sql: `INSERT INTO member_cash_requests
-            (id, season_id, member_id, request_type, amount, memo, status, idempotency_key, requested_at)
-          VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
-    params: [requestId, seasonId, membership.member_id, type, quantity, memo.trim(), scoped, timestamp]
+    sql: `INSERT INTO member_cash_requests ${columns} VALUES (${values.map(() => '?').join(', ')}, 'pending', ?, ?)`,
+    params: [...values, scoped, timestamp]
   }]);
   return cashRequestView(await db.get('SELECT * FROM member_cash_requests WHERE id = ?', [requestId]));
 }
@@ -264,16 +276,30 @@ export async function reviewMemberCashRequest({
     return cashRequestView(await db.get('SELECT * FROM member_cash_requests WHERE id = ?', [request.id]));
   }
 
-  const memberMembership = await requireActiveMembership(db, { id: request.member_id, seasonId }, seasonId);
-  if (!memberMembership) {
-    const error = new Error('forbidden: member membership is not active');
-    error.status = 403;
-    error.code = 'forbidden';
-    throw error;
+  const hasBinding = await hasColumn(db, 'member_cash_requests', 'resident_id');
+  const residentId = hasBinding ? request.resident_id : null;
+  let ownerId = request.member_id;
+  if (residentId) {
+    const resident = await db.get('SELECT id FROM residents WHERE id = ? AND season_id = ?', [residentId, seasonId]);
+    if (!resident) {
+      const error = new Error('cash request resident is not in this school economy');
+      error.status = 409;
+      error.code = 'resident_scope_conflict';
+      throw error;
+    }
+    ownerId = residentId;
+  } else {
+    const memberMembership = await requireActiveMembership(db, { id: request.member_id, seasonId }, seasonId);
+    if (!memberMembership) {
+      const error = new Error('forbidden: member membership is not active');
+      error.status = 403;
+      error.code = 'forbidden';
+      throw error;
+    }
   }
   const cash = await ensureAccount(db, {
-    seasonId, ownerType: 'member', ownerId: request.member_id, code: 'member-cash',
-    name: 'Member Cash', category: 'asset', statementGroup: 'cash'
+    seasonId, ownerType: 'member', ownerId, code: residentId ? 'resident-cash' : 'member-cash',
+    name: residentId ? 'Resident Cash' : 'Member Cash', category: 'asset', statementGroup: 'cash'
   });
   const treasury = await db.get("SELECT * FROM accounts WHERE season_id = ? AND owner_type = 'city' AND code = 'treasury-cash'", [seasonId]);
   const orbControl = await db.get("SELECT * FROM accounts WHERE season_id = ? AND owner_type = 'city' AND code = 'orb-control'", [seasonId]);
@@ -312,12 +338,13 @@ export async function reviewMemberCashRequest({
     metadata: {
       actorId: membership.member_id,
       operation: isDeposit ? 'member_cash_deposit' : 'member_cash_withdrawal',
-      entityType: 'member', entityId: request.member_id, requestIdentity: key
+      entityType: residentId ? 'resident' : 'member', entityId: ownerId,
+      subjectResidentId: residentId ?? null, requestIdentity: key
     },
     requestPayload: {
       operation: isDeposit ? 'member_cash_deposit' : 'member_cash_withdrawal',
-      requestId: request.id, memberId: request.member_id, requestType: request.request_type,
-      amount: request.amount, memo: request.memo
+      requestId: request.id, memberId: request.member_id, subjectResidentId: residentId ?? null,
+      requestType: request.request_type, amount: request.amount, memo: request.memo
     },
     lines
   };
@@ -337,7 +364,7 @@ export async function reviewMemberCashRequest({
                  status, journal_entry_id, policy_version_id, debit_account_id, credit_account_id, created_at)
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'posted', ?, NULL, ?, ?, ?)`,
         params: [`event:${key}`, seasonId, day, isDeposit ? 'member-cash-deposit' : 'member-cash-withdrawal',
-          request.member_id, key, eventType, request.amount, entry.id,
+          ownerId, key, eventType, request.amount, entry.id,
           isDeposit ? treasury.id : orbControl.id, isDeposit ? orbControl.id : treasury.id, timestamp]
       },
       {
