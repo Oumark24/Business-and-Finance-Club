@@ -20,6 +20,7 @@
   import FinancesPage from './pages/FinancesPage.svelte';
   import MarketPage from './pages/MarketPage.svelte';
   import OverviewPage from './pages/OverviewPage.svelte';
+  import ProfilePage from './pages/ProfilePage.svelte';
   import ResearchPage from './pages/ResearchPage.svelte';
   import StewardRoomPage from './pages/StewardRoomPage.svelte';
   import AdminMembersPage from './pages/auth/AdminMembersPage.svelte';
@@ -50,6 +51,7 @@
   let authToken = $state('');
   let authNotice = $state('');
   let activeIdentityId = $state(syntheticIdentities[0].id);
+  let discoveredMoneyScale = $state(1);
   let navigationOpen = $state(false);
   let navigationToggle = null;
   let navigationPanel = null;
@@ -61,17 +63,31 @@
           alias: realMember.alias,
           role: realMember.role,
           membershipStatus: realMember.membershipStatus,
+          seasonId: realMember.seasonId ?? null,
+          schoolId: realMember.schoolId ?? null,
+          schoolName: realMember.schoolName ?? null,
+          moneyScale: realMember.moneyScale ?? 1,
+          memberships: realMember.memberships ?? [],
+          emailVerified: realMember.emailVerified === true,
           synthetic: false
         }
-      : (syntheticIdentities.find((identity) => identity.id === activeIdentityId) ?? syntheticIdentities[0])
+      : {
+          ...(syntheticIdentities.find((identity) => identity.id === activeIdentityId) ?? syntheticIdentities[0]),
+          moneyScale: discoveredMoneyScale
+        }
   );
 
   // Onboarding gate: normal navigation stays locked until all three required
   // stages complete; auth pages always remain reachable.
   let onboarding = $state({ completedStages: [] });
   let requestedRoute = $state('overview');
-  let resolved = $derived(resolveSandboxRoute({ route: requestedRoute, onboarding }));
-  let unlocked = $derived(canAccessSandbox(onboarding));
+  let requiresSchoolAccess = $derived(Boolean(realMember && realMember.membershipStatus === 'none'));
+  let resolved = $derived(
+    requiresSchoolAccess && !PUBLIC_AUTH_ROUTES.includes(requestedRoute)
+      ? { route: 'profile', locked: false }
+      : resolveSandboxRoute({ route: requestedRoute, onboarding })
+  );
+  let unlocked = $derived(!requiresSchoolAccess && canAccessSandbox(onboarding));
 
   function handleHashChange() {
     if (!window.location.hash.startsWith('#/')) return;
@@ -81,12 +97,17 @@
 
   async function loadOnboarding() {
     if (!realMember && !isDev) return;
+    if (requiresSchoolAccess) {
+      onboarding = { completedStages: [] };
+      return;
+    }
     try {
       const body = await sandboxFetch('/api/sandbox/onboarding', activeIdentity);
       if (!body || !Array.isArray(body.completedStages)) {
         throw new Error('Onboarding returned an invalid response.');
       }
       onboarding = body;
+      if (body.moneyScale) discoveredMoneyScale = body.moneyScale;
     } catch (cause) {
       // Never fail open with a stale or malformed gate. A malformed/expired
       // response re-locks navigation and leaves an explicit error to display.
@@ -202,6 +223,18 @@
     return body;
   }
 
+  async function refreshMember() {
+    const body = await sandboxFetch('/api/sandbox/auth/me', null);
+    realMember = body.member;
+    await loadOnboarding();
+  }
+
+  async function handleSchoolChanged() {
+    await refreshMember();
+    requestedRoute = 'overview';
+    selectRoute('overview');
+  }
+
   async function handleLoggedIn(member) {
     realMember = member;
     onboarding = { completedStages: [] };
@@ -225,7 +258,7 @@
 </script>
 
 <svelte:head>
-  <title>NYC Economy Sandbox — Business &amp; Finance Club</title>
+  <title>MHS ORBS — Business &amp; Finance Club</title>
 </svelte:head>
 
 <svelte:window onhashchange={handleHashChange} onkeydown={handleWindowKeydown} />
@@ -250,10 +283,10 @@
       <a
         class="brand"
         href="#/overview"
-        aria-label="NYC Economy home"
+        aria-label="MHS ORBS home"
         onclick={(event) => { event.preventDefault(); selectRoute('overview'); }}
       >
-        <span class="brand-title">NYC Economy</span>
+        <span class="brand-title">MHS ORBS</span>
       </a>
       <div class="top-right">
         <span class="pill demo-status-pill"><span class="pill-dot" aria-hidden="true"></span>Shared simulation</span>
@@ -290,27 +323,37 @@
     <section id="portal-view" aria-label="NYC Economy tools">
       <nav class="portal-nav sandbox-nav" id="portal-nav" aria-label="Sandbox destinations" data-open={navigationOpen} bind:this={navigationPanel}>
         <button class="nav-close" type="button" data-nav-close onclick={() => closeNavigation()}>Close menu</button>
-        {#if !unlocked && !PUBLIC_AUTH_ROUTES.includes(resolved.route)}
+        {#if !unlocked && !requiresSchoolAccess && !PUBLIC_AUTH_ROUTES.includes(resolved.route)}
           <div class="nav-group">
             <span class="nav-group-label">Get started</span>
             <a class="nav-tab" href="#/onboarding" aria-current="page" onclick={(event) => { event.preventDefault(); selectRoute('onboarding'); }}>
               <span class="nav-icon"><UserRoundPlus size={19} /></span><span>Onboarding</span>
             </a>
           </div>
+        {:else if requiresSchoolAccess}
+          <div class="nav-group">
+            <span class="nav-group-label">School access</span>
+            <a class="nav-tab" href="#/profile" aria-current="page" onclick={(event) => { event.preventDefault(); selectRoute('profile'); }}>
+              <span class="nav-icon"><UserRound size={19} /></span><span>Join or select a school</span>
+            </a>
+          </div>
         {:else if unlocked}
           <div class="nav-group">
             <span class="nav-group-label">Economy</span>
             <a class="nav-tab" href="#/overview" aria-current={resolved.route === 'overview' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('overview'); }}>
-              <span class="nav-icon"><House size={19} /></span><span>Overview</span>
+              <span class="nav-icon"><House size={19} /></span><span>Home</span>
             </a>
             <a class="nav-tab" href="#/finances" aria-current={resolved.route === 'finances' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('finances'); }}>
               <span class="nav-icon"><ArrowLeftRight size={19} /></span><span>My Finances</span>
             </a>
             <a class="nav-tab" href="#/market" aria-current={resolved.route === 'market' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('market'); }}>
-              <span class="nav-icon"><BriefcaseBusiness size={19} /></span><span>Market</span>
+              <span class="nav-icon"><BriefcaseBusiness size={19} /></span><span>Business</span>
             </a>
             <a class="nav-tab" href="#/economy" aria-current={resolved.route === 'economy' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('economy'); }}>
-              <span class="nav-icon"><ChartNoAxesCombined size={19} /></span><span>Economy</span>
+              <span class="nav-icon"><ChartNoAxesCombined size={19} /></span><span>The Economy</span>
+            </a>
+            <a class="nav-tab" href="#/profile" aria-current={resolved.route === 'profile' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('profile'); }}>
+              <span class="nav-icon"><UserRound size={19} /></span><span>My Profile</span>
             </a>
             <a class="nav-tab" href="#/research" aria-current={resolved.route === 'research' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('research'); }}>
               <span class="nav-icon"><List size={19} /></span><span>Research</span>
@@ -363,9 +406,10 @@
       {#if unlocked}
         <nav class="mobile-bottom-nav" aria-label="Primary app navigation">
           <a class="mobile-nav-tab" href="#/overview" aria-current={resolved.route === 'overview' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('overview'); }}><House size={24} /><span>Home</span></a>
-          <a class="mobile-nav-tab" href="#/finances" aria-current={resolved.route === 'finances' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('finances'); }}><ArrowLeftRight size={24} /><span>Finances</span></a>
-          <a class="mobile-nav-tab" href="#/market" aria-current={resolved.route === 'market' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('market'); }}><BriefcaseBusiness size={24} /><span>Market</span></a>
-          <a class="mobile-nav-tab" href="#/economy" aria-current={resolved.route === 'economy' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('economy'); }}><ChartNoAxesCombined size={24} /><span>Economy</span></a>
+          <a class="mobile-nav-tab" href="#/finances" aria-current={resolved.route === 'finances' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('finances'); }}><ArrowLeftRight size={24} /><span>My Finances</span></a>
+          <a class="mobile-nav-tab" href="#/market" aria-current={resolved.route === 'market' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('market'); }}><BriefcaseBusiness size={24} /><span>Business</span></a>
+          <a class="mobile-nav-tab" href="#/economy" aria-current={resolved.route === 'economy' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('economy'); }}><ChartNoAxesCombined size={24} /><span>The Economy</span></a>
+          <a class="mobile-nav-tab" href="#/profile" aria-current={resolved.route === 'profile' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('profile'); }}><UserRound size={24} /><span>My Profile</span></a>
         </nav>
       {/if}
 
@@ -395,8 +439,10 @@
         <ForgotPasswordPage />
       {:else if resolved.route === 'reset-password'}
         <ResetPasswordPage token={authToken} />
+      {:else if resolved.route === 'profile'}
+        <ProfilePage identity={activeIdentity} onSchoolChanged={handleSchoolChanged} />
       {:else if resolved.route === 'finances'}
-        <FinancesPage identity={activeIdentity} />
+        <FinancesPage identity={activeIdentity} residentId={onboarding.residentAssignment?.residentId ?? null} />
       {:else if resolved.route === 'market'}
         <MarketPage identity={activeIdentity} />
       {:else if resolved.route === 'economy'}
@@ -410,14 +456,14 @@
       {:else if resolved.route === 'admin'}
         <AdminMembersPage identity={activeIdentity} />
       {:else}
-        <OverviewPage identity={activeIdentity} />
+        <OverviewPage identity={activeIdentity} residentId={onboarding.residentAssignment?.residentId ?? null} />
       {/if}
     </section>
   </main>
 
   <footer class="footer sandbox-footer">
     <div class="wrap footer-inner">
-      <p>NYC Economy · Business &amp; Finance Club</p>
+      <p>MHS ORBS · Business &amp; Finance Club</p>
       <p>Educational simulation only. Orbs have no cash value; no deposits, withdrawals, trades, or payments are real.</p>
     </div>
   </footer>

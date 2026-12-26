@@ -65,6 +65,9 @@ export async function requireActiveMembership(db, actor, seasonId) {
     [actor.id, seasonId]
   );
   if (!membership) return null;
+  const season = await db.get('SELECT * FROM seasons WHERE id = ?', [seasonId]);
+  if (!season) return null;
+  if (membership.school_id && season.school_id && membership.school_id !== season.school_id) return null;
   // Return the database membership row (including member_id for audit
   // records) plus the authoritative actor/season fields. Callers must not
   // lose member_id when role/status are refreshed from the database.

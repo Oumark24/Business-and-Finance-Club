@@ -11,7 +11,9 @@
 //     point-in-time readings of the current database state. They do NOT
 //     change with the requested period and are labeled as snapshots.
 
+import { LEGACY_DAY_LENGTH_HOURS } from '../domain/economy-clock.js';
 import { getSupplyProjection } from './supply.js';
+import { getMoneyScale } from './money-scale.js';
 
 export function seasonIdOf(env) {
   // Never invent a season when configuration is absent. Request handlers
@@ -32,11 +34,14 @@ function policySummary(policy) {
   } catch {
     config = {};
   }
+  const hasContinuousRate = config.daysPerRealDay !== undefined && config.daysPerRealDay !== null;
   return {
     id: policy.id,
     version: policy.version,
     effectiveFromDay: policy.effective_from_day,
-    dayLengthHours: config.dayLengthHours ?? 24,
+    dayLengthHours: config.dayLengthHours ??
+      (hasContinuousRate ? 24 / config.daysPerRealDay : LEGACY_DAY_LENGTH_HOURS),
+    ...(hasContinuousRate ? { daysPerRealDay: config.daysPerRealDay } : {}),
     baselineDemandEnabled: Boolean(config.baselineDemandEnabled)
   };
 }
@@ -97,6 +102,7 @@ export async function getEconomyStatus(env, seasonId = seasonIdOf(env)) {
 
   return {
     aggregateOnly: true,
+    moneyScale: await getMoneyScale(db, seasonId),
     season: season
       ? { id: season.id, name: season.name, status: season.status, openingSupply: season.opening_supply }
       : null,
@@ -230,6 +236,7 @@ export async function getEconomyPulse(env, { from = null, to = null, seasonId = 
 
   return {
     aggregateOnly: true,
+    moneyScale: status.moneyScale ?? 1,
     season: status.season,
     // Point-in-time snapshot of currency supply (not period-scoped).
     supply: status.supply,

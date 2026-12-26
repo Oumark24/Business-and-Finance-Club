@@ -16,7 +16,8 @@ const DATABASE_NAME = 'nyc-economy-sandbox-dev';
 const WORKER_NAME = 'nyc-economy-sandbox-dev';
 const SEASON_ID = 'season-dev-1';
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const sandboxRoot = path.join(projectRoot, 'src/sandbox');
+const sourceRoot = path.join(projectRoot, 'src');
+const sandboxRoot = path.join(sourceRoot, 'sandbox');
 const local = process.argv.includes('--local');
 if (process.argv.some((argument) => argument.startsWith('--') && argument !== '--local')) {
   throw new Error('Usage: node scripts/sandbox-dev-bootstrap.mjs [--local]');
@@ -57,14 +58,14 @@ function remoteDb() {
 function loadWorkerModules() {
   const modules = {};
   function add(file) {
-    const name = path.relative(sandboxRoot, file).split(path.sep).join('/');
+    const name = path.relative(sourceRoot, file).split(path.sep).join('/');
     if (modules[name]) return;
     const contents = readFileSync(file, 'utf8');
     modules[name] = { type: 'esm', contents };
     for (const match of contents.matchAll(/from\s+['"](\.[^'"]+)['"]/g)) {
       let target = path.resolve(path.dirname(file), match[1]);
       if (!path.extname(target)) target += '.js';
-      if (target.startsWith(sandboxRoot) && existsSync(target)) add(target);
+      if (target.startsWith(`${sourceRoot}${path.sep}`) && existsSync(target)) add(target);
     }
   }
   add(path.join(sandboxRoot, 'worker.js'));
@@ -78,8 +79,8 @@ async function localDb() {
         name: WORKER_NAME,
         compatibilityDate: '2026-12-16',
         manifest: {
-          mainModule: 'worker.js',
-          modulesRoot: sandboxRoot,
+          mainModule: 'sandbox/worker.js',
+          modulesRoot: sourceRoot,
           modules: loadWorkerModules()
         },
         env: {
@@ -110,6 +111,7 @@ try {
     seasonId: SEASON_ID,
     name: 'NYC Economy Sandbox — Development',
     openingSupply: 10000,
+    accessCode: process.env.SANDBOX_SCHOOL_CODE ?? null,
     nowUtc: new Date().toISOString()
   });
 

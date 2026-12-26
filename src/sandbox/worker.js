@@ -30,14 +30,38 @@ export default {
   },
 
   async scheduled(event, env, ctx) {
-    if (!env.DB) return; // fail closed: no database binding, no financial writes
+    if (!env.DB) {
+      const error = new Error('database_unavailable');
+      error.code = 'database_unavailable';
+      throw error;
+    }
     const maxDaysPerTick = env.SANDBOX_MAX_CATCH_UP_DAYS === undefined
       ? 30
       : Number(env.SANDBOX_MAX_CATCH_UP_DAYS);
-    return runScheduledTick({
+
+    // scheduled handlers must extend the event lifetime explicitly. Keep the
+    // promise returned as well for local/test runtimes, and log then rethrow
+    // failures so neither the platform nor operators can mistake a failed tick
+    // for a successful no-op.
+    const task = Promise.resolve().then(() => runScheduledTick({
       db: createD1Db(env.DB),
       nowUtc: new Date().toISOString(),
       maxDaysPerTick
+    })).then((result) => {
+      if (result?.reason === 'season_processing_failed' || result?.failure) {
+        throw result.failure instanceof Error
+          ? result.failure
+          : new Error('season_processing_failed');
+      }
+      return result;
+    }).catch((error) => {
+      console.error('[sandbox-scheduled] tick failed', error);
+      throw error;
     });
+    // Attach a handler for runtimes that do not consume the returned promise;
+    // the original promise still rejects for callers that await it.
+    task.catch(() => {});
+    ctx?.waitUntil?.(task);
+    return task;
   }
 };

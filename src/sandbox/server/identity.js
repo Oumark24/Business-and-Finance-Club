@@ -7,8 +7,8 @@
 //      isolated to tests and opt-in local development:
 //        - SANDBOX_RUNTIME=test  -> allowed (existing test suites)
 //        - SANDBOX_RUNTIME=development AND SANDBOX_ALLOW_SYNTHETIC=true -> allowed
-//      Synthetic identities are hard-disabled whenever
-//      ENVIRONMENT=production, and are never enabled by default.
+//      Synthetic identities are hard-disabled whenever either production
+//      marker is set, and are never enabled by default.
 //
 // Client-supplied identity headers are never trusted outside the synthetic
 // test runtimes above; production identity always comes from the verified
@@ -20,8 +20,16 @@
 
 import { SESSION_COOKIE, parseCookies, getActorFromSession } from './sessions.js';
 import { resolveSeasonId } from './authorization.js';
+import { getMoneyScale } from './money-scale.js';
 
 export const SYNTHETIC_HEADER = 'x-sandbox-test-user';
+
+// Production is a property of either deployment marker. Keeping this predicate
+// in one place prevents a test/console provider or an HTTP link base from
+// being enabled merely because only one of the two markers was set.
+export function isProductionRuntime(env) {
+  return env?.ENVIRONMENT === 'production' || env?.SANDBOX_RUNTIME === 'production';
+}
 
 const SYNTHETIC_IDENTITIES = {
   'test-member-ada': {
@@ -51,7 +59,7 @@ const SYNTHETIC_IDENTITIES = {
 };
 
 export function syntheticIdentitiesAllowed(env) {
-  if (env?.ENVIRONMENT === 'production' || env?.SANDBOX_RUNTIME === 'production') return false;
+  if (isProductionRuntime(env)) return false;
   const runtime = env?.SANDBOX_RUNTIME;
   if (runtime === 'test') return true;
   if (runtime === 'development' && env?.SANDBOX_ALLOW_SYNTHETIC === 'true') return true;
@@ -67,9 +75,11 @@ async function syntheticActor(request, env) {
   // Resolve the season consistently; no hardcoded fallback.
   const seasonId = await resolveSeasonId(env?.DB, env);
   if (!seasonId) return null;
+  const moneyScale = await getMoneyScale(env?.DB, seasonId);
   return {
     ...identity,
-    seasonId
+    seasonId,
+    moneyScale
   };
 }
 
@@ -82,7 +92,7 @@ export async function resolveActor(request, env) {
     if (actor) return actor;
     // A presented but invalid/expired/revoked session must never silently
     // fall back to another identity in production.
-    if (env?.ENVIRONMENT === 'production') return null;
+    if (isProductionRuntime(env)) return null;
   }
 
   // 2. Synthetic test identity (tests and opt-in local development only).

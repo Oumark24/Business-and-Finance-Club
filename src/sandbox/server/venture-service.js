@@ -5,10 +5,14 @@
 // enforced at the Worker boundary beside each operation.
 
 import { assertOrbAmount } from '../domain/money.js';
+import { VENTURE_CREATION_MONEY_PATHS, evidenceToCanonical, stewardDetailToOrbs } from '../domain/evidence-money.js';
+import { orbAmountToStorage, orbInputToStorage } from '../domain/money-conversion.js';
 import { computeDilutedOwnership, computeProRataDistribution, validateVenture } from '../domain/ventures.js';
-import { postJournalEntries, postJournalEntry, verifyIdempotencyMatch } from './ledger-service.js';
+import { compareCanonicalPayloads, postJournalEntries, postJournalEntry, verifyIdempotencyMatch } from './ledger-service.js';
 import { canManageVentures, requireActiveMembership } from './authorization.js';
 import { ensureAccount } from './accounts.js';
+import { getMoneyScale } from './money-scale.js';
+import { activeResidentAssignment, requireEconomicSubject } from './economic-subject-service.js';
 
 function nowIso() {
   return new Date().toISOString();
@@ -23,7 +27,7 @@ async function hasColumn(db, table, column) {
   return Boolean(row?.sql && new RegExp(`\\b${column}\\b`).test(row.sql));
 }
 
-async function ventureAccounts(db, seasonId, ventureId) {
+export async function ventureAccounts(db, seasonId, ventureId) {
   const base = { seasonId, ownerType: 'venture', ownerId: ventureId };
   const cash = await ensureAccount(db, { ...base, code: 'cash', name: 'Venture Cash', category: 'asset', statementGroup: 'cash' });
   const revenue = await ensureAccount(db, { ...base, code: 'revenue', name: 'Venture Revenue', category: 'revenue', statementGroup: 'revenue' });
@@ -33,11 +37,45 @@ async function ventureAccounts(db, seasonId, ventureId) {
   return { cash, revenue, cogs, inventory, contributedCapital };
 }
 
-async function availableCash(db, accountId) {
+export async function availableCash(db, accountId) {
   const cache = await db.get('SELECT debit_total, credit_total FROM balance_cache WHERE account_id = ?', [
     accountId
   ]);
   return cache ? cache.debit_total - cache.credit_total : 0;
+}
+
+// Read the payer's actual immutable ledger balance. A cache-only row is not
+// proof of funds: without journal lines the available ledger balance is zero,
+// so stale or inflated cache data cannot fund a new market sale by itself.
+export async function availableCashFromLedger(db, accountId) {
+  const row = await db.get(
+    `SELECT COUNT(jl.id) AS lineCount,
+            COALESCE(SUM(jl.debit), 0) AS debit,
+            COALESCE(SUM(jl.credit), 0) AS credit
+       FROM journal_lines jl WHERE jl.account_id = ?`,
+    [accountId]
+  );
+  if (!row || row.lineCount === 0) return 0;
+  return row.debit - row.credit;
+}
+
+function inactiveVentureError(venture) {
+  const error = new Error(`Venture ${venture?.id ?? 'unknown'} is not active`);
+  error.status = 409;
+  error.code = 'venture_not_active';
+  return error;
+}
+
+// Draft ventures retain their existing editing behavior; closed ventures are
+// terminal for every operating mutation.
+export function assertVentureNotClosed(venture) {
+  if (venture?.status === 'closed') throw inactiveVentureError(venture);
+  return venture;
+}
+
+export function assertVentureActive(venture) {
+  if (venture?.status !== 'active') throw inactiveVentureError(venture);
+  return venture;
 }
 
 async function accountBalance(db, accountId) {
@@ -67,7 +105,7 @@ async function availableVentureEquity(db, seasonId, ventureId) {
   return Math.max(0, equity + revenue - expenses);
 }
 
-async function getVenture(db, ventureId, seasonId = null) {
+export async function getVenture(db, ventureId, seasonId = null) {
   const venture = seasonId
     ? await db.get('SELECT * FROM ventures WHERE id = ? AND season_id = ?', [ventureId, seasonId])
     : await db.get('SELECT * FROM ventures WHERE id = ?', [ventureId]);
@@ -75,7 +113,7 @@ async function getVenture(db, ventureId, seasonId = null) {
   return venture;
 }
 
-async function requireVentureAccess(db, actor, venture) {
+export async function requireVentureAccess(db, actor, venture) {
   const membership = await requireActiveMembership(db, actor, venture.season_id);
   if (!membership || !canManageVentures({ ...actor, role: membership.role, membershipStatus: membership.status })) {
     throw new Error('forbidden: actor is not an active club member');
@@ -85,13 +123,31 @@ async function requireVentureAccess(db, actor, venture) {
   return membership;
 }
 
-async function requireVentureOwner(db, actor, venture) {
+export async function isVentureOwner(db, actor, venture) {
+  const hasBinding = await hasColumn(db, 'venture_owners', 'resident_id');
+  const assignment = hasBinding ? await activeResidentAssignment(db, actor, venture.season_id) : null;
+  const owner = hasBinding
+    ? assignment
+      ? await db.get(
+          'SELECT share FROM venture_owners WHERE venture_id = ? AND resident_id = ?',
+          [venture.id, assignment.resident_id]
+        )
+      : await db.get(
+          'SELECT share FROM venture_owners WHERE venture_id = ? AND member_id = ? AND resident_id IS NULL',
+          [venture.id, actor.id]
+        )
+    : await db.get(
+        'SELECT share FROM venture_owners WHERE venture_id = ? AND member_id = ?',
+        [venture.id, actor.id]
+      );
+  return Boolean(owner);
+}
+
+export async function requireVentureOwner(db, actor, venture) {
   await requireVentureAccess(db, actor, venture);
-  const owner = await db.get(
-    'SELECT share FROM venture_owners WHERE venture_id = ? AND member_id = ?',
-    [venture.id, actor.id]
-  );
-  if (!owner) throw new Error('forbidden: only recorded venture owners can manage this venture');
+  if (!await isVentureOwner(db, actor, venture)) {
+    throw new Error('forbidden: only recorded venture owners can manage this venture');
+  }
 }
 
 async function operationRecord(db, entryId, action) {
@@ -229,8 +285,8 @@ function idempotencyConflict() {
   return error;
 }
 
-function creationRequestPayload(actor, seasonId, model) {
-  return canonicalRequestJson({
+export function creationRequestPayload(actor, seasonId, model, moneyScale = 1) {
+  const payload = {
     operation: 'create_venture',
     actorId: actor.id,
     seasonId,
@@ -243,7 +299,8 @@ function creationRequestPayload(actor, seasonId, model) {
     operatingCosts: model.operatingCosts,
     status: model.status,
     ownership: [{ memberId: actor.id, share: 100 }]
-  });
+  };
+  return canonicalRequestJson(evidenceToCanonical(payload, VENTURE_CREATION_MONEY_PATHS, moneyScale));
 }
 
 async function creationResponse(db, venture, operation, initialOwnership = null) {
@@ -281,7 +338,7 @@ async function existingCreationResponse(db, key, canonicalPayload, actor, season
   );
   if (!existing) return null;
   if (existing.actor_id !== actor.id || existing.season_id !== seasonId ||
-      existing.canonical_payload_json !== canonicalPayload) {
+      compareCanonicalPayloads(existing.canonical_payload_json, canonicalPayload) !== 'match') {
     throw idempotencyConflict();
   }
   const venture = await getVenture(db, existing.venture_id);
@@ -291,18 +348,26 @@ async function existingCreationResponse(db, key, canonicalPayload, actor, season
   return creationResponse(db, venture, 'duplicate');
 }
 
-export async function createVenture({ db, actor, input, idempotencyKey = null, occurredAt = nowIso() }) {
+export async function createVenture({ db, actor, input, idempotencyKey = null, occurredAt = nowIso(), inputMoneyScale = 'orbs' }) {
+  const seasonId = input?.seasonId;
+  if (typeof seasonId !== 'string' || seasonId.length === 0) {
+    throw new TypeError('input.seasonId is required');
+  }
+  const subject = await requireEconomicSubject(db, actor, seasonId);
+  const moneyScale = await getMoneyScale(db, seasonId);
+  if (!['orbs', 'storage'].includes(inputMoneyScale)) throw new RangeError(`Unknown input money scale: ${String(inputMoneyScale)}`);
+  // Direct backend callers use external Orbs by default. The HTTP boundary
+  // has already converted its body and explicitly marks it as storage units.
+  const storageInput = inputMoneyScale === 'storage'
+    ? input
+    : orbInputToStorage(input, moneyScale);
   const validated = validateVenture({
-    ...input,
+    ...storageInput,
     // Ownership is always server-assigned to the creator at 100%. Co-owners
     // join later through the ownership grant consent flow; client-supplied
     // owner arrays are ignored rather than trusted or required.
     ownership: [{ memberId: actor.id, share: 100 }]
   });
-  const seasonId = input.seasonId;
-  if (typeof seasonId !== 'string' || seasonId.length === 0) {
-    throw new TypeError('input.seasonId is required');
-  }
   await requireVentureAccess(db, actor, { season_id: seasonId });
 
   const model = { ...validated, ownership: [{ memberId: actor.id, share: 100 }] };
@@ -311,7 +376,7 @@ export async function createVenture({ db, actor, input, idempotencyKey = null, o
   if (hasKey && !hasCreationRequests) {
     throw new Error('venture creation request schema not available; run migration 0013');
   }
-  const canonicalPayload = hasKey ? creationRequestPayload(actor, seasonId, model) : null;
+  const canonicalPayload = hasKey ? creationRequestPayload(actor, seasonId, model, moneyScale) : null;
 
   // The key is evidence lookup, not an ID derivation. Actor and season are
   // part of both the stored row and the canonical comparison, so reuse by a
@@ -324,6 +389,19 @@ export async function createVenture({ db, actor, input, idempotencyKey = null, o
   // Every venture ID is a fresh server-generated UUID. Client-supplied IDs and
   // idempotency keys never become venture identifiers.
   const ventureId = crypto.randomUUID();
+  const hasOwnerBinding = await hasColumn(db, 'venture_owners', 'resident_id');
+  if (subject.subjectResidentId && !hasOwnerBinding) {
+    throw new Error('venture owner resident binding schema not available; run migration 0031');
+  }
+  const ownerStatement = hasOwnerBinding
+    ? {
+        sql: 'INSERT INTO venture_owners (venture_id, member_id, resident_id, share) VALUES (?, ?, ?, ?)',
+        params: [ventureId, actor.id, subject.subjectResidentId ?? null, 100]
+      }
+    : {
+        sql: 'INSERT INTO venture_owners (venture_id, member_id, share) VALUES (?, ?, ?)',
+        params: [ventureId, actor.id, 100]
+      };
   const statements = [
     {
       sql: `INSERT INTO ventures
@@ -343,10 +421,7 @@ export async function createVenture({ db, actor, input, idempotencyKey = null, o
         occurredAt
       ]
     },
-    {
-      sql: 'INSERT INTO venture_owners (venture_id, member_id, share) VALUES (?, ?, ?)',
-      params: [ventureId, actor.id, 100]
-    }
+    ownerStatement
   ];
   if (hasKey) {
     statements.push({
@@ -377,12 +452,32 @@ export async function createVenture({ db, actor, input, idempotencyKey = null, o
 
 export async function recordRestock({
   db, actor, ventureId, amount, idempotencyKey, seasonId = null,
-  legacyIdempotencyKey = null, occurredAt = nowIso()
+  legacyIdempotencyKey = null, occurredAt = nowIso(), inputMoneyScale = 'orbs'
 }) {
   const venture = await getVenture(db, ventureId, seasonId ?? actor?.seasonId);
+  assertVentureNotClosed(venture);
   await requireVentureOwner(db, actor, venture);
-  const quantity = assertOrbAmount(amount, { allowZero: false });
+  const moneyScale = await getMoneyScale(db, venture.season_id);
+  const quantity = orbAmountToStorage(amount, moneyScale, { inputMoneyScale, allowZero: false });
   const accounts = await ventureAccounts(db, venture.season_id, ventureId);
+  const hasBasisColumn = await hasColumn(db, 'ventures', 'inventory_unit_cost');
+  const inventoryValue = await availableCash(db, accounts.inventory.id);
+  let basisStatement = null;
+  if (hasBasisColumn) {
+    if (venture.unit_cost <= 0) throw new RangeError('Restock requires a positive unit cost');
+    if (inventoryValue === 0) {
+      basisStatement = {
+        sql: 'UPDATE ventures SET inventory_unit_cost = ? WHERE id = ?',
+        params: [venture.unit_cost, ventureId]
+      };
+    } else {
+      const basis = venture.inventory_unit_cost;
+      if (basis === null || basis <= 0) throw new Error('Inventory has no positive recorded cost basis');
+      if (venture.unit_cost !== basis) {
+        throw new RangeError('Inventory cost basis conflict; sell existing inventory before restocking at a new unit cost');
+      }
+    }
+  }
 
   const entry = {
     id: `entry:${idempotencyKey}`,
@@ -415,7 +510,7 @@ export async function recordRestock({
   if ((await availableCash(db, accounts.cash.id)) < quantity) {
     throw new RangeError('Insufficient venture cash for restock');
   }
-  const additionalStatements = [];
+  const additionalStatements = basisStatement ? [basisStatement] : [];
   if (await hasTable(db, 'venture_restocks')) {
     additionalStatements.push({
       sql: `INSERT INTO venture_restocks
@@ -431,11 +526,19 @@ export async function recordRestock({
 
 export async function recordOperatingExpense({
   db, actor, ventureId, amount, category = 'operating', memo = '',
-  idempotencyKey, seasonId = null, legacyIdempotencyKey = null, occurredAt = nowIso()
+  idempotencyKey, seasonId = null, legacyIdempotencyKey = null, occurredAt = nowIso(), inputMoneyScale = 'orbs',
+  internal = false
 }) {
   const venture = await getVenture(db, ventureId, seasonId ?? actor?.seasonId);
-  await requireVentureOwner(db, actor, venture);
-  const quantity = assertOrbAmount(amount, { allowZero: false });
+  assertVentureNotClosed(venture);
+  if (internal) {
+    const season = await db.get('SELECT status FROM seasons WHERE id = ?', [venture.season_id]);
+    if (!season || season.status !== 'active') throw new Error('forbidden: season is not active');
+  } else {
+    await requireVentureOwner(db, actor, venture);
+  }
+  const moneyScale = await getMoneyScale(db, venture.season_id);
+  const quantity = orbAmountToStorage(amount, moneyScale, { inputMoneyScale, allowZero: false });
   if (!['operating', 'rent', 'tax', 'wages'].includes(category)) {
     throw new RangeError('Unknown venture expense category');
   }
@@ -487,7 +590,7 @@ export async function recordOperatingExpense({
       sql: `INSERT INTO venture_expenses
               (id, venture_id, season_id, category, amount, memo, requested_by, idempotency_key, journal_entry_id, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      params: [`expense:${idempotencyKey}`, ventureId, venture.season_id, category, quantity, memo, actor.id, idempotencyKey, entry.id, occurredAt]
+      params: [`expense:${idempotencyKey}`, ventureId, venture.season_id, category, quantity, memo, internal ? null : actor.id, idempotencyKey, entry.id, occurredAt]
     });
   }
   const result = await postJournalEntry(db, entry, { additionalStatements });
@@ -495,28 +598,60 @@ export async function recordOperatingExpense({
   return { status: 'posted', entryId: result.entryId, amount: quantity };
 }
 
-export async function recordSale({ db, actor, ventureId, quantity, idempotencyKey, seasonId = null, legacyIdempotencyKey = null, occurredAt = nowIso() }) {
+export async function recordSale({
+  db, actor, ventureId, quantity, idempotencyKey, seasonId = null, legacyIdempotencyKey = null,
+  occurredAt = nowIso(), internal = false, buyer = null, day = 0
+}) {
   const venture = await getVenture(db, ventureId, seasonId ?? actor?.seasonId);
-  await requireVentureAccess(db, actor, venture);
+  if (venture.status !== 'active') throw new Error(`Venture ${ventureId} is not active`);
+  if (internal) {
+    if (!buyer || buyer.type !== 'market') throw new TypeError('internal sales require a market buyer');
+    const season = await db.get('SELECT status FROM seasons WHERE id = ?', [venture.season_id]);
+    if (!season || season.status !== 'active') throw new Error('forbidden: season is not active');
+  } else {
+    await requireVentureAccess(db, actor, venture);
+  }
   if (!Number.isSafeInteger(quantity) || quantity <= 0) {
     throw new RangeError('quantity must be a positive integer');
   }
   const amount = assertOrbAmount(quantity * venture.price, { allowZero: false });
-  const cogs = assertOrbAmount(quantity * venture.unit_cost);
+  const actorId = internal ? 'system' : actor.id;
+  const buyerType = internal ? 'market' : 'member';
+  const buyerLabel = internal ? (buyer.label ?? 'shared market') : actor.id;
 
   const accounts = await ventureAccounts(db, venture.season_id, ventureId);
   const { cash: ventureCash, revenue: ventureRevenue, cogs: ventureCogs, inventory: ventureInventory } = accounts;
-  const memberCash = await ensureAccount(db, { seasonId: venture.season_id, ownerType: 'member', ownerId: actor.id, code: 'member-cash', name: 'Member Cash', category: 'asset', statementGroup: 'cash' });
-  const memberPurchases = await ensureAccount(db, { seasonId: venture.season_id, ownerType: 'member', ownerId: actor.id, code: 'purchases', name: 'Member Purchases', category: 'expense', statementGroup: 'operating' });
+  const inventoryValue = await availableCashFromLedger(db, ventureInventory.id);
+  const hasBasisColumn = await hasColumn(db, 'ventures', 'inventory_unit_cost');
+  const costBasis = hasBasisColumn && inventoryValue > 0 && venture.inventory_unit_cost !== null
+    ? venture.inventory_unit_cost
+    : venture.unit_cost;
+  const cogs = assertOrbAmount(quantity * costBasis);
+  const inventoryBacked = ['food', 'retail', 'logistics'].includes(venture.sector);
+  if ((inventoryBacked && costBasis <= 0) || (inventoryValue > 0 && costBasis <= 0)) {
+    throw new Error('Inventory sales require a positive recorded unit cost basis');
+  }
+  let buyerCash;
+  let buyerPurchases;
+  if (internal) {
+    buyerCash = await db.get('SELECT * FROM accounts WHERE id = ? AND season_id = ?', [buyer.cashAccountId, venture.season_id]);
+    buyerPurchases = await db.get('SELECT * FROM accounts WHERE id = ? AND season_id = ?', [buyer.expenseAccountId, venture.season_id]);
+    if (!buyerCash || buyerCash.category !== 'asset' || !buyerPurchases || buyerPurchases.category !== 'expense') {
+      throw new Error('market buyer accounts are invalid');
+    }
+  } else {
+    buyerCash = await ensureAccount(db, { seasonId: venture.season_id, ownerType: 'member', ownerId: actor.id, code: 'member-cash', name: 'Member Cash', category: 'asset', statementGroup: 'cash' });
+    buyerPurchases = await ensureAccount(db, { seasonId: venture.season_id, ownerType: 'member', ownerId: actor.id, code: 'purchases', name: 'Member Purchases', category: 'expense', statementGroup: 'operating' });
+  }
 
   const saleEntry = {
     id: `entry:${idempotencyKey}`,
     seasonId: venture.season_id,
     idempotencyKey,
-    memo: `Sale of ${quantity} × ${venture.name} to ${actor.id}`,
+    memo: `Sale of ${quantity} × ${venture.name} to ${buyerLabel}`,
     occurredAt,
     metadata: {
-      actorId: actor.id,
+      actorId,
       operation: 'sale',
       entityType: 'venture',
       entityId: ventureId,
@@ -525,17 +660,18 @@ export async function recordSale({ db, actor, ventureId, quantity, idempotencyKe
     requestPayload: {
       operation: 'sale',
       ventureId,
-      actorId: actor.id,
+      actorId,
       quantity,
       amount,
       price: venture.price,
-      unitCost: venture.unit_cost
+      unitCost: costBasis,
+      ...(internal ? { buyerType, buyerAccountId: buyerCash.id } : {})
     },
     lines: [
       { accountId: ventureCash.id, description: 'Sale proceeds', debit: amount, credit: 0 },
       { accountId: ventureRevenue.id, description: 'Sale revenue', debit: 0, credit: amount },
-      { accountId: memberPurchases.id, description: 'Member purchase', debit: amount, credit: 0 },
-      { accountId: memberCash.id, description: 'Member payment', debit: 0, credit: amount }
+      { accountId: buyerPurchases.id, description: internal ? 'Market purchase' : 'Member purchase', debit: amount, credit: 0 },
+      { accountId: buyerCash.id, description: internal ? 'Market payment' : 'Member payment', debit: 0, credit: amount }
     ]
   };
   const entries = [saleEntry];
@@ -547,7 +683,7 @@ export async function recordSale({ db, actor, ventureId, quantity, idempotencyKe
       memo: `Cost of goods sold for sale ${idempotencyKey}`,
       occurredAt,
       metadata: {
-        actorId: actor.id,
+        actorId,
         operation: 'sale_cogs',
         entityType: 'venture',
         entityId: ventureId,
@@ -556,11 +692,11 @@ export async function recordSale({ db, actor, ventureId, quantity, idempotencyKe
       requestPayload: {
         operation: 'sale_cogs',
         ventureId,
-        actorId: actor.id,
+        actorId,
         saleIdempotencyKey: idempotencyKey,
         quantity,
         cogs,
-        unitCost: venture.unit_cost
+        unitCost: costBasis
       },
       lines: [
         { accountId: ventureCogs.id, description: 'COGS', debit: cogs, credit: 0 },
@@ -578,39 +714,70 @@ export async function recordSale({ db, actor, ventureId, quantity, idempotencyKe
     const cogsDuplicate = await alreadyPosted(db, `${idempotencyKey}:cogs`, entries[1], {});
     if (cogsDuplicate) return cogsDuplicate;
   }
-  if (venture.status !== 'active') throw new Error(`Venture ${ventureId} is not active`);
-
   // Validate everything before posting so a rejected sale leaves no partial
   // journal entries or sales records.
-  if ((await availableCash(db, memberCash.id)) < amount) {
-    throw new RangeError('Insufficient member cash for this sale');
+  if ((await availableCashFromLedger(db, buyerCash.id)) < amount ||
+      (await availableCash(db, buyerCash.id)) < amount) {
+    throw new RangeError(internal ? 'Insufficient market cash for this sale' : 'Insufficient member cash for this sale');
   }
-  if ((await availableCash(db, ventureInventory.id)) < cogs) {
+  if (inventoryValue < cogs || (await availableCash(db, ventureInventory.id)) < cogs) {
     throw new Error('Insufficient venture inventory for this sale');
   }
 
-  // The sale, COGS, cache updates, and sales record are one atomic D1 batch.
-  // A metadata constraint failure therefore cannot leave a charge without a
-  // sale record (or a sale without its COGS entry).
-  const result = await postJournalEntries(db, entries, {
-    additionalStatements: [{
-      sql: `INSERT INTO venture_sales
-              (id, venture_id, season_id, buyer_id, quantity, total_amount, idempotency_key, journal_entry_id, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  // The sale, COGS, cache updates, sales record, and behavioral reputation
+  // event are one atomic D1 batch. Legacy schemas retain the original member
+  // insert; market buyers require the 0019 buyer projection.
+  const hasBuyerProjection = await hasColumn(db, 'venture_sales', 'buyer_type');
+  if (internal && !hasBuyerProjection) throw new Error('market sale schema not available; run migration 0019');
+  const saleRecordId = `sale:${idempotencyKey}`;
+  const saleStatement = hasBuyerProjection
+    ? {
+        sql: `INSERT INTO venture_sales
+                (id, venture_id, season_id, buyer_id, buyer_type, buyer_account_id,
+                 quantity, total_amount, idempotency_key, journal_entry_id, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(idempotency_key) DO NOTHING`,
+        params: [
+          saleRecordId, ventureId, venture.season_id, internal ? null : actor.id, buyerType,
+          buyerCash.id, quantity, amount, idempotencyKey, saleEntry.id, occurredAt
+        ]
+      }
+    : {
+        sql: `INSERT INTO venture_sales
+                (id, venture_id, season_id, buyer_id, quantity, total_amount, idempotency_key, journal_entry_id, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(idempotency_key) DO NOTHING`,
+        params: [
+          saleRecordId, ventureId, venture.season_id, actor.id, quantity, amount,
+          idempotencyKey, saleEntry.id, occurredAt
+        ]
+      };
+  const additionalStatements = [saleStatement];
+  if (hasBasisColumn && cogs > 0 && inventoryValue === cogs) {
+    additionalStatements.push({
+      sql: 'UPDATE ventures SET inventory_unit_cost = NULL WHERE id = ?',
+      params: [ventureId]
+    });
+  }
+  if (await hasTable(db, 'venture_reputation_events')) {
+    const reputationDay = internal
+      ? day
+      : (Number.isFinite(Date.parse(occurredAt)) ? Math.floor(Date.parse(occurredAt) / 86400000) : day);
+    const reputationKey = internal
+      ? `reputation:${idempotencyKey}:sale`
+      : `reputation:${ventureId}:${actor.id}:${reputationDay}:member-sale`;
+    additionalStatements.push({
+      sql: `INSERT INTO venture_reputation_events
+              (id, venture_id, season_id, day, delta, reason, source_id, idempotency_key, created_at)
+            VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)
             ON CONFLICT(idempotency_key) DO NOTHING`,
       params: [
-        `sale:${idempotencyKey}`,
-        ventureId,
-        venture.season_id,
-        actor.id,
-        quantity,
-        amount,
-        idempotencyKey,
-        saleEntry.id,
-        occurredAt
+        reputationKey, ventureId, venture.season_id, reputationDay,
+        internal ? 'fulfilled_sale' : 'member_purchase', saleRecordId, reputationKey, occurredAt
       ]
-    }]
-  });
+    });
+  }
+  const result = await postJournalEntries(db, entries, { additionalStatements });
   if (result.status === 'duplicate') return { status: 'duplicate' };
   return { status: 'posted', entryId: result.entryId, amount, cogs };
 }
@@ -738,11 +905,14 @@ export async function requestOwnershipGrant({
   requestedShare,
   idempotencyKey,
   seasonId = null,
-  occurredAt = nowIso()
+  occurredAt = nowIso(),
+  inputMoneyScale = 'orbs'
 }) {
   const venture = await getVenture(db, ventureId, seasonId ?? actor?.seasonId);
+  assertVentureNotClosed(venture);
   await requireVentureAccess(db, actor, venture);
-  assertOrbAmount(amount, { allowZero: false });
+  const moneyScale = await getMoneyScale(db, venture.season_id);
+  amount = orbAmountToStorage(amount, moneyScale, { inputMoneyScale, allowZero: false });
   assertOrbAmount(requestedShare, { allowZero: false });
   if (requestedShare > 100) throw new RangeError('Requested ownership share cannot exceed 100');
   const hasGrantsTable = await hasTableSafe(db, 'ownership_grants');
@@ -850,6 +1020,7 @@ async function finalizeOwnershipGrant({ db, actor, grant, idempotencyKey, occurr
 
   try {
     const venture = await getVenture(db, grant.venture_id);
+    assertVentureNotClosed(venture);
     const dilution = computeDilutedOwnership(
       grant.owners.map((owner) => ({ memberId: owner.member_id, share: owner.share })),
       requestedShare
@@ -997,6 +1168,7 @@ export async function acceptOwnershipGrant({
   const venture = await getVenture(db, grant.venture_id, seasonId ?? actor?.seasonId);
   const isCurrentOwner = grant.owners.some((owner) => owner.member_id === actor.id);
   const hasConsent = grant.consents.some((consent) => consent.owner_id === actor.id);
+  if (grant.status === 'pending') assertVentureNotClosed(venture);
 
   if (grant.status === 'pending') {
     await requireVentureOwner(db, actor, venture);
@@ -1015,6 +1187,8 @@ export async function acceptOwnershipGrant({
   }
   if (grant.status === 'rejected') throw new Error('grant_already_rejected');
 
+  const latestVenture = await getVenture(db, grant.venture_id, seasonId ?? actor?.seasonId);
+  assertVentureNotClosed(latestVenture);
   const priorConsent = grant.consents.find((consent) => consent.owner_id === actor.id);
   if (priorConsent?.decision === 'rejected') throw new Error('grant_already_rejected');
   const consentStatement = {
@@ -1078,6 +1252,7 @@ export async function rejectOwnershipGrant({
   const venture = await getVenture(db, grant.venture_id, seasonId ?? actor?.seasonId);
   const isCurrentOwner = grant.owners.some((owner) => owner.member_id === actor.id);
   const hasConsent = grant.consents.some((consent) => consent.owner_id === actor.id);
+  if (grant.status === 'pending') assertVentureNotClosed(venture);
   if (grant.status === 'pending') {
     await requireVentureOwner(db, actor, venture);
   } else {
@@ -1089,6 +1264,8 @@ export async function rejectOwnershipGrant({
   if (grant.status === 'accepted') throw new Error('grant_already_accepted');
   if (grant.status === 'rejected') return { status: 'duplicate', grantId, grantStatus: 'rejected' };
 
+  const latestVenture = await getVenture(db, grant.venture_id, seasonId ?? actor?.seasonId);
+  assertVentureNotClosed(latestVenture);
   const alreadyConsented = grant.consents.find((consent) => consent.owner_id === actor.id);
   if (alreadyConsented) {
     if (alreadyConsented.decision === 'rejected') {
@@ -1122,9 +1299,12 @@ export async function rejectOwnershipGrant({
   return { status: 'rejected', grantId, grantStatus: 'rejected' };
 }
 
-export async function recordDistribution({ db, actor, ventureId, amount, idempotencyKey, seasonId = null, legacyIdempotencyKey = null, occurredAt = nowIso() }) {
+export async function recordDistribution({ db, actor, ventureId, amount, idempotencyKey, seasonId = null, legacyIdempotencyKey = null, occurredAt = nowIso(), inputMoneyScale = 'orbs' }) {
   const venture = await getVenture(db, ventureId, seasonId ?? actor?.seasonId);
+  assertVentureNotClosed(venture);
   await requireVentureAccess(db, actor, venture);
+  const moneyScale = await getMoneyScale(db, venture.season_id);
+  amount = orbAmountToStorage(amount, moneyScale, { inputMoneyScale, allowZero: false });
   const owners = await db.all('SELECT member_id, share FROM venture_owners WHERE venture_id = ? ORDER BY member_id', [
     ventureId
   ]);
@@ -1234,7 +1414,7 @@ export async function recordDistribution({ db, actor, ventureId, amount, idempot
         `steward:distribution:${idempotencyKey}`,
         venture.season_id,
         actor.id,
-        JSON.stringify({ ventureId, amount }),
+        JSON.stringify(stewardDetailToOrbs({ ventureId, amount }, moneyScale)),
         occurredAt
       ]
     });

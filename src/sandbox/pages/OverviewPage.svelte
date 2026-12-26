@@ -4,7 +4,8 @@
   import { formatOrbs, sandboxFetch } from '../api-client.js';
   import PageHeading from '../components/PageHeading.svelte';
 
-  let { identity } = $props();
+  let { identity, residentId = null } = $props();
+  let ownerId = $derived(residentId ?? identity.id);
 
   let loading = $state(true);
   let error = $state(null);
@@ -12,6 +13,8 @@
   let pulse = $state(null);
   let ledger = $state(null);
   let ventures = $state([]);
+  let notifications = $state([]);
+  let unreadCount = $state(0);
 
   const timeZone = 'America/New_York';
   let cashAccountIds = $derived(new Set((ledger?.accounts ?? [])
@@ -44,6 +47,13 @@
     return { receipts, payments };
   });
   let activeVentures = $derived(ventures.filter((venture) => venture.status === 'active').slice(0, 4));
+  let unreadNotifications = $derived.by(() => {
+    const priority = { critical: 0, warning: 1, info: 2 };
+    return notifications
+      .filter((notification) => !notification.readAt)
+      .sort((left, right) => (priority[left.severity] ?? 3) - (priority[right.severity] ?? 3) || right.createdAt.localeCompare(left.createdAt))
+      .slice(0, 5);
+  });
 
   function entryAmount(entry) {
     return entry.lines.reduce((sum, line) => {
@@ -56,20 +66,34 @@
     loading = true;
     error = null;
     try {
-      const [financesResult, pulseResult, ledgerResult, venturesResult] = await Promise.all([
-        sandboxFetch(`/api/sandbox/finances?owner=${encodeURIComponent(identity.id)}`, identity),
+      const [financesResult, pulseResult, ledgerResult, venturesResult, notificationsResult] = await Promise.all([
+        sandboxFetch(`/api/sandbox/finances?owner=${encodeURIComponent(ownerId)}`, identity),
         sandboxFetch('/api/sandbox/economy/pulse', identity),
-        sandboxFetch(`/api/sandbox/finances/ledger?owner=${encodeURIComponent(identity.id)}`, identity),
-        sandboxFetch('/api/sandbox/ventures', identity)
+        sandboxFetch(`/api/sandbox/finances/ledger?owner=${encodeURIComponent(ownerId)}`, identity),
+        sandboxFetch('/api/sandbox/ventures', identity),
+        sandboxFetch('/api/sandbox/notifications', identity)
       ]);
       finances = financesResult;
       pulse = pulseResult;
       ledger = ledgerResult;
       ventures = venturesResult.ventures;
+      notifications = notificationsResult.notifications ?? [];
+      unreadCount = notificationsResult.unreadCount ?? 0;
     } catch (cause) {
       error = cause.message;
     } finally {
       loading = false;
+    }
+  }
+
+  async function markRead(notification) {
+    try {
+      await sandboxFetch(`/api/sandbox/notifications/${encodeURIComponent(notification.notificationId)}/read`, identity, {
+        method: 'POST', body: {}
+      });
+      await loadOverview();
+    } catch (cause) {
+      error = cause.message;
     }
   }
 
@@ -80,7 +104,7 @@
   <PageHeading
     id="overview-heading"
     kicker="Home · shared economy"
-    title="Overview"
+    title="Home"
     subtitle={`Signed in as ${identity.alias} (${identity.role}).`}
     status="Member view"
   />
@@ -97,6 +121,10 @@
       <p class="mh-balance__caption">Available cash · derived from the immutable ledger</p>
       <dl class="mh-kpi-grid">
         <div class="mh-kpi">
+          <dt class="mh-kpi__label">Net worth</dt>
+          <dd class="mh-kpi__value amount">{formatOrbs(finances?.netWorth ?? 0)}</dd>
+        </div>
+        <div class="mh-kpi">
           <dt class="mh-kpi__label">Today’s inflows</dt>
           <dd class="mh-kpi__value amount">{formatOrbs(dailyTotals.receipts)}</dd>
         </div>
@@ -106,6 +134,21 @@
         </div>
       </dl>
     </section>
+
+    {#if unreadNotifications.length > 0}
+      <section class="panel notice" aria-labelledby="attention-heading">
+        <h3 id="attention-heading">Needs your attention {unreadCount > unreadNotifications.length ? `(${unreadCount})` : ''}</h3>
+        <ul>
+          {#each unreadNotifications as notification (notification.notificationId)}
+            <li class={notification.severity}>
+              <strong>{notification.title}</strong>
+              <p>{notification.body}</p>
+              <button type="button" onclick={() => markRead(notification)}>Mark read</button>
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
 
     {#if pulse}
       <div class="panel notice" role="note">

@@ -15,21 +15,22 @@ import { runScheduledTick } from '../src/sandbox/server/scheduled.js';
 import { getSupplyProjection } from '../src/sandbox/server/supply.js';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const sandboxRoot = path.join(projectRoot, 'src/sandbox');
+const sourceRoot = path.join(projectRoot, 'src');
+const sandboxRoot = path.join(sourceRoot, 'sandbox');
 
 // Miniflare's current config API accepts an explicit module manifest. Load
 // the actual Worker dependency graph rather than testing a copied handler.
 function loadWorkerModules() {
   const modules = {};
   function add(file) {
-    const name = path.relative(sandboxRoot, file).split(path.sep).join('/');
+    const name = path.relative(sourceRoot, file).split(path.sep).join('/');
     if (modules[name]) return;
     const contents = readFileSync(file, 'utf8');
     modules[name] = { type: 'esm', contents };
     for (const match of contents.matchAll(/from\s+['"](\.[^'"]+)['"]/g)) {
       let target = path.resolve(path.dirname(file), match[1]);
       if (!path.extname(target)) target += '.js';
-      if (target.startsWith(sandboxRoot) && existsSync(target)) add(target);
+      if (target.startsWith(`${sourceRoot}${path.sep}`) && existsSync(target)) add(target);
     }
   }
   add(path.join(sandboxRoot, 'worker.js'));
@@ -107,8 +108,8 @@ async function createLocalWorker(t) {
           name: 'sandbox-integration-test',
           compatibilityDate: '2026-01-01',
           manifest: {
-            mainModule: 'worker.js',
-            modulesRoot: sandboxRoot,
+            mainModule: 'sandbox/worker.js',
+            modulesRoot: sourceRoot,
             modules: loadWorkerModules()
           },
           env: {
@@ -252,7 +253,7 @@ test('actual D1 applies engine migrations and completes a scheduled tick', async
   }
   const db = createD1Db(d1);
   const start = '2026-12-19T00:00:00.000Z';
-  await initializeEconomy({ db, seasonId: 'season-1', openingSupply: 100, nowUtc: start });
+  await initializeEconomy({ db, seasonId: 'season-1', openingSupply: 100, dayLengthHours: 24, nowUtc: start });
   const result = await runScheduledTick({ db, nowUtc: '2026-12-20T00:00:00.000Z' });
   assert.equal(result.daysProcessed, 1);
   const run = await db.get("SELECT status FROM engine_runs WHERE season_id = 'season-1' AND day = 1");

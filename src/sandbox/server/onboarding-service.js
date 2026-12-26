@@ -4,9 +4,17 @@
 
 import { buildStatements } from '../domain/statements.js';
 import { assertOrbAmount } from '../domain/money.js';
+import { onboardingSnapshotToOrbs } from '../domain/evidence-money.js';
 import { ensureAccount, assetBalance } from './accounts.js';
 import { requireActiveMembership, resolveSeasonId } from './authorization.js';
 import { postJournalEntry } from './ledger-service.js';
+import { getMoneyScale } from './money-scale.js';
+import { assignResident } from './resident-service.js';
+import {
+  activeResidentAssignment,
+  requireEconomicSubject,
+  subjectCashCode
+} from './economic-subject-service.js';
 
 const PATHS = new Set(['earner', 'operator', 'investor']);
 
@@ -40,7 +48,7 @@ async function context(db, env, actor) {
     error.status = 403;
     throw error;
   }
-  return { seasonId, season, membership };
+  return { seasonId, season, membership, moneyScale: await getMoneyScale(db, seasonId) };
 }
 
 async function activePolicy(db, seasonId) {
@@ -75,7 +83,7 @@ function previewFor(policy, path) {
   };
 }
 
-function present(row, actor, preview = null) {
+function present(row, actor, preview = null, moneyScale = 1) {
   let dayReview = null;
   if (row?.day_review_snapshot_json) {
     try {
@@ -90,6 +98,7 @@ function present(row, actor, preview = null) {
   if (row?.day_review_completed_at && dayReview) completedStages.push('day-review');
   return {
     completedStages,
+    moneyScale,
     alias: row?.alias ?? actor.alias,
     path: row?.path ?? null,
     preview,
@@ -99,10 +108,14 @@ function present(row, actor, preview = null) {
 }
 
 export async function getOnboarding({ db, env, actor }) {
-  const { seasonId } = await context(db, env, actor);
+  const { seasonId, moneyScale } = await context(db, env, actor);
   const policy = await activePolicy(db, seasonId);
   const row = await progressRow(db, seasonId, actor.id);
-  return present(row, actor, row?.path ? previewFor(policy, row.path) : null);
+  const assignment = await activeResidentAssignment(db, actor, seasonId);
+  return {
+    ...present(row, actor, row?.path ? previewFor(policy, row.path) : null, moneyScale),
+    residentAssignment: assignment ? { assignmentId: assignment.id, residentId: assignment.resident_id } : null
+  };
 }
 
 export async function completeAliasPath({ db, env, actor, alias, path, occurredAt = nowIso() }) {
@@ -162,7 +175,25 @@ export async function completeStartingAllocation({ db, env, actor, occurredAt = 
   const policy = await activePolicy(db, seasonId);
   const preview = previewFor(policy, progress.path);
   const amount = assertOrbAmount(preview.startingCash, { allowZero: false });
-  const accounts = await ensureMemberAccounts(db, seasonId, actor.id);
+  let accounts;
+  let economicSubject = null;
+  if (await hasTable(db, 'residents')) {
+    const existingAssignment = await activeResidentAssignment(db, actor, seasonId);
+    if (!existingAssignment) {
+      await assignResident({
+        db, actor, seasonId, occurredAt,
+        provisionStartingCash: false, forceNewResident: true
+      });
+    }
+    economicSubject = await requireEconomicSubject(db, actor, seasonId);
+    const base = { seasonId, ownerType: 'member', ownerId: economicSubject.ownerId };
+    accounts = {
+      cash: await ensureAccount(db, { ...base, code: 'resident-cash', name: 'Resident Cash', category: 'asset', statementGroup: 'cash' }),
+      capital: await ensureAccount(db, { ...base, code: 'contributed-capital', name: 'Resident Contributed Capital', category: 'equity', statementGroup: 'contribution' })
+    };
+  } else {
+    accounts = await ensureMemberAccounts(db, seasonId, actor.id);
+  }
   const treasury = await db.get("SELECT * FROM accounts WHERE season_id = ? AND owner_type = 'city' AND code = 'treasury-cash'", [seasonId]);
   if (!treasury) throw new Error('treasury_account_missing');
   if ((await assetBalance(db, treasury.id)) < amount) throw new Error('insufficient_treasury_funds');
@@ -171,8 +202,9 @@ export async function completeStartingAllocation({ db, env, actor, occurredAt = 
     name: 'Starting Allocation Expenses', category: 'expense', statementGroup: 'operating'
   });
 
-  const entryId = `entry:onboarding-start:${seasonId}:${actor.id}`;
-  const idempotencyKey = `onboarding-start:${seasonId}:${actor.id}`;
+  const economicId = economicSubject?.ownerId ?? actor.id;
+  const entryId = `entry:onboarding-start:${seasonId}:${economicId}`;
+  const idempotencyKey = `onboarding-start:${seasonId}:${economicId}`;
   const statements = [{
     sql: `INSERT INTO onboarding_progress
             (season_id, member_id, alias, path, alias_path_completed_at,
@@ -192,7 +224,7 @@ export async function completeStartingAllocation({ db, env, actor, occurredAt = 
             VALUES (?, ?, 0, 'onboarding-starting-allocation', ?, ?, 'transfer', ?, 'posted', ?, ?, ?, ?, ?)
             ON CONFLICT(idempotency_key) DO NOTHING`,
       params: [
-        `event:${idempotencyKey}`, seasonId, actor.id, idempotencyKey, amount,
+        `event:${idempotencyKey}`, seasonId, economicId, idempotencyKey, amount,
         entryId, policy.id, accounts.cash.id, treasury.id, occurredAt
       ]
     });
@@ -207,8 +239,8 @@ export async function completeStartingAllocation({ db, env, actor, occurredAt = 
     metadata: {
       actorId: actor.id,
       operation: 'onboarding_starting_allocation',
-      entityType: 'member',
-      entityId: actor.id,
+      entityType: economicSubject?.subjectResidentId ? 'resident' : 'member',
+      entityId: economicId,
       requestIdentity: idempotencyKey,
       policyVersionId: policy.id
     },
@@ -227,16 +259,18 @@ export async function completeStartingAllocation({ db, env, actor, occurredAt = 
 }
 
 export async function completeDayReview({ db, env, actor, occurredAt = nowIso() }) {
-  const { seasonId, season } = await context(db, env, actor);
+  const { seasonId, season, moneyScale } = await context(db, env, actor);
   const progress = await progressRow(db, seasonId, actor.id);
   if (!progress?.starting_allocation_completed_at) throw new Error('complete_starting_allocation_first');
   if (progress.day_review_completed_at) {
     if (!progress.day_review_snapshot_json) throw new Error('onboarding_review_missing');
     return getOnboarding({ db, env, actor });
   }
+  const economicSubject = await requireEconomicSubject(db, actor, seasonId);
+  const ownerId = economicSubject.ownerId;
   const accounts = await db.all(
     "SELECT id FROM accounts WHERE season_id = ? AND owner_type = 'member' AND owner_id = ?",
-    [seasonId, actor.id]
+    [seasonId, ownerId]
   );
   const ownerAccountIds = accounts.map((account) => account.id);
   const lines = await db.all(
@@ -253,7 +287,7 @@ export async function completeDayReview({ db, env, actor, occurredAt = nowIso() 
           WHERE a2.season_id = ? AND a2.owner_type = 'member' AND a2.owner_id = ?
         )
       ORDER BY je.occurred_at, je.id, jl.id`,
-    [seasonId, seasonId, actor.id]
+    [seasonId, seasonId, ownerId]
   );
   const period = { from: season.created_at, to: occurredAt };
   let statements = null;
@@ -264,10 +298,14 @@ export async function completeDayReview({ db, env, actor, occurredAt = nowIso() 
     if (error?.code !== 'ambiguous_cash_flow_entry') throw error;
     statementError = { code: error.code, entryId: error.entryId ?? null };
   }
-  const cash = await db.get("SELECT id FROM accounts WHERE season_id = ? AND owner_type = 'member' AND owner_id = ? AND code = 'member-cash'", [seasonId, actor.id]);
+  const cash = await db.get(
+    "SELECT id FROM accounts WHERE season_id = ? AND owner_type = 'member' AND owner_id = ? AND code = ?",
+    [seasonId, ownerId, subjectCashCode(economicSubject)]
+  );
   const clock = await db.get('SELECT last_completed_day FROM simulation_clock WHERE season_id = ?', [seasonId]);
   const snapshot = {
     capturedAt: occurredAt,
+    subjectResidentId: economicSubject.subjectResidentId,
     economyDay: clock?.last_completed_day ?? 0,
     availableCash: cash ? await assetBalance(db, cash.id) : 0,
     statements,
@@ -277,7 +315,7 @@ export async function completeDayReview({ db, env, actor, occurredAt = nowIso() 
     sql: `UPDATE onboarding_progress
             SET day_review_completed_at = ?, day_review_snapshot_json = ?, updated_at = ?
           WHERE season_id = ? AND member_id = ? AND day_review_completed_at IS NULL`,
-    params: [occurredAt, JSON.stringify(snapshot), occurredAt, seasonId, actor.id]
+    params: [occurredAt, JSON.stringify(onboardingSnapshotToOrbs(snapshot, moneyScale)), occurredAt, seasonId, actor.id]
   }]);
   return getOnboarding({ db, env, actor });
 }

@@ -1,41 +1,102 @@
-// Dedicated non-production Cloudflare resources for the NYC Economy Sandbox.
-// This file is intentionally separate from the root GitHub Pages application.
-// Synthetic identities are enabled only for a Vite development-mode evaluation;
-// deployment and production-mode builds never receive the synthetic bypass.
+// Dedicated Cloudflare resources for the NYC Economy Sandbox.
+// Development keeps its existing non-production resources. Production is a
+// separate, environment-driven configuration: no production credential or
+// production D1 identifier is hardcoded here, and no deployment is performed
+// by this file.
 
-const accountId = 'f25150f3dcbb3d8d5507672e8f0694e1';
-const databaseId = 'db10f037-4ee4-4c5d-ab01-18fea657e3a5';
-const databaseName = 'nyc-economy-sandbox-dev';
+const developmentAccountId = 'f25150f3dcbb3d8d5507672e8f0694e1';
+const developmentDatabaseId = 'db10f037-4ee4-4c5d-ab01-18fea657e3a5';
+const developmentDatabaseName = 'nyc-economy-sandbox-dev';
 
-export default ({ mode }) => ({
-  accountId,
-  worker: {
-    name: 'nyc-economy-sandbox-dev',
-    compatibilityDate: '2026-12-16',
-    entrypoint: './src/sandbox/worker.js',
-    assets: {
-      notFoundHandling: 'single-page-application',
-      runWorkerFirst: ['/api/sandbox/*']
-    },
-    triggers: [
-      { type: 'scheduled', schedule: '0 * * * *' }
-    ],
-    env: {
-      DB: {
-        type: 'd1',
-        id: databaseId,
-        name: databaseName,
-        // Local Vite development uses the dedicated remote development D1 by
-        // default. Set SANDBOX_REMOTE_D1=false for a persistent local-only D1.
-        dev: { remote: process.env.SANDBOX_REMOTE_D1 !== 'false' }
+function text(value) {
+  return { type: 'text', value: String(value ?? '') };
+}
+
+function secret() {
+  // Secret values are managed outside source control (for example with the
+  // Cloudflare CLI). Declaring the binding does not put a secret in this file.
+  return { type: 'secret' };
+}
+
+function developmentConfig(mode) {
+  return {
+    accountId: developmentAccountId,
+    worker: {
+      name: 'nyc-economy-sandbox-dev',
+      compatibilityDate: '2026-12-16',
+      entrypoint: './src/sandbox/worker.js',
+      assets: {
+        notFoundHandling: 'single-page-application',
+        runWorkerFirst: ['/api/sandbox/*']
       },
-      ENVIRONMENT: { type: 'text', value: 'development' },
-      SANDBOX_RUNTIME: { type: 'text', value: 'development' },
-      SANDBOX_SEASON_ID: { type: 'text', value: 'season-dev-1' },
-      SANDBOX_MAX_CATCH_UP_DAYS: { type: 'text', value: '30' },
-      ...(mode === 'development'
-        ? { SANDBOX_ALLOW_SYNTHETIC: { type: 'text', value: 'true' } }
-        : {})
+      triggers: [
+        { type: 'scheduled', schedule: '0 * * * *' }
+      ],
+      env: {
+        DB: {
+          type: 'd1',
+          id: developmentDatabaseId,
+          name: developmentDatabaseName,
+          // Local Vite development uses the dedicated remote development D1 by
+          // default. Set SANDBOX_REMOTE_D1=false for a persistent local-only D1.
+          dev: { remote: process.env.SANDBOX_REMOTE_D1 !== 'false' }
+        },
+        ENVIRONMENT: text('development'),
+        SANDBOX_RUNTIME: text('development'),
+        SANDBOX_SEASON_ID: text('season-dev-1'),
+        SANDBOX_MAX_CATCH_UP_DAYS: text('30'),
+        ...(mode === 'development'
+          ? { SANDBOX_ALLOW_SYNTHETIC: text('true') }
+          : {})
+      }
     }
-  }
-});
+  };
+}
+
+function productionConfig() {
+  const databaseId = String(process.env.SANDBOX_PRODUCTION_DATABASE_ID ?? '').trim();
+  const databaseName = String(process.env.SANDBOX_PRODUCTION_DATABASE_NAME ?? 'nyc-economy-sandbox-production').trim();
+  const seasonId = String(process.env.SANDBOX_SEASON_ID ?? '').trim();
+
+  return {
+    // Empty values deliberately do not fall back to the development account or
+    // database. A production deployment must supply its own resource IDs; an
+    // incomplete binding fails closed in the Worker instead of writing to dev.
+    accountId: String(process.env.SANDBOX_PRODUCTION_ACCOUNT_ID ?? '').trim(),
+    worker: {
+      name: String(process.env.SANDBOX_PRODUCTION_WORKER_NAME ?? 'nyc-economy-sandbox-production').trim(),
+      compatibilityDate: String(process.env.SANDBOX_COMPATIBILITY_DATE ?? '2026-12-16').trim(),
+      entrypoint: './src/sandbox/worker.js',
+      assets: {
+        notFoundHandling: 'single-page-application',
+        runWorkerFirst: ['/api/sandbox/*']
+      },
+      triggers: [
+        { type: 'scheduled', schedule: String(process.env.SANDBOX_CRON_SCHEDULE ?? '0 * * * *').trim() }
+      ],
+      env: {
+        ...(databaseId
+          ? { DB: { type: 'd1', id: databaseId, name: databaseName } }
+          : {}),
+        ENVIRONMENT: text('production'),
+        SANDBOX_RUNTIME: text('production'),
+        ...(seasonId ? { SANDBOX_SEASON_ID: text(seasonId) } : {}),
+        SANDBOX_MAX_CATCH_UP_DAYS: text(process.env.SANDBOX_MAX_CATCH_UP_DAYS ?? '30'),
+        APP_BASE_URL: text(process.env.APP_BASE_URL),
+        // test/console providers are never valid production configuration;
+        // production email is intentionally restricted to the Resend path.
+        EMAIL_PROVIDER: text('resend'),
+        EMAIL_FROM: text(process.env.EMAIL_FROM),
+        TURNSTILE_SITE_KEY: text(process.env.TURNSTILE_SITE_KEY),
+        TURNSTILE_REQUIRED: text('true'),
+        // These are external secret bindings, not source-controlled values.
+        TURNSTILE_SECRET_KEY: secret(),
+        RESEND_API_KEY: secret()
+      }
+    }
+  };
+}
+
+export default ({ mode }) => mode === 'production'
+  ? productionConfig()
+  : developmentConfig(mode);

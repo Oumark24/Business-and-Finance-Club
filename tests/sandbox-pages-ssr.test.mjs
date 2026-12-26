@@ -40,6 +40,7 @@ const ready = (async () => {
     OnboardingFlow: '/src/sandbox/features/onboarding/OnboardingFlow.svelte',
     FinancesPage: '/src/sandbox/pages/FinancesPage.svelte',
     MarketPage: '/src/sandbox/pages/MarketPage.svelte',
+    ProfilePage: '/src/sandbox/pages/ProfilePage.svelte',
     TransactionReview: '/src/sandbox/components/TransactionReview.svelte',
     ResearchPage: '/src/sandbox/pages/ResearchPage.svelte',
     StewardRoomPage: '/src/sandbox/pages/StewardRoomPage.svelte'
@@ -135,6 +136,17 @@ test('finances page renders its heading and loading live region', async () => {
   const status = doc.querySelector('[role="status"]');
   assert.ok(status, 'loading must use a live region');
   assert.match(status.textContent, /Loading your finances/);
+});
+
+test('profile page renders the current member identity without exposing another member', async () => {
+  await ready;
+  const doc = renderIntoDocument(components.ProfilePage, {
+    identity: { ...MEMBER, membershipStatus: 'active' }
+  });
+  assert.equal(doc.querySelector('h2#profile-heading')?.textContent, 'My Profile');
+  assert.match(doc.body.textContent, /Ada \(test\)/);
+  assert.match(doc.body.textContent, /active/);
+  assert.doesNotMatch(doc.body.textContent, /Grace \(test\)/);
 });
 
 test('market page exposes a focusable heading, labelled create form, and loading status', async () => {

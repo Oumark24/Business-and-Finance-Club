@@ -6,7 +6,9 @@
 
 import { buildStatements } from '../domain/statements.js';
 import { validateCaseNote, validateComment } from '../domain/research.js';
+import { noteSnapshotToOrbs, stewardDetailToOrbs } from '../domain/evidence-money.js';
 import { getEconomyPulse } from './pulse.js';
+import { getMoneyScale } from './money-scale.js';
 import { loadPrivacyContext, opaqueReferenceHandle, pseudonymizeLedgerLines, sanitizeClubValue } from './privacy.js';
 
 function nowIso() {
@@ -30,7 +32,7 @@ async function requireMember(db, seasonId, memberId) {
   if (!membership) throw new Error('forbidden: author is not an active club member');
 }
 
-async function captureReference(db, { seasonId, authorId, reference, period, occurredAt, env, privacyContext }) {
+async function captureReference(db, { seasonId, authorId, reference, period, occurredAt, env, privacyContext, moneyScale }) {
   const base = { type: reference.type, id: reference.id, capturedAt: occurredAt };
   if (reference.type === 'venture') {
     const venture = await db.get('SELECT * FROM ventures WHERE id = ? AND season_id = ?', [
@@ -47,7 +49,7 @@ async function captureReference(db, { seasonId, authorId, reference, period, occ
     );
     return {
       ...base,
-      snapshot: {
+      snapshot: noteSnapshotToOrbs({
         venture: {
           id: venture.id,
           name: venture.name,
@@ -63,7 +65,7 @@ async function captureReference(db, { seasonId, authorId, reference, period, occ
           alias: owner.alias ?? 'member',
           share: owner.share
         }))
-      }
+      }, 'venture', moneyScale)
     };
   }
   if (reference.type === 'transaction') {
@@ -93,12 +95,12 @@ async function captureReference(db, { seasonId, authorId, reference, period, occ
     }
     return {
       ...base,
-      snapshot: {
+      snapshot: noteSnapshotToOrbs({
         entry: sanitizeClubValue(entry, privacyContext),
         // Club-wide snapshots never retain raw member or member-account IDs,
         // including the author's own rows.
         lines: pseudonymizeLedgerLines(lines, null, privacyContext)
-      }
+      }, 'transaction', moneyScale)
     };
   }
   if (reference.type === 'statement') {
@@ -134,7 +136,7 @@ async function captureReference(db, { seasonId, authorId, reference, period, occ
       if (error?.code !== 'ambiguous_cash_flow_entry') throw error;
       statementError = { code: error.code, entryId: error.entryId ?? null };
     }
-    return { ...base, snapshot: { period, statements, statementError } };
+    return { ...base, snapshot: noteSnapshotToOrbs({ period, statements, statementError }, 'statement', moneyScale) };
   }
   // indicator: capture the aggregate Economy Pulse at save time, scoped to
   // the note's period when one is set.
@@ -143,7 +145,7 @@ async function captureReference(db, { seasonId, authorId, reference, period, occ
     to: period?.to ?? null,
     seasonId
   });
-  return { ...base, snapshot: { pulse } };
+  return { ...base, snapshot: noteSnapshotToOrbs({ pulse }, 'indicator', moneyScale) };
 }
 
 export async function saveCaseNote({
@@ -160,12 +162,13 @@ export async function saveCaseNote({
   const model = validateCaseNote({ template, period, references, body });
   await requireMember(db, seasonId, authorId);
   const privacyContext = await loadPrivacyContext(db, seasonId);
+  const moneyScale = await getMoneyScale(db, seasonId);
 
   const noteId = crypto.randomUUID();
   const captured = [];
   for (const reference of model.references) {
     captured.push(
-      await captureReference(db, { seasonId, authorId, reference, period: model.period, occurredAt, env, privacyContext })
+      await captureReference(db, { seasonId, authorId, reference, period: model.period, occurredAt, env, privacyContext, moneyScale })
     );
   }
 
@@ -247,10 +250,12 @@ export async function addComment({ db, noteId, authorId, body, seasonId, occurre
 }
 
 export async function recordStewardAction({ db, seasonId, actorId, action, detail = {}, occurredAt = nowIso() }) {
+  const moneyScale = await getMoneyScale(db, seasonId);
+  const presentedDetail = stewardDetailToOrbs(detail, moneyScale);
   await db.batch([
     {
       sql: 'INSERT INTO steward_actions (id, season_id, actor_id, action, detail_json, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      params: [crypto.randomUUID(), seasonId, actorId, action, JSON.stringify(detail), occurredAt]
+      params: [crypto.randomUUID(), seasonId, actorId, action, JSON.stringify(presentedDetail), occurredAt]
     }
   ]);
 }

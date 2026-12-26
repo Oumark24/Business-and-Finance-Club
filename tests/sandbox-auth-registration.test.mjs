@@ -15,7 +15,7 @@ const NEW_MEMBER = {
   passwordConfirmation: 'NewMemberPassword123!'
 };
 
-test('successful registration creates a member (never a privileged role) and sends verification email', async (t) => {
+test('successful registration creates an account without school membership and sends verification email', async (t) => {
   const { db, env } = await createAuthContext(t);
   const result = await callApi(env, '/api/sandbox/auth/register', {
     method: 'POST',
@@ -33,9 +33,10 @@ test('successful registration creates a member (never a privileged role) and sen
   assert.ok(member.password_hash.startsWith('pbkdf2$sha256$'));
   assert.ok(!member.password_hash.includes(NEW_MEMBER.password), 'password must never be stored in plaintext');
 
-  const membership = db.get('SELECT * FROM memberships WHERE member_id = ?', [result.body.memberId]);
-  assert.equal(membership.role, 'member', 'client cannot choose a role');
-  assert.equal(membership.status, 'active');
+  const memberships = db.all('SELECT * FROM memberships WHERE member_id = ?', [result.body.memberId]);
+  assert.equal(memberships.length, 0, 'registration must not create a school membership');
+  assert.equal(result.body.membershipRequired, true);
+  assert.equal(result.body.membershipStatus, 'none');
 
   const message = lastOutboxMessage(env, 'newmember@test.local');
   assert.match(message.subject, /Verify/);
@@ -145,16 +146,16 @@ test('repeated registration with the same Idempotency-Key does not duplicate the
   assert.equal(count.n, 1);
 });
 
-test('registration fails closed when no season is active', async (t) => {
+test('registration does not require an active season or create a membership', async (t) => {
   const { db, env } = await createAuthContext(t);
   db.sqlite.exec("UPDATE seasons SET status = 'closed' WHERE id = 'season-1'");
   const result = await callApi(env, '/api/sandbox/auth/register', {
     method: 'POST',
     body: NEW_MEMBER
   });
-  // SANDBOX_SEASON_ID pins season-1, which is no longer active.
-  assert.equal(result.status, 503);
-  assert.equal(result.body.error, 'no_active_season');
+  assert.equal(result.status, 201);
+  assert.equal(result.body.membershipRequired, true);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM memberships WHERE member_id = ?', [result.body.memberId]).n, 0);
 });
 
 test('resend-verification sends a fresh token and invalidates the previous one', async (t) => {

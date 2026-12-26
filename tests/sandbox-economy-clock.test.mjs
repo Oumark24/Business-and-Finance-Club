@@ -36,12 +36,15 @@ async function postOpeningEntries(db, { openingSupply, memberCash }) {
   });
 }
 
-function createEconomyDb(t, { wage = 100, livingCost = 50, memberCash = 1000, openingSupply = 2000 } = {}) {
+function createEconomyDb(t, { wage = 100, livingCost = 50, memberCash = 1000, openingSupply = 2000, daysPerRealDay } = {}) {
   const db = createNodeSqliteDb({
     migrations: ['0001_sandbox_core.sql', '0002_sandbox_economy.sql', '0008_sandbox_engine_reliability.sql']
   });
+  const clockConfig = daysPerRealDay === undefined
+    ? { dayLengthHours: 24 }
+    : { dayLengthHours: 24 / daysPerRealDay, daysPerRealDay };
   const policyConfig = JSON.stringify({
-    dayLengthHours: 24,
+    ...clockConfig,
     paths: { earner: { wage, livingCost, rent: 0, tax: 0 } }
   });
   db.sqlite.exec(`
@@ -99,8 +102,62 @@ test('dueSimulationDays returns ordered contiguous UTC periods without skipping'
   assert.equal(days[0].startUtc, iso(T0));
   assert.equal(days[2].endUtc, iso(T0 + 3 * DAY_MS));
 
-  const noneDue = dueSimulationDays({ nowUtc: iso(T0 + DAY_MS - 1), lastCompletedAt: iso(T0) });
+  const noneDue = dueSimulationDays({
+    nowUtc: iso(T0 + DAY_MS - 1),
+    lastCompletedAt: iso(T0),
+    dayLengthHours: 24
+  });
   assert.equal(noneDue.length, 0);
+});
+
+test('dueSimulationDays defaults to exact 3.5 simulated days per real day', () => {
+  const oneRealDay = dueSimulationDays({ nowUtc: iso(T0 + DAY_MS), lastCompletedAt: iso(T0) });
+  assert.equal(oneRealDay.length, 3);
+
+  const twoRealDays = dueSimulationDays({
+    nowUtc: iso(T0 + 2 * DAY_MS),
+    lastCompletedAt: iso(T0),
+    daysPerRealDay: 3.5
+  });
+  assert.equal(twoRealDays.length, 7);
+  assert.equal(twoRealDays[6].endUtc, iso(T0 + 2 * DAY_MS), 'seven periods total exactly two real days');
+  for (let index = 1; index < twoRealDays.length; index += 1) {
+    assert.equal(twoRealDays[index].startUtc, twoRealDays[index - 1].endUtc);
+  }
+
+  const bounded = dueSimulationDays({
+    nowUtc: iso(T0 + 2 * DAY_MS),
+    lastCompletedAt: iso(T0),
+    daysPerRealDay: 3.5,
+    maxDays: 3
+  });
+  assert.deepEqual(bounded, twoRealDays.slice(0, 3), 'bounded catch-up uses the same period boundaries');
+
+  const firstBoundaryMs = 24685714; // exact boundary is 24685714.285... ms
+  assert.equal(dueSimulationDays({
+    nowUtc: iso(T0 + firstBoundaryMs),
+    lastCompletedAt: iso(T0),
+    daysPerRealDay: 3.5
+  }).length, 0, 'a fractional boundary is not completed early');
+  assert.equal(dueSimulationDays({
+    nowUtc: iso(T0 + firstBoundaryMs + 1),
+    lastCompletedAt: iso(T0),
+    daysPerRealDay: 3.5
+  }).length, 1);
+
+  const legacy = dueSimulationDays({
+    nowUtc: iso(T0 + DAY_MS),
+    lastCompletedAt: iso(T0),
+    dayLengthHours: 24
+  });
+  assert.equal(legacy.length, 1, 'an explicit legacy policy is not silently accelerated');
+  const fractionalLegacy = dueSimulationDays({
+    nowUtc: iso(T0 + DAY_MS),
+    lastCompletedAt: iso(T0),
+    dayLengthHours: 1 / 3,
+    maxDays: 1
+  });
+  assert.equal(fractionalLegacy[0].endUtc, iso(T0 + 1200000), 'legacy fractional periods keep their original math');
 });
 
 test('dueSimulationDays uses UTC storage across New York DST transitions', () => {
@@ -191,6 +248,44 @@ test('runScheduledTick catches up fourteen missed days exactly once', async (t) 
   assert.equal(again.daysProcessed, 0);
   assert.equal(count(db, 'engine_events'), 28);
   assert.equal(count(db, 'journal_entries'), 30);
+});
+
+test('3.5x catch-up is bounded and idempotent across clock replay', async (t) => {
+  const db = await createReadyDb(t, { daysPerRealDay: 3.5 });
+  const nowUtc = iso(T0 + 2 * DAY_MS);
+  const first = await runScheduledTick({ db, nowUtc, maxDaysPerTick: 3 });
+  assert.equal(first.daysProcessed, 3);
+  const second = await runScheduledTick({ db, nowUtc, maxDaysPerTick: 4 });
+  assert.equal(second.daysProcessed, 4);
+
+  const clock = db.all('SELECT * FROM simulation_clock WHERE season_id = ?', ['season-1'])[0];
+  assert.equal(clock.last_completed_day, 7);
+  assert.equal(clock.last_completed_at, nowUtc);
+  assert.deepEqual(
+    db.all('SELECT day FROM engine_runs ORDER BY day').map((row) => row.day),
+    Array.from({ length: 7 }, (_, index) => index + 1)
+  );
+
+  const entries = count(db, 'journal_entries');
+  const events = count(db, 'engine_events');
+  const replay = await runScheduledTick({ db, nowUtc });
+  assert.equal(replay.daysProcessed, 0);
+  assert.equal(count(db, 'journal_entries'), entries);
+  assert.equal(count(db, 'engine_events'), events);
+
+  // Replaying from the original anchor must reconstruct the same fractional
+  // period boundaries and reconcile completed runs without posting again.
+  db.sqlite.exec(
+    "UPDATE simulation_clock SET last_completed_day = 0, last_completed_at = '2026-12-19T00:00:00.000Z' WHERE season_id = 'season-1'"
+  );
+  const lostClockReplay = await runScheduledTick({ db, nowUtc });
+  assert.equal(lostClockReplay.daysProcessed, 7);
+  assert.equal(count(db, 'journal_entries'), entries);
+  assert.equal(count(db, 'engine_events'), events);
+  assert.equal(count(db, 'engine_runs'), 7);
+  const repairedClock = db.all('SELECT * FROM simulation_clock WHERE season_id = ?', ['season-1'])[0];
+  assert.equal(repairedClock.last_completed_day, 7);
+  assert.equal(repairedClock.last_completed_at, nowUtc);
 });
 
 test('replaying a completed day after a lost clock update posts no duplicates', async (t) => {

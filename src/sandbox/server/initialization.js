@@ -1,10 +1,21 @@
 // Idempotent, server-side bootstrap for a fresh sandbox season.
 // Existing seasons, policies, clocks, and journal rows are never reset.
 
-import { assertOrbAmount } from '../domain/money.js';
+import { assertOrbAmount, assertStorageOrbAmount, parseOrbAmount } from '../domain/money.js';
+import { orbInputToStorage } from '../domain/money-conversion.js';
+import { DEFAULT_DAYS_PER_REAL_DAY } from '../domain/economy-clock.js';
+import { normalizeSchoolCode } from '../domain/schools.js';
 import { postJournalEntry } from './ledger-service.js';
+import { getMoneyScale } from './money-scale.js';
+import { ensureSchoolTenant } from './tenant-service.js';
 
 const PATH_NAMES = ['earner', 'operator', 'investor'];
+export const DEFAULT_RESIDENT_LIMIT_ORBS = 1000;
+export const DEFAULT_BUSINESS_LIMIT_ORBS = 5000;
+// Newly initialized economies opt into funded simulated demand. The
+// normalizeEconomyConfig helper retains its legacy false default for callers
+// that use it independently; initializeEconomy supplies the new default below.
+export const DEFAULT_BASELINE_DEMAND_ENABLED = true;
 
 // Illustrative first-season defaults required by the blueprint's configurable
 // starting-path model. Seasons may replace every value through policy; these
@@ -28,35 +39,109 @@ function timestamp(value, field) {
   return new Date(ms).toISOString();
 }
 
-function pathConfig(input = {}, name, useDefaults = false) {
-  const source = useDefaults ? DEFAULT_PATH_CONFIG[name] : input;
+function pathConfig(input = {}, name, useDefaults = false, defaultScale = 1) {
+  // Explicit path values have already been converted to storage units by the
+  // caller. Default values, including fallbacks for a partially supplied path,
+  // are still whole-Orb configuration constants and must be converted too.
+  // Mixing those two representations is what caused partial-policy undercharges.
+  const source = useDefaults ? DEFAULT_PATH_CONFIG[name] : (input ?? {});
   const result = {};
   for (const key of ['startingCash', 'wage', 'livingCost', 'rent', 'tax']) {
+    const hasExplicitValue = source[key] !== undefined && source[key] !== null;
     const fallback = key === 'startingCash' ? DEFAULT_PATH_CONFIG[name].startingCash : 0;
-    result[key] = assertOrbAmount(source[key] ?? fallback);
+    const value = hasExplicitValue ? source[key] : fallback;
+    const comesFromDefault = useDefaults || !hasExplicitValue;
+    result[key] = comesFromDefault && defaultScale === 100
+      ? parseOrbAmount(value)
+      : assertStorageOrbAmount(value);
   }
   return result;
 }
 
-export function normalizeEconomyConfig({ dayLengthHours = 24, paths = {}, baselineDemandEnabled = false } = {}) {
-  if (baselineDemandEnabled === true) {
-    throw new RangeError('baselineDemandEnabled=true is not supported: City Market baseline demand is not implemented');
+export function normalizeEconomyConfig(input = {}, { defaultScale = 1, inputMoneyScale = 'orbs' } = {}) {
+  if (!['orbs', 'storage'].includes(inputMoneyScale)) throw new RangeError(`Unknown input money scale: ${String(inputMoneyScale)}`);
+  const storageInput = inputMoneyScale === 'orbs' ? orbInputToStorage(input, defaultScale) : input;
+  const {
+    dayLengthHours, daysPerRealDay, paths = {}, baselineDemandEnabled = false, closureImpact,
+    loanAprBps = 500, maxResidentLoan, maxBusinessLoan,
+    monetaryPolicyIntervalDays = 30, inflationThresholdBps = 500,
+    slowdownThresholdBps = -500, rateStepBps = 100, supplyStepBps = 100,
+    minLoanAprBps = 0, maxLoanAprBps = 2500
+  } = storageInput;
+  if (!Number.isSafeInteger(loanAprBps) || loanAprBps < 0 || loanAprBps > 10000) {
+    throw new RangeError('loanAprBps must be an integer between 0 and 10000');
+  }
+  const integerConfig = {
+    monetaryPolicyIntervalDays, inflationThresholdBps, slowdownThresholdBps,
+    rateStepBps, supplyStepBps, minLoanAprBps, maxLoanAprBps
+  };
+  for (const [key, value] of Object.entries(integerConfig)) {
+    if (!Number.isSafeInteger(value)) throw new RangeError(`${key} must be an integer`);
+  }
+  if (monetaryPolicyIntervalDays <= 0 || rateStepBps <= 0 || supplyStepBps < 0 ||
+      minLoanAprBps < 0 || maxLoanAprBps > 10000 || minLoanAprBps > maxLoanAprBps ||
+      loanAprBps < minLoanAprBps || loanAprBps > maxLoanAprBps) {
+    throw new RangeError('Invalid monetary policy bounds or steps');
+  }
+  const monetaryConfig = { ...integerConfig };
+  const policyMoney = (value, fallback) => {
+    const explicit = value !== undefined && value !== null;
+    const selected = explicit ? value : fallback;
+    return !explicit && defaultScale === 100 ? parseOrbAmount(selected) : assertStorageOrbAmount(selected);
+  };
+  const normalizedMaxResidentLoan = policyMoney(maxResidentLoan, DEFAULT_RESIDENT_LIMIT_ORBS);
+  const normalizedMaxBusinessLoan = policyMoney(maxBusinessLoan, DEFAULT_BUSINESS_LIMIT_ORBS);
+  if (normalizedMaxResidentLoan <= 0 || normalizedMaxBusinessLoan <= 0) {
+    throw new RangeError('Borrowing limits must be positive');
   }
   if (typeof baselineDemandEnabled !== 'boolean') {
     throw new TypeError('baselineDemandEnabled must be a boolean');
   }
-  if (!Number.isFinite(dayLengthHours) || dayLengthHours <= 0) {
+  if (closureImpact !== undefined && closureImpact !== null &&
+      (typeof closureImpact !== 'object' || Array.isArray(closureImpact))) {
+    throw new TypeError('closureImpact must be an object');
+  }
+  const normalizedClosureImpact = closureImpact ?? null;
+  const hasLegacyDayLength = dayLengthHours !== undefined;
+  const hasContinuousRate = daysPerRealDay !== undefined;
+  if (hasLegacyDayLength && !hasContinuousRate &&
+      (!Number.isFinite(dayLengthHours) || dayLengthHours <= 0)) {
     throw new RangeError('dayLengthHours must be a positive number');
+  }
+  if (hasContinuousRate && (!Number.isFinite(daysPerRealDay) || daysPerRealDay <= 0)) {
+    throw new RangeError('daysPerRealDay must be a positive number');
   }
   const normalizedPaths = {};
   const hasExplicitPaths = Boolean(paths && Object.keys(paths).length > 0);
   for (const name of PATH_NAMES) {
-    normalizedPaths[name] = pathConfig(paths?.[name], name, !hasExplicitPaths);
+    normalizedPaths[name] = pathConfig(paths?.[name], name, !hasExplicitPaths, defaultScale);
   }
+  // Keep the original dayLengthHours field as a compatibility projection for
+  // continuous policies, but retain the exact rate for the scheduler. A policy
+  // that explicitly supplies only dayLengthHours remains a legacy fixed policy.
+  if (hasLegacyDayLength && !hasContinuousRate) {
+    return {
+      dayLengthHours,
+      paths: normalizedPaths,
+      baselineDemandEnabled: Boolean(baselineDemandEnabled),
+      ...(normalizedClosureImpact ? { closureImpact: normalizedClosureImpact } : {}),
+      loanAprBps,
+      maxResidentLoan: normalizedMaxResidentLoan,
+      maxBusinessLoan: normalizedMaxBusinessLoan,
+      ...monetaryConfig
+    };
+  }
+  const continuousRate = hasContinuousRate ? daysPerRealDay : DEFAULT_DAYS_PER_REAL_DAY;
   return {
-    dayLengthHours,
+    dayLengthHours: 24 / continuousRate,
+    daysPerRealDay: continuousRate,
     paths: normalizedPaths,
-    baselineDemandEnabled: Boolean(baselineDemandEnabled)
+    baselineDemandEnabled: Boolean(baselineDemandEnabled),
+    ...(normalizedClosureImpact ? { closureImpact: normalizedClosureImpact } : {}),
+    loanAprBps,
+    maxResidentLoan: normalizedMaxResidentLoan,
+    maxBusinessLoan: normalizedMaxBusinessLoan,
+    ...monetaryConfig
   };
 }
 
@@ -76,16 +161,33 @@ export async function initializeEconomy({
   seasonId,
   name = 'NYC Economy Sandbox',
   openingSupply = 0,
-  dayLengthHours = 24,
+  accessCode = null,
+  dayLengthHours,
+  daysPerRealDay,
   paths = {},
-  baselineDemandEnabled = false,
+  baselineDemandEnabled = DEFAULT_BASELINE_DEMAND_ENABLED,
+  closureImpact,
+  loanAprBps = 500,
+  maxResidentLoan,
+  maxBusinessLoan,
+  monetaryPolicy = {},
   nowUtc = new Date().toISOString()
 }) {
   requiredString(seasonId, 'seasonId');
   requiredString(name, 'name');
-  const opening = assertOrbAmount(openingSupply);
+  const normalizedAccessCode = accessCode === null || accessCode === undefined ? null : normalizeSchoolCode(accessCode);
+  const moneyScale = await getMoneyScale(db, seasonId);
+  const storageInput = orbInputToStorage({ openingSupply, paths, maxResidentLoan, maxBusinessLoan }, moneyScale);
+  const opening = assertOrbAmount(storageInput.openingSupply);
   const anchor = timestamp(nowUtc, 'nowUtc');
-  const config = normalizeEconomyConfig({ dayLengthHours, paths, baselineDemandEnabled });
+  const config = normalizeEconomyConfig(
+    {
+      dayLengthHours, daysPerRealDay, paths: storageInput.paths, baselineDemandEnabled, closureImpact,
+      loanAprBps, maxResidentLoan: storageInput.maxResidentLoan,
+      maxBusinessLoan: storageInput.maxBusinessLoan, ...monetaryPolicy
+    },
+    { defaultScale: moneyScale, inputMoneyScale: 'storage' }
+  );
   const existingSeason = await db.get('SELECT * FROM seasons WHERE id = ?', [seasonId]);
   if (existingSeason && existingSeason.opening_supply !== opening) {
     throw new Error('season_opening_supply_conflict');
@@ -136,6 +238,19 @@ export async function initializeEconomy({
     }
   ]);
 
+  if (normalizedAccessCode) {
+    const seasonSchema = await db.get("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'seasons'");
+    if (!seasonSchema?.sql?.includes('access_code')) throw new Error('school_code_schema_not_available');
+    const existing = await db.get('SELECT access_code FROM seasons WHERE id = ?', [seasonId]);
+    if (existing?.access_code && existing.access_code !== normalizedAccessCode) {
+      throw new Error('season_access_code_conflict');
+    }
+    await db.batch([{
+      sql: 'UPDATE seasons SET access_code = ? WHERE id = ? AND access_code IS NULL',
+      params: [normalizedAccessCode, seasonId]
+    }]);
+  }
+  await ensureSchoolTenant(db, { seasonId, name, status: 'active', createdAt: anchor, accessCode: normalizedAccessCode });
   const season = await db.get('SELECT * FROM seasons WHERE id = ?', [seasonId]);
   const policy = await db.get('SELECT * FROM policy_versions WHERE season_id = ? AND version = 1', [seasonId]);
   let clock = await db.get('SELECT * FROM simulation_clock WHERE season_id = ?', [seasonId]);

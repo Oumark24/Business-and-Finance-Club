@@ -2,9 +2,11 @@
 // The journal and balance_cache remain the balance source of truth; engine
 // events provide the audited issuance/destruction side of the supply identity.
 
-import { assertOrbAmount } from '../domain/money.js';
+import { stewardDetailToOrbs } from '../domain/evidence-money.js';
+import { orbAmountToStorage } from '../domain/money-conversion.js';
 import { requireActiveMembership } from './authorization.js';
 import { postJournalEntry } from './ledger-service.js';
+import { getMoneyScale } from './money-scale.js';
 
 const OPENING_RULE = 'opening-issuance';
 
@@ -94,18 +96,23 @@ export async function postOrbSupplyAdjustment({
   idempotencyKey,
   occurredAt,
   day = 0,
-  policyVersionId
+  policyVersionId,
+  inputMoneyScale = 'orbs',
+  internal = false
 }) {
   requiredString(seasonId, 'seasonId');
   requiredString(idempotencyKey, 'idempotencyKey');
   requiredString(occurredAt, 'occurredAt');
+  const moneyScale = await getMoneyScale(db, seasonId);
   if (!Number.isSafeInteger(day) || day < 0) throw new RangeError('day must be a nonnegative integer');
-  const quantity = assertOrbAmount(amount, { allowZero: false });
+  const quantity = orbAmountToStorage(amount, moneyScale, { inputMoneyScale, allowZero: false });
   if (type !== 'issuance' && type !== 'destruction') {
     throw new RangeError('type must be issuance or destruction');
   }
-  const membership = await requireActiveMembership(db, actor, seasonId);
-  if (!membership || !['steward', 'teacher', 'admin'].includes(membership.role)) {
+  const membership = internal
+    ? { member_id: actor?.id ?? 'system', role: 'steward' }
+    : await requireActiveMembership(db, actor, seasonId);
+  if (!internal && (!membership || !['steward', 'teacher', 'admin'].includes(membership.role))) {
     const error = new Error('forbidden');
     error.status = 403;
     throw error;
@@ -116,6 +123,10 @@ export async function postOrbSupplyAdjustment({
     ? await db.get('SELECT * FROM policy_versions WHERE id = ? AND season_id = ?', [policyVersionId, seasonId])
     : await activePolicy(db, seasonId);
   if (!policy) throw new Error(`No active policy for season ${seasonId}`);
+  const presentedDetail = stewardDetailToOrbs(
+    { amount: quantity, policyVersionId: policy.id, day },
+    moneyScale
+  );
 
   if (type === 'destruction') {
     const cache = await db.get('SELECT debit_total, credit_total FROM balance_cache WHERE account_id = ?', [
@@ -172,7 +183,7 @@ export async function postOrbSupplyAdjustment({
       seasonId,
       membership.member_id,
       type === 'issuance' ? 'orb_issuance' : 'orb_destruction',
-      JSON.stringify({ amount: quantity, policyVersionId: policy.id, day }),
+      JSON.stringify(presentedDetail),
       occurredAt
     ]
   };
@@ -217,7 +228,7 @@ export async function postOrbSupplyAdjustment({
       error.status = 409;
       throw error;
     }
-    const expectedDetail = JSON.stringify({ amount: quantity, policyVersionId: policy.id, day });
+    const expectedDetail = JSON.stringify(presentedDetail);
     const existingAudit = await db.get('SELECT * FROM steward_actions WHERE id = ?', [auditId]);
     if (existingAudit && (existingAudit.action !== (type === 'issuance' ? 'orb_issuance' : 'orb_destruction') || existingAudit.detail_json !== expectedDetail)) {
       const error = new Error('idempotency_conflict');
