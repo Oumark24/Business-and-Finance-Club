@@ -88,6 +88,8 @@ export const CANONICAL_PAYLOAD_MONEY_PATHS = [
   ['interest'],
   ['loanAmount'],
   ['payment'],
+  ['capital'],
+  ['earnings'],
   ['debt'],
   ['lines', '*', 'debit'],
   ['lines', '*', 'credit'],

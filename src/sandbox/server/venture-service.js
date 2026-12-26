@@ -395,6 +395,24 @@ export async function recordRestock({
   const moneyScale = await getMoneyScale(db, venture.season_id);
   const quantity = orbAmountToStorage(amount, moneyScale, { inputMoneyScale, allowZero: false });
   const accounts = await ventureAccounts(db, venture.season_id, ventureId);
+  const hasBasisColumn = await hasColumn(db, 'ventures', 'inventory_unit_cost');
+  const inventoryValue = await availableCash(db, accounts.inventory.id);
+  let basisStatement = null;
+  if (hasBasisColumn) {
+    if (venture.unit_cost <= 0) throw new RangeError('Restock requires a positive unit cost');
+    if (inventoryValue === 0) {
+      basisStatement = {
+        sql: 'UPDATE ventures SET inventory_unit_cost = ? WHERE id = ?',
+        params: [venture.unit_cost, ventureId]
+      };
+    } else {
+      const basis = venture.inventory_unit_cost;
+      if (basis === null || basis <= 0) throw new Error('Inventory has no positive recorded cost basis');
+      if (venture.unit_cost !== basis) {
+        throw new RangeError('Inventory cost basis conflict; sell existing inventory before restocking at a new unit cost');
+      }
+    }
+  }
 
   const entry = {
     id: `entry:${idempotencyKey}`,
@@ -427,7 +445,7 @@ export async function recordRestock({
   if ((await availableCash(db, accounts.cash.id)) < quantity) {
     throw new RangeError('Insufficient venture cash for restock');
   }
-  const additionalStatements = [];
+  const additionalStatements = basisStatement ? [basisStatement] : [];
   if (await hasTable(db, 'venture_restocks')) {
     additionalStatements.push({
       sql: `INSERT INTO venture_restocks
@@ -530,13 +548,22 @@ export async function recordSale({
     throw new RangeError('quantity must be a positive integer');
   }
   const amount = assertOrbAmount(quantity * venture.price, { allowZero: false });
-  const cogs = assertOrbAmount(quantity * venture.unit_cost);
   const actorId = internal ? 'system' : actor.id;
   const buyerType = internal ? 'market' : 'member';
   const buyerLabel = internal ? (buyer.label ?? 'shared market') : actor.id;
 
   const accounts = await ventureAccounts(db, venture.season_id, ventureId);
   const { cash: ventureCash, revenue: ventureRevenue, cogs: ventureCogs, inventory: ventureInventory } = accounts;
+  const inventoryValue = await availableCash(db, ventureInventory.id);
+  const hasBasisColumn = await hasColumn(db, 'ventures', 'inventory_unit_cost');
+  const costBasis = hasBasisColumn && inventoryValue > 0 && venture.inventory_unit_cost !== null
+    ? venture.inventory_unit_cost
+    : venture.unit_cost;
+  const cogs = assertOrbAmount(quantity * costBasis);
+  const inventoryBacked = ['food', 'retail', 'logistics'].includes(venture.sector);
+  if ((inventoryBacked && costBasis <= 0) || (inventoryValue > 0 && costBasis <= 0)) {
+    throw new Error('Inventory sales require a positive recorded unit cost basis');
+  }
   let buyerCash;
   let buyerPurchases;
   if (internal) {
@@ -570,7 +597,7 @@ export async function recordSale({
       quantity,
       amount,
       price: venture.price,
-      unitCost: venture.unit_cost,
+      unitCost: costBasis,
       ...(internal ? { buyerType, buyerAccountId: buyerCash.id } : {})
     },
     lines: [
@@ -602,7 +629,7 @@ export async function recordSale({
         saleIdempotencyKey: idempotencyKey,
         quantity,
         cogs,
-        unitCost: venture.unit_cost
+        unitCost: costBasis
       },
       lines: [
         { accountId: ventureCogs.id, description: 'COGS', debit: cogs, credit: 0 },
@@ -660,15 +687,27 @@ export async function recordSale({
         ]
       };
   const additionalStatements = [saleStatement];
+  if (hasBasisColumn && cogs > 0 && inventoryValue === cogs) {
+    additionalStatements.push({
+      sql: 'UPDATE ventures SET inventory_unit_cost = NULL WHERE id = ?',
+      params: [ventureId]
+    });
+  }
   if (await hasTable(db, 'venture_reputation_events')) {
+    const reputationDay = internal
+      ? day
+      : (Number.isFinite(Date.parse(occurredAt)) ? Math.floor(Date.parse(occurredAt) / 86400000) : day);
+    const reputationKey = internal
+      ? `reputation:${idempotencyKey}:sale`
+      : `reputation:${ventureId}:${actor.id}:${reputationDay}:member-sale`;
     additionalStatements.push({
       sql: `INSERT INTO venture_reputation_events
               (id, venture_id, season_id, day, delta, reason, source_id, idempotency_key, created_at)
-            VALUES (?, ?, ?, ?, 1, 'fulfilled_sale', ?, ?, ?)
+            VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)
             ON CONFLICT(idempotency_key) DO NOTHING`,
       params: [
-        `reputation:${idempotencyKey}:sale`, ventureId, venture.season_id, day,
-        saleRecordId, `reputation:${idempotencyKey}:sale`, occurredAt
+        reputationKey, ventureId, venture.season_id, reputationDay,
+        internal ? 'fulfilled_sale' : 'member_purchase', saleRecordId, reputationKey, occurredAt
       ]
     });
   }

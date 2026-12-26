@@ -36,6 +36,12 @@
   let operationBusy = $state(false);
   let operationTarget = $state('');
   let operationKey = $state('');
+  let quarter = $state(`${new Date().getUTCFullYear()}-Q${Math.floor(new Date().getUTCMonth() / 3) + 1}`);
+  let report = $state(null);
+  let reportBusy = $state(false);
+  let transfers = $state([]);
+  let closure = $state(null);
+  let transferForm = $state({ buyerId: '', transferredShare: 100, amount: 0 });
 
   let selectedVenture = $derived(ventures.find((venture) => venture.id === selectedVentureId) ?? null);
 
@@ -89,11 +95,19 @@
   async function loadSelectedOperations(venture = selectedVenture) {
     if (!venture) return;
     try {
-      const optionsBody = await sandboxFetch(`/api/sandbox/ventures/${encodeURIComponent(venture.id)}/investments`, identity);
+      const requests = [sandboxFetch(`/api/sandbox/ventures/${encodeURIComponent(venture.id)}/investments`, identity)];
+      if (venture.canViewPrivate) {
+        requests.push(
+          sandboxFetch(`/api/sandbox/ventures/${encodeURIComponent(venture.id)}/management`, identity),
+          sandboxFetch(`/api/sandbox/ventures/${encodeURIComponent(venture.id)}/transfers`, identity),
+          sandboxFetch(`/api/sandbox/ventures/${encodeURIComponent(venture.id)}/closure`, identity)
+        );
+      }
+      const [optionsBody, managementBody, transferBody, closureBody] = await Promise.all(requests);
       investmentOptions = optionsBody.investments;
-      management = venture.canViewPrivate
-        ? await sandboxFetch(`/api/sandbox/ventures/${encodeURIComponent(venture.id)}/management`, identity)
-        : null;
+      management = venture.canViewPrivate ? managementBody : null;
+      transfers = venture.canViewPrivate ? transferBody.transfers : [];
+      closure = venture.canViewPrivate ? closureBody : null;
     } catch (cause) {
       error = cause.message;
     }
@@ -102,6 +116,9 @@
   async function selectVenture(venture) {
     selectedVentureId = venture.id;
     management = null;
+    report = null;
+    transfers = [];
+    closure = null;
     termsForm = {
       offer: venture.offer,
       price: venture.price,
@@ -169,6 +186,102 @@
       { label: 'Expected benefit', value: option.description },
       { label: 'Expected effect', value: 'Venture cash decreases and a recorded investment asset increases. No ownership changes.' }
     ]);
+  }
+
+  async function loadReport(privateDetail = false) {
+    if (!selectedVenture || reportBusy) return;
+    reportBusy = true;
+    error = null;
+    try {
+      const suffix = privateDetail ? '/private' : '';
+      report = await sandboxFetch(`/api/sandbox/ventures/${encodeURIComponent(selectedVenture.id)}/reports${suffix}?quarter=${encodeURIComponent(quarter)}`, identity);
+    } catch (cause) {
+      error = cause.message;
+    } finally {
+      reportBusy = false;
+    }
+  }
+
+  async function submitTransfer(event) {
+    event.preventDefault();
+    if (!selectedVenture || operationBusy) return;
+    operationBusy = true;
+    error = null;
+    notice = '';
+    try {
+      await sandboxFetch(`/api/sandbox/ventures/${encodeURIComponent(selectedVenture.id)}/transfers`, identity, {
+        method: 'POST',
+        body: {
+          buyerId: transferForm.buyerId,
+          transferredShare: Number(transferForm.transferredShare),
+          amount: Number(transferForm.amount),
+          idempotencyKey: operationIdentity(`transfer:${selectedVenture.id}:${transferForm.buyerId}`)
+        }
+      });
+      finishOperation();
+      transferForm = { buyerId: '', transferredShare: 100, amount: 0 };
+      notice = 'Ownership transfer requested; leadership approval is required.';
+      await loadSelectedOperations();
+    } catch (cause) {
+      error = cause.message;
+    } finally {
+      operationBusy = false;
+    }
+  }
+
+  async function reviewTransfer(transfer, decision) {
+    if (!selectedVenture || operationBusy) return;
+    operationBusy = true;
+    error = null;
+    try {
+      await sandboxFetch(`/api/sandbox/ventures/${encodeURIComponent(selectedVenture.id)}/transfers/${encodeURIComponent(transfer.transferId)}/review`, identity, {
+        method: 'POST', body: { decision }
+      });
+      notice = `Ownership transfer ${decision === 'approve' ? 'approved' : 'rejected'}.`;
+      await loadSelectedOperations();
+    } catch (cause) {
+      error = cause.message;
+    } finally {
+      operationBusy = false;
+    }
+  }
+
+  async function submitClosure() {
+    if (!selectedVenture || operationBusy) return;
+    operationBusy = true;
+    error = null;
+    notice = '';
+    try {
+      closure = await sandboxFetch(`/api/sandbox/ventures/${encodeURIComponent(selectedVenture.id)}/closure`, identity, {
+        method: 'POST', body: { idempotencyKey: operationIdentity(`closure:${selectedVenture.id}`) }
+      });
+      finishOperation();
+      notice = closure.approvalRequired ? 'Closure submitted for leadership review.' : 'Business closed; history preserved.';
+      await loadVentures();
+      await loadSelectedOperations();
+    } catch (cause) {
+      error = cause.message;
+    } finally {
+      operationBusy = false;
+    }
+  }
+
+  async function reviewClosure(decision) {
+    if (!selectedVenture || !closure || operationBusy) return;
+    operationBusy = true;
+    error = null;
+    try {
+      closure = await sandboxFetch(`/api/sandbox/ventures/${encodeURIComponent(selectedVenture.id)}/closure/review`, identity, {
+        method: 'POST', body: { closureId: closure.closureId, decision }
+      });
+      notice = `Closure ${decision === 'approve' ? 'approved' : 'rejected'}.`;
+      await loadVentures();
+      await loadSelectedOperations();
+    } catch (cause) {
+      error = cause.message;
+    } finally {
+      operationBusy = false;
+    }
   }
 
   function focusMarketHeading() {
@@ -517,6 +630,75 @@
                 <li>{change.newOffer}: {formatOrbs(change.oldPrice)} → {formatOrbs(change.newPrice)}; unit cost {formatOrbs(change.oldUnitCost)} → {formatOrbs(change.newUnitCost)}</li>
               {/each}
             </ul>
+          {/if}
+        </section>
+      {/if}
+
+      <section aria-labelledby="quarterly-report-heading">
+        <h4 id="quarterly-report-heading">Quarterly performance</h4>
+        <label>Quarter <input bind:value={quarter} placeholder="2026-Q4" required /></label>
+        <button type="button" disabled={reportBusy} onclick={() => loadReport(false)}>View public report</button>
+        {#if selectedVenture.canViewPrivate}
+          <button type="button" disabled={reportBusy} onclick={() => loadReport(true)}>Investigate private records</button>
+        {/if}
+        {#if report}
+          <dl class="venture-metrics">
+            <dt>Revenue</dt><dd>{formatOrbs(report.revenue)}</dd>
+            <dt>Expenses</dt><dd>{formatOrbs(report.expenses)}</dd>
+            <dt>Profit / loss</dt><dd>{formatOrbs(report.profitLoss)}</dd>
+            <dt>Sales</dt><dd>{report.saleCount} ({report.unitsSold} units)</dd>
+            <dt>Revenue growth</dt><dd>{formatOrbs(report.revenueGrowth)}</dd>
+          </dl>
+          {#if report.lines}
+            <p>{report.lines.length} authorized ledger lines are available for investigation.</p>
+            <ul>
+              {#each report.lines.slice(0, 20) as line (line.entryId + line.accountId + line.description + line.debit + line.credit)}
+                <li>{line.occurredAt} · {line.memo} · {line.accountCode}: debit {formatOrbs(line.debit)}, credit {formatOrbs(line.credit)}</li>
+              {/each}
+            </ul>
+          {/if}
+        {/if}
+      </section>
+
+      {#if selectedVenture.canViewPrivate}
+        <section aria-labelledby="transfer-heading">
+          <h4 id="transfer-heading">Ownership transfers</h4>
+          {#if selectedVenture.canOperate && selectedVenture.status === 'active'}
+            <form onsubmit={submitTransfer} oninput={finishOperation} onchange={finishOperation}>
+              <label>Buyer member ID <input bind:value={transferForm.buyerId} required /></label>
+              <label>Share % <input type="number" min="1" max="100" step="1" bind:value={transferForm.transferredShare} required /></label>
+              <label>Sale price (Orbs) <input type="number" min="0" step="0.01" bind:value={transferForm.amount} required /></label>
+              <button type="submit" disabled={operationBusy}>Request transfer</button>
+            </form>
+          {/if}
+          {#if transfers.length === 0}
+            <p>No ownership transfers recorded.</p>
+          {:else}
+            <ul>
+              {#each transfers as transfer (transfer.transferId)}
+                <li>
+                  {transfer.sellerId} → {transfer.buyerId}: {transfer.transferredShare}% for {formatOrbs(transfer.amount)} · {transfer.status}
+                  {#if transfer.status === 'pending' && ['steward', 'teacher', 'admin'].includes(identity.role)}
+                    <button type="button" disabled={operationBusy} onclick={() => reviewTransfer(transfer, 'approve')}>Approve</button>
+                    <button type="button" disabled={operationBusy} onclick={() => reviewTransfer(transfer, 'reject')}>Reject</button>
+                  {/if}
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </section>
+
+        <section aria-labelledby="closure-heading">
+          <h4 id="closure-heading">Voluntary closure</h4>
+          {#if closure}
+            <p>Impact: {closure.impactLevel} · revenue {formatOrbs(closure.revenue)} · {closure.employeeCount} employees · {closure.customerCount} customers · status {closure.status}</p>
+            {#if closure.status === 'pending' && ['steward', 'teacher', 'admin'].includes(identity.role)}
+              <button type="button" disabled={operationBusy} onclick={() => reviewClosure('approve')}>Approve closure</button>
+              <button type="button" disabled={operationBusy} onclick={() => reviewClosure('reject')}>Reject closure</button>
+            {/if}
+          {:else if selectedVenture.canOperate && selectedVenture.status === 'active'}
+            <p>Closure is blocked while obligations are open. High-impact businesses require leadership approval.</p>
+            <button type="button" disabled={operationBusy} onclick={submitClosure}>Request voluntary closure</button>
           {/if}
         </section>
       {/if}

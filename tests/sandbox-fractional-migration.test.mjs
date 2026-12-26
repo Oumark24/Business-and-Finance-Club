@@ -327,14 +327,16 @@ test('0016 leaves a fresh schema ready for integer hundredths', (t) => {
   assert.equal(one(db, "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'seasons'").sql.includes('money_scale'), true);
 });
 
-test('0019 preserves scaled sale and expense history while allowing market and system records', (t) => {
+test('0019 and 0021 preserve scaled business history and inventory basis', (t) => {
   const db = createLegacyDb(t);
   seedLegacyRows(db);
   applyMigration(db, FRACTIONAL_MIGRATION);
   applyMigration(db, '0017_sandbox_school_tenants.sql');
   applyMigration(db, '0018_sandbox_venture_applications.sql');
   applyMigration(db, '0019_sandbox_business_operations.sql');
+  applyMigration(db, '0021_sandbox_inventory_cost_basis.sql');
 
+  assert.equal(one(db, "SELECT inventory_unit_cost FROM ventures WHERE id = 'venture-1'").inventory_unit_cost, 500);
   assert.equal(one(db, "SELECT total_amount FROM venture_sales WHERE id = 'sale-1'").total_amount, 3600);
   assert.equal(one(db, "SELECT buyer_type FROM venture_sales WHERE id = 'sale-1'").buyer_type, 'member');
   assert.equal(one(db, "SELECT amount FROM venture_expenses WHERE id = 'expense-1'").amount, 200);

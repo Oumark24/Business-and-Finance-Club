@@ -35,6 +35,16 @@ import {
   upsertVentureEmployee,
   updateVentureTerms
 } from './business-operations-service.js';
+import {
+  getVentureClosure,
+  getVentureQuarterlyReport,
+  listOwnershipTransfers,
+  listStewardQuarterlyReports,
+  requestOwnershipTransfer,
+  requestVentureClosure,
+  reviewOwnershipTransfer,
+  reviewVentureClosure
+} from './business-governance-service.js';
 import { resolveActor } from './identity.js';
 import { joinSchool, selectSchool, resolveRequestedSchool } from './school-service.js';
 import { validateStateChangingRequest } from './request-security.js';
@@ -71,6 +81,11 @@ function json(body, status = 200) {
     status,
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
   });
+}
+
+function currentQuarterKey() {
+  const now = new Date();
+  return `${now.getUTCFullYear()}-Q${Math.floor(now.getUTCMonth() / 3) + 1}`;
 }
 
 function parsePolicyConfig(value) {
@@ -121,7 +136,9 @@ function withMoneyScale(body, moneyScale) {
 }
 
 function ventureErrorResponse(error) {
-  if (['invalid_employee', 'employee_already_active', 'venture_not_active'].includes(error?.code)) {
+  if (['invalid_employee', 'employee_already_active', 'venture_not_active', 'invalid_buyer', 'buyer_already_owner',
+    'invalid_transfer_share', 'ownership_changed_after_request', 'closure_obligations_open',
+    'closure_already_exists', 'closure_already_rejected', 'transfer_already_rejected'].includes(error?.code)) {
     return json({ error: error.code }, error.status ?? 409);
   }
   if (error?.code === 'insufficient_cash') return json({ error: 'insufficient_cash' }, 409);
@@ -151,7 +168,7 @@ function ventureErrorResponse(error) {
     return json({ error: 'validation_failed' }, 400);
   }
   const message = error?.message ?? '';
-  if (/Unknown venture|Unknown note|Unknown transaction|Unknown ownership grant/.test(message)) {
+  if (/Unknown venture|Unknown note|Unknown transaction|Unknown ownership grant|Unknown ownership transfer|Unknown venture closure/.test(message)) {
     return json({ error: 'not_found' }, 404);
   }
   if (/grant_venture_mismatch/.test(message)) return json({ error: 'grant_venture_mismatch' }, 404);
@@ -739,7 +756,9 @@ export async function handleSandboxApi(request, env, ctx) {
   }
 
   if (path === '/api/sandbox/ventures/applications' && request.method === 'GET') {
-    return json({ applications: await listVentureApplications({ db, actor: authActor, seasonId }), moneyScale });
+    const applications = await listVentureApplications({ db, actor: authActor, seasonId });
+    const privacyContext = await loadPrivacyContext(db, seasonId);
+    return json({ applications: sanitizeClubValue(applications, privacyContext), moneyScale });
   }
 
   if (path === '/api/sandbox/ventures' && request.method === 'POST') {
@@ -774,6 +793,109 @@ export async function handleSandboxApi(request, env, ctx) {
         reviewNote: body.reviewNote ?? null
       });
       return json(withMoneyScale(result, moneyScale), result.status === 'duplicate' ? 200 : 200);
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  const privateReportRoute = path.match(/^\/api\/sandbox\/ventures\/([^/]+)\/reports\/private$/);
+  if (privateReportRoute && request.method === 'GET') {
+    try {
+      const quarter = url.searchParams.get('quarter') ?? currentQuarterKey();
+      const report = await getVentureQuarterlyReport({
+        db, actor: authActor, ventureId: privateReportRoute[1], seasonId, quarter, privateDetail: true
+      });
+      return json(withMoneyScale(report, moneyScale));
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  const reportRoute = path.match(/^\/api\/sandbox\/ventures\/([^/]+)\/reports$/);
+  if (reportRoute && request.method === 'GET') {
+    try {
+      const quarter = url.searchParams.get('quarter') ?? currentQuarterKey();
+      const report = await getVentureQuarterlyReport({
+        db, actor: authActor, ventureId: reportRoute[1], seasonId, quarter, privateDetail: false
+      });
+      return json(withMoneyScale(report, moneyScale));
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  const transfersRoute = path.match(/^\/api\/sandbox\/ventures\/([^/]+)\/transfers$/);
+  if (transfersRoute && request.method === 'GET') {
+    try {
+      const transfers = await listOwnershipTransfers({ db, actor: authActor, ventureId: transfersRoute[1], seasonId });
+      return json({ transfers, moneyScale });
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+  if (transfersRoute && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      if (typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length === 0) {
+        return json({ error: 'idempotency_key_required' }, 400);
+      }
+      const result = await requestOwnershipTransfer({
+        db, actor: authActor, ventureId: transfersRoute[1], seasonId,
+        buyerId: body.buyerId, transferredShare: body.transferredShare, amount: body.amount ?? 0,
+        idempotencyKey: body.idempotencyKey, inputMoneyScale: 'storage'
+      });
+      return json(withMoneyScale(result, moneyScale), result.duplicate ? 200 : 201);
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  const transferReviewRoute = path.match(/^\/api\/sandbox\/ventures\/([^/]+)\/transfers\/([^/]+)\/review$/);
+  if (transferReviewRoute && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      const result = await reviewOwnershipTransfer({
+        db, actor: authActor, ventureId: transferReviewRoute[1], transferId: transferReviewRoute[2],
+        seasonId, decision: body.decision, reviewNote: body.reviewNote ?? null
+      });
+      return json(withMoneyScale(result, moneyScale));
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  const closureRoute = path.match(/^\/api\/sandbox\/ventures\/([^/]+)\/closure$/);
+  if (closureRoute && request.method === 'GET') {
+    try {
+      return json(withMoneyScale(await getVentureClosure({ db, actor: authActor, ventureId: closureRoute[1], seasonId }), moneyScale));
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+  if (closureRoute && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      if (typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length === 0) {
+        return json({ error: 'idempotency_key_required' }, 400);
+      }
+      const result = await requestVentureClosure({
+        db, actor: authActor, ventureId: closureRoute[1], seasonId, idempotencyKey: body.idempotencyKey
+      });
+      return json(withMoneyScale(result, moneyScale), result.duplicate ? 200 : 201);
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  const closureReviewRoute = path.match(/^\/api\/sandbox\/ventures\/([^/]+)\/closure\/review$/);
+  if (closureReviewRoute && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      const result = await reviewVentureClosure({
+        db, actor: authActor, ventureId: closureReviewRoute[1], closureId: body.closureId,
+        seasonId, decision: body.decision, reviewNote: body.reviewNote ?? null
+      });
+      return json(withMoneyScale(result, moneyScale));
     } catch (error) {
       return ventureErrorResponse(error);
     }
@@ -1016,6 +1138,15 @@ export async function handleSandboxApi(request, env, ctx) {
 
   if (path.startsWith('/api/sandbox/steward/')) {
     if (!canAccessStewardRoom(authActor)) return json(FORBIDDEN, 403);
+    if (path === '/api/sandbox/steward/business-reports' && request.method === 'GET') {
+      try {
+        const quarter = url.searchParams.get('quarter') ?? currentQuarterKey();
+        const reports = await listStewardQuarterlyReports({ db, actor: authActor, seasonId, quarter });
+        return json({ reports, moneyScale });
+      } catch (error) {
+        return ventureErrorResponse(error);
+      }
+    }
     if (path === '/api/sandbox/steward/overview' && request.method === 'GET') {
       // Aggregate-only projection; individual member finances stay hidden
       // until the owner approves a different steward-visibility policy.

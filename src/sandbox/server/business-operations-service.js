@@ -25,37 +25,37 @@ function nowIso() {
   return new Date().toISOString();
 }
 
-function requiredString(value, field, max = 200) {
+export function requiredString(value, field, max = 200) {
   if (typeof value !== 'string' || value.trim().length === 0 || value.length > max) {
     throw new TypeError(`${field} must be a non-empty string of at most ${max} characters`);
   }
   return value.trim();
 }
 
-function operationError(message, status = 400, code = 'validation_failed') {
+export function operationError(message, status = 400, code = 'validation_failed') {
   const error = new Error(message);
   error.status = status;
   error.code = code;
   return error;
 }
 
-async function hasTable(db, table) {
+export async function hasTable(db, table) {
   return Boolean(await db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", [table]));
 }
 
-async function requireTable(db, table, migration) {
+export async function requireTable(db, table, migration) {
   if (!await hasTable(db, table)) {
     throw operationError(`${table} schema not available; run migration ${migration}`, 503, 'schema_not_available');
   }
 }
 
-function scopedKey(seasonId, ventureId, actorId, action, key) {
+export function scopedKey(seasonId, ventureId, actorId, action, key) {
   return ['business-operation', seasonId, ventureId, actorId, action, key]
     .map((part) => encodeURIComponent(part))
     .join(':');
 }
 
-async function ownerContext(db, actor, ventureId, seasonId) {
+export async function ownerContext(db, actor, ventureId, seasonId) {
   const membership = await requireActiveMembership(db, actor, seasonId);
   if (!membership) throw operationError('forbidden: active school membership required', 403, 'forbidden');
   const venture = await getVenture(db, ventureId, seasonId);
@@ -63,7 +63,7 @@ async function ownerContext(db, actor, ventureId, seasonId) {
   return { membership, venture };
 }
 
-async function leadershipContext(db, actor, seasonId) {
+export async function leadershipContext(db, actor, seasonId) {
   const membership = await requireActiveMembership(db, actor, seasonId);
   if (!membership || !LEADERSHIP_ROLES.has(membership.role)) {
     throw operationError('forbidden: club leadership required', 403, 'forbidden');
@@ -76,7 +76,7 @@ function amountStorage(value, moneyScale, inputMoneyScale, { allowZero = false }
   return orbAmountToStorage(value, moneyScale, { inputMoneyScale, allowZero });
 }
 
-function validTimestamp(value, field = 'occurredAt') {
+export function validTimestamp(value, field = 'occurredAt') {
   if (!Number.isFinite(Date.parse(value))) throw new TypeError(`${field} must be a valid timestamp`);
   return new Date(Date.parse(value)).toISOString();
 }
@@ -158,7 +158,8 @@ export async function updateVentureTerms({
     return { status: 'duplicate', ventureId, terms: model };
   }
   const changeId = `terms:${crypto.randomUUID()}`;
-  await db.batch([
+  try {
+    await db.batch([
     {
       sql: `UPDATE ventures SET offer = ?, price = ?, unit_cost = ?, operating_costs = ?
              WHERE id = ? AND season_id = ?`,
@@ -177,7 +178,14 @@ export async function updateVentureTerms({
         change.newOperatingCosts, validTimestamp(occurredAt)
       ]
     }
-  ]);
+    ]);
+  } catch (error) {
+    const concurrent = await existingTermChange(db, scoped);
+    if (concurrent && termChangeMatches(concurrent, { ventureId, seasonId, actorId: actor.id, model: change })) {
+      return { status: 'duplicate', ventureId, terms: model };
+    }
+    throw error;
+  }
   return { status: 'updated', ventureId, terms: model };
 }
 
@@ -198,7 +206,8 @@ export async function upsertVentureEmployee({
   const quantity = amountStorage(wage, moneyScale, inputMoneyScale, { allowZero: false });
   const targetMembership = await requireActiveMembership(db, { id: memberId, seasonId }, seasonId);
   if (!targetMembership) throw operationError('employee must be an active member of the same school', 409, 'invalid_employee');
-  if (memberId === actor.id) throw operationError('owners cannot be hired as their own employees', 409, 'invalid_employee');
+  const ownerAssignment = await db.get('SELECT 1 FROM venture_owners WHERE venture_id = ? AND member_id = ?', [ventureId, memberId]);
+  if (ownerAssignment) throw operationError('venture owners cannot be hired as employees of the same venture', 409, 'invalid_employee');
   const scoped = scopedKey(seasonId, ventureId, actor.id, 'employee', key);
   const existingChange = await existingEmployeeChange(db, scoped);
   if (existingChange) {
@@ -224,7 +233,8 @@ export async function upsertVentureEmployee({
   // The change row stores the employee ID in its ID as well as in the current
   // assignment row. This keeps replay lookup independent of mutable wages.
   const changeId = `employee-change:${crypto.randomUUID()}`;
-  await db.batch([
+  try {
+    await db.batch([
     existing
       ? {
           sql: `UPDATE venture_employees
@@ -244,7 +254,21 @@ export async function upsertVentureEmployee({
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       params: [changeId, ventureId, seasonId, actor.id, memberId, action, quantity, scoped, timestamp]
     }
-  ]);
+    ]);
+  } catch (error) {
+    const concurrent = await existingEmployeeChange(db, scoped);
+    if (concurrent && concurrent.venture_id === ventureId && concurrent.season_id === seasonId &&
+        concurrent.actor_id === actor.id && concurrent.member_id === memberId && concurrent.wage === quantity) {
+      return {
+        status: 'duplicate',
+        employee: employeeView(await db.get(
+          'SELECT e.*, m.alias FROM venture_employees e LEFT JOIN members m ON m.id = e.member_id WHERE e.venture_id = ? AND e.member_id = ?',
+          [ventureId, memberId]
+        ))
+      };
+    }
+    throw error;
+  }
   return {
     status: action === 'wage_changed' ? 'updated' : 'created',
     employee: employeeView(await db.get('SELECT e.*, m.alias FROM venture_employees e LEFT JOIN members m ON m.id = e.member_id WHERE e.id = ?', [employeeId]))
@@ -346,6 +370,8 @@ export async function recordVenturePayroll({
   }
   const employee = await db.get('SELECT * FROM venture_employees WHERE id = ? AND venture_id = ? AND season_id = ?', [employeeId, ventureId, seasonId]);
   if (!employee || employee.active !== 1) throw operationError('employee is not active', 409, 'invalid_employee');
+  const ownerAssignment = await db.get('SELECT 1 FROM venture_owners WHERE venture_id = ? AND member_id = ?', [ventureId, employee.member_id]);
+  if (ownerAssignment) throw operationError('venture owners cannot receive employee wages', 409, 'invalid_employee');
   const venture = await getVenture(db, ventureId, seasonId);
   if (venture.status !== 'active') throw operationError('venture is not active', 409, 'venture_not_active');
   const membership = await requireActiveMembership(db, { id: employee.member_id, seasonId }, seasonId);
@@ -656,6 +682,16 @@ export async function processBusinessDay({ db, seasonId, day, occurredAt, policy
             db, venture, day, operation: 'payroll', operationKey: key,
             amount: employee.wage, employeeId: employee.id, policyVersionId: policy?.id,
             memo: 'Venture cash was insufficient for scheduled payroll', occurredAt: timestamp
+          });
+          shortfalls += 1;
+        } else if (/invalid_employee|employee is not active|employee is not an active member|venture is not active/.test(error?.message ?? '')) {
+          // Suspension or deactivation is a persistent condition, not a reason
+          // to wedge the shared clock. Record the missed payroll and retry it
+          // if the employee becomes eligible again.
+          await recordDistress({
+            db, venture, day, operation: 'payroll', operationKey: key,
+            amount: employee.wage, employeeId: employee.id, policyVersionId: policy?.id,
+            memo: 'Payroll skipped because the employee is not currently eligible', occurredAt: timestamp
           });
           shortfalls += 1;
         } else {
