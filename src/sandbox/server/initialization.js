@@ -2,6 +2,7 @@
 // Existing seasons, policies, clocks, and journal rows are never reset.
 
 import { assertOrbAmount } from '../domain/money.js';
+import { DEFAULT_DAYS_PER_REAL_DAY } from '../domain/economy-clock.js';
 import { postJournalEntry } from './ledger-service.js';
 
 const PATH_NAMES = ['earner', 'operator', 'investor'];
@@ -38,23 +39,42 @@ function pathConfig(input = {}, name, useDefaults = false) {
   return result;
 }
 
-export function normalizeEconomyConfig({ dayLengthHours = 24, paths = {}, baselineDemandEnabled = false } = {}) {
+export function normalizeEconomyConfig(input = {}) {
+  const { dayLengthHours, daysPerRealDay, paths = {}, baselineDemandEnabled = false } = input;
   if (baselineDemandEnabled === true) {
     throw new RangeError('baselineDemandEnabled=true is not supported: City Market baseline demand is not implemented');
   }
   if (typeof baselineDemandEnabled !== 'boolean') {
     throw new TypeError('baselineDemandEnabled must be a boolean');
   }
-  if (!Number.isFinite(dayLengthHours) || dayLengthHours <= 0) {
+  const hasLegacyDayLength = dayLengthHours !== undefined;
+  const hasContinuousRate = daysPerRealDay !== undefined;
+  if (hasLegacyDayLength && !hasContinuousRate &&
+      (!Number.isFinite(dayLengthHours) || dayLengthHours <= 0)) {
     throw new RangeError('dayLengthHours must be a positive number');
+  }
+  if (hasContinuousRate && (!Number.isFinite(daysPerRealDay) || daysPerRealDay <= 0)) {
+    throw new RangeError('daysPerRealDay must be a positive number');
   }
   const normalizedPaths = {};
   const hasExplicitPaths = Boolean(paths && Object.keys(paths).length > 0);
   for (const name of PATH_NAMES) {
     normalizedPaths[name] = pathConfig(paths?.[name], name, !hasExplicitPaths);
   }
+  // Keep the original dayLengthHours field as a compatibility projection for
+  // continuous policies, but retain the exact rate for the scheduler. A policy
+  // that explicitly supplies only dayLengthHours remains a legacy fixed policy.
+  if (hasLegacyDayLength && !hasContinuousRate) {
+    return {
+      dayLengthHours,
+      paths: normalizedPaths,
+      baselineDemandEnabled: Boolean(baselineDemandEnabled)
+    };
+  }
+  const continuousRate = hasContinuousRate ? daysPerRealDay : DEFAULT_DAYS_PER_REAL_DAY;
   return {
-    dayLengthHours,
+    dayLengthHours: 24 / continuousRate,
+    daysPerRealDay: continuousRate,
     paths: normalizedPaths,
     baselineDemandEnabled: Boolean(baselineDemandEnabled)
   };
@@ -76,7 +96,8 @@ export async function initializeEconomy({
   seasonId,
   name = 'NYC Economy Sandbox',
   openingSupply = 0,
-  dayLengthHours = 24,
+  dayLengthHours,
+  daysPerRealDay,
   paths = {},
   baselineDemandEnabled = false,
   nowUtc = new Date().toISOString()
@@ -85,7 +106,7 @@ export async function initializeEconomy({
   requiredString(name, 'name');
   const opening = assertOrbAmount(openingSupply);
   const anchor = timestamp(nowUtc, 'nowUtc');
-  const config = normalizeEconomyConfig({ dayLengthHours, paths, baselineDemandEnabled });
+  const config = normalizeEconomyConfig({ dayLengthHours, daysPerRealDay, paths, baselineDemandEnabled });
   const existingSeason = await db.get('SELECT * FROM seasons WHERE id = ?', [seasonId]);
   if (existingSeason && existingSeason.opening_supply !== opening) {
     throw new Error('season_opening_supply_conflict');

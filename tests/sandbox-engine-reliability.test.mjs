@@ -86,6 +86,9 @@ test('initialization is idempotent and records opening issuance without member a
   assert.equal(count(db, 'journal_entries'), firstEntries);
   assert.equal(count(db, 'engine_events'), firstEvents);
   assert.equal(count(db, 'policy_versions'), 1);
+  const retainedPolicy = JSON.parse(db.all('SELECT config_json FROM policy_versions WHERE season_id = ?', [seasonId])[0].config_json);
+  assert.equal(retainedPolicy.dayLengthHours, 24, 'retry does not rewrite an explicit legacy policy');
+  assert.equal(retainedPolicy.daysPerRealDay, undefined);
   assert.equal(count(db, 'accounts'), 2, 'only city accounts are bootstrapped');
   const supply = await getSupplyProjection(db, seasonId);
   assert.equal(supply.opening, 500);
@@ -331,7 +334,7 @@ test('economy status API is aggregate-only and exposes clock, policy, and supply
 test('all active seasons are processed and incomplete member setup is reported', async (t) => {
   const db = blankDb(t);
   for (const seasonId of ['season-1', 'season-2']) {
-    await initializeEconomy({ db, seasonId, openingSupply: 0, nowUtc: iso(T0) });
+    await initializeEconomy({ db, seasonId, openingSupply: 0, dayLengthHours: 24, nowUtc: iso(T0) });
   }
   const multi = await runScheduledTick({ db, nowUtc: iso(T0 + DAY) });
   assert.equal(multi.daysProcessed, 2);

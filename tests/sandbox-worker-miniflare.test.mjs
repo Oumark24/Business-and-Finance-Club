@@ -252,7 +252,7 @@ test('actual D1 applies engine migrations and completes a scheduled tick', async
   }
   const db = createD1Db(d1);
   const start = '2026-12-19T00:00:00.000Z';
-  await initializeEconomy({ db, seasonId: 'season-1', openingSupply: 100, nowUtc: start });
+  await initializeEconomy({ db, seasonId: 'season-1', openingSupply: 100, dayLengthHours: 24, nowUtc: start });
   const result = await runScheduledTick({ db, nowUtc: '2026-12-20T00:00:00.000Z' });
   assert.equal(result.daysProcessed, 1);
   const run = await db.get("SELECT status FROM engine_runs WHERE season_id = 'season-1' AND day = 1");

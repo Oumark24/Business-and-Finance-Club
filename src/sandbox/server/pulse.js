@@ -11,6 +11,7 @@
 //     point-in-time readings of the current database state. They do NOT
 //     change with the requested period and are labeled as snapshots.
 
+import { LEGACY_DAY_LENGTH_HOURS } from '../domain/economy-clock.js';
 import { getSupplyProjection } from './supply.js';
 
 export function seasonIdOf(env) {
@@ -32,11 +33,14 @@ function policySummary(policy) {
   } catch {
     config = {};
   }
+  const hasContinuousRate = config.daysPerRealDay !== undefined && config.daysPerRealDay !== null;
   return {
     id: policy.id,
     version: policy.version,
     effectiveFromDay: policy.effective_from_day,
-    dayLengthHours: config.dayLengthHours ?? 24,
+    dayLengthHours: config.dayLengthHours ??
+      (hasContinuousRate ? 24 / config.daysPerRealDay : LEGACY_DAY_LENGTH_HOURS),
+    ...(hasContinuousRate ? { daysPerRealDay: config.daysPerRealDay } : {}),
     baselineDemandEnabled: Boolean(config.baselineDemandEnabled)
   };
 }

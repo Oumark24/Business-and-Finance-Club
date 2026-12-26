@@ -4,7 +4,7 @@
 // claims and event idempotency keys make repeated Cron runs safe.
 
 import { createDailyEvents } from '../domain/economic-events.js';
-import { dueSimulationDays } from '../domain/economy-clock.js';
+import { LEGACY_DAY_LENGTH_HOURS, dueSimulationDays } from '../domain/economy-clock.js';
 import { postJournalEntry } from './ledger-service.js';
 import { getSupplyProjection } from './supply.js';
 import { ensureAccount } from './accounts.js';
@@ -537,12 +537,13 @@ async function runSeasonTick({ db, season, nowUtc, maxDaysPerTick }) {
       break;
     }
     const config = JSON.parse(policy.config_json);
-    const dayLengthHours = config.dayLengthHours ?? 24;
+    const dayLengthHours = config.dayLengthHours ?? LEGACY_DAY_LENGTH_HOURS;
     const due = dueSimulationDays({
       nowUtc,
       lastCompletedAt: currentAt,
       startDay: nextDay,
       dayLengthHours,
+      daysPerRealDay: config.daysPerRealDay,
       maxDays: 1
     });
     if (due.length === 0) break;
@@ -552,7 +553,18 @@ async function runSeasonTick({ db, season, nowUtc, maxDaysPerTick }) {
       if (result.row?.status === 'completed' && result.row?.period_ended_at === period.endUtc) {
         // Another worker finished this exact period (or a prior attempt did so
         // before a lost clock update). Count the reconciled period, but never
-        // post its events again.
+        // post its events again. Persist the same monotonic clock advance so a
+        // lost update is repaired rather than replayed on every tick.
+        await db.batch([
+          {
+            sql: `UPDATE simulation_clock
+                     SET last_completed_day = ?, last_completed_at = ?, updated_at = ?
+                   WHERE season_id = ?
+                     AND (last_completed_day < ?
+                          OR (last_completed_day = ? AND (last_completed_at IS NULL OR last_completed_at <= ?)))`,
+            params: [period.day, period.endUtc, nowUtc, season.id, period.day, period.day, period.endUtc]
+          }
+        ]);
         currentDay = period.day;
         currentAt = period.endUtc;
         daysProcessed += 1;
