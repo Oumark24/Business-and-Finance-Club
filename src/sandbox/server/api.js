@@ -66,6 +66,7 @@ import {
   getResidentAssignment,
   listLearningRecords
 } from './resident-service.js';
+import { importSchoolCalendar, listSchoolCalendar } from './calendar-service.js';
 import { resolveActor } from './identity.js';
 import { joinSchool, selectSchool, resolveRequestedSchool } from './school-service.js';
 import { validateStateChangingRequest } from './request-security.js';
@@ -179,7 +180,7 @@ function ventureErrorResponse(error) {
     'borrowing_limit_exceeded', 'loan_not_open', 'application_already_rejected',
     'refinance_already_requested', 'refinance_terms_changed', 'adjustment_already_rejected',
     'deposit_limit_exceeded', 'cash_request_already_rejected', 'goal_target_exceeded', 'goal_funds_protected',
-    'insufficient_position'].includes(error?.code)) {
+    'insufficient_position', 'calendar_dates_must_be_future'].includes(error?.code)) {
     return json({ error: error.code }, error.status ?? 409);
   }
   if (error?.code === 'insufficient_cash') return json({ error: 'insufficient_cash' }, 409);
@@ -735,6 +736,30 @@ export async function handleSandboxApi(request, env, ctx) {
         db, actor: authActor, seasonId, academicPeriodId: body.academicPeriodId ?? null
       });
       return json({ assessment, moneyScale }, 201);
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  if (path === '/api/sandbox/calendar' && request.method === 'GET') {
+    try {
+      return json(await listSchoolCalendar({ db, actor: authActor, seasonId }));
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  if (path === '/api/sandbox/calendar' && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      if (typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length === 0) {
+        return json({ error: 'idempotency_key_required' }, 400);
+      }
+      const result = await importSchoolCalendar({
+        db, actor: authActor, seasonId, input: body,
+        idempotencyKey: body.idempotencyKey
+      });
+      return json(result, result.duplicate ? 200 : 201);
     } catch (error) {
       return ventureErrorResponse(error);
     }

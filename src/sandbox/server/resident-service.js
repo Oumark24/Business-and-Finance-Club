@@ -171,20 +171,36 @@ async function ensurePlanningCalendar(db, seasonId, assignedAt, academicPeriod =
   const start = academicPeriod?.starts_on
     ? new Date(Math.max(Date.parse(assignedAt), Date.parse(`${academicPeriod.starts_on}T00:00:00.000Z`)))
     : dateOnly(assignedAt.slice(0, 10));
-  const end = academicPeriod?.ends_on ? Date.parse(`${academicPeriod.ends_on}T23:59:59.999Z`) : start.getTime() + 220 * 86400000;
+  // A school year needs room for weekends and breaks as well as 180 actual
+  // session days. Explicit academic-period end dates still bound the horizon.
+  const end = academicPeriod?.ends_on ? Date.parse(`${academicPeriod.ends_on}T23:59:59.999Z`) : start.getTime() + 365 * 86400000;
+  const startDate = new Date(start).toISOString().slice(0, 10);
+  const endDate = new Date(end).toISOString().slice(0, 10);
+  const existingRows = await db.all(
+    'SELECT date, is_session FROM school_calendar_days WHERE season_id = ? AND date >= ? AND date <= ?',
+    [seasonId, startDate, endDate]
+  );
+  const existingByDate = new Map(existingRows.map((row) => [row.date, row]));
   const statements = [];
   let cursor = new Date(start);
   let added = 0;
   while (added < 180 && cursor.getTime() <= end) {
+    const date = cursor.toISOString().slice(0, 10);
     const day = cursor.getUTCDay();
-    if (day !== 0 && day !== 6) {
-      const date = cursor.toISOString().slice(0, 10);
-      statements.push({
-        sql: `INSERT INTO school_calendar_days (season_id, date, is_session, label)
-              VALUES (?, ?, 1, 'NYC school-session planning baseline')
-              ON CONFLICT(season_id, date) DO NOTHING`,
-        params: [seasonId, date]
-      });
+    const existing = existingByDate.get(date);
+    // Imported non-session weekdays must not consume the 180-session planning
+    // budget. Existing session rows, including any exam-day weekend sessions,
+    // count without being rewritten; only missing weekdays get baseline rows.
+    const isSession = existing ? existing.is_session === 1 : day !== 0 && day !== 6;
+    if (isSession) {
+      if (!existing) {
+        statements.push({
+          sql: `INSERT INTO school_calendar_days (season_id, date, is_session, label)
+                VALUES (?, ?, 1, 'NYC school-session planning baseline')
+                ON CONFLICT(season_id, date) DO NOTHING`,
+          params: [seasonId, date]
+        });
+      }
       added += 1;
     }
     cursor = new Date(cursor.getTime() + 86400000);
