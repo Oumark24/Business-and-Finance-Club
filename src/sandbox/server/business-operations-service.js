@@ -627,6 +627,12 @@ export async function processBusinessDay({ db, seasonId, day, occurredAt, policy
   const { treasury, expense } = await ensureCityMarketAccounts(db, seasonId);
   const marketBuyer = { type: 'market', cashAccountId: treasury.id, expenseAccountId: expense.id, label: 'shared market' };
   const config = policy?.config ?? JSON.parse(policy?.config_json ?? '{}');
+  const backgroundWeight = await hasTable(db, 'residents')
+    ? await db.get(
+        "SELECT COALESCE(SUM(spending_weight), 0) AS weight FROM residents WHERE season_id = ? AND population_tier = 'background' AND status = 'active'",
+        [seasonId]
+      )?.weight ?? 0
+    : 0;
   let posted = 0;
   let shortfalls = 0;
   let skipped = 0;
@@ -637,7 +643,7 @@ export async function processBusinessDay({ db, seasonId, day, occurredAt, policy
     const reputation = reputationFromEvents(reputationEvents);
     const capacity = ventureCapacity(purchases);
     const quantity = config.baselineDemandEnabled === true
-      ? estimateDailyDemand({ venture, competitors: allVentures, reputation, capacity })
+      ? estimateDailyDemand({ venture, competitors: allVentures, reputation, capacity, backgroundWeight })
       : 0;
     if (quantity > 0) {
       const key = `business-sale:${seasonId}:day:${day}:venture:${venture.id}`;

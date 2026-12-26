@@ -12,6 +12,7 @@ import { runSeasonReconciliation, recordReconciliationError } from './reconcilia
 import { processBusinessDay } from './business-operations-service.js';
 import { processLoanDay } from './loan-service.js';
 import { runMonetaryPolicyDay } from './monetary-service.js';
+import { processResidentAssignments } from './resident-service.js';
 
 const DEFAULT_MAX_DAYS_PER_TICK = 30;
 const STALE_CLAIM_MS = 15 * 60 * 1000;
@@ -88,6 +89,41 @@ async function getMembers(db, seasonId) {
   return { members, setupIssues };
 }
 
+async function tableExists(db, table) {
+  return Boolean(await db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", [table]));
+}
+
+// Resident event identities reuse the existing daily-event shape, but their
+// account codes are resident-* and their IDs never become club memberships.
+async function getResidentEventIdentities(db, seasonId) {
+  if (!await tableExists(db, 'residents')) return [];
+  return db.all(
+    `SELECT r.id, r.path,
+            cash.id AS cashAccountId, income.id AS incomeAccountId,
+            living.id AS livingExpenseAccountId, rent.id AS rentExpenseAccountId,
+            tax.id AS taxExpenseAccountId
+       FROM residents r
+       LEFT JOIN accounts cash ON cash.season_id = r.season_id
+         AND cash.owner_type = 'member' AND cash.owner_id = r.id AND cash.code = 'resident-cash'
+       LEFT JOIN accounts income ON income.season_id = r.season_id
+         AND income.owner_type = 'member' AND income.owner_id = r.id AND income.code = 'resident-income'
+       LEFT JOIN accounts living ON living.season_id = r.season_id
+         AND living.owner_type = 'member' AND living.owner_id = r.id AND living.code = 'living-expenses'
+       LEFT JOIN accounts rent ON rent.season_id = r.season_id
+         AND rent.owner_type = 'member' AND rent.owner_id = r.id AND rent.code = 'rent-expenses'
+       LEFT JOIN accounts tax ON tax.season_id = r.season_id
+         AND tax.owner_type = 'member' AND tax.owner_id = r.id AND tax.code = 'tax-expenses'
+      WHERE r.season_id = ? AND r.population_tier = 'detailed' AND r.status = 'active'
+      ORDER BY r.id`,
+    [seasonId]
+  );
+}
+
+function completeResidentIdentity(resident) {
+  return resident.cashAccountId && resident.incomeAccountId && resident.livingExpenseAccountId &&
+    resident.rentExpenseAccountId && resident.taxExpenseAccountId;
+}
+
 // The sending side of an entry is the credited asset-cash account (cash
 // decreases when an asset account is credited). Issuance credits the
 // currency-control equity account, so it has no cash sender to constrain.
@@ -141,7 +177,13 @@ function settlementStatement(event, entryId, occurredAt) {
 }
 
 async function recordArrears(db, event, occurredAt) {
-  const memberId = event.debtorType === 'member' ? event.entityId : null;
+  const debtorType = event.debtorType === 'member' && String(event.debtorId ?? '').startsWith('resident:')
+    ? 'resident'
+    : event.debtorType;
+  const creditorType = event.creditorType === 'member' && String(event.creditorId ?? '').startsWith('resident:')
+    ? 'resident'
+    : event.creditorType;
+  const memberId = debtorType === 'member' ? event.debtorId : null;
   await db.batch([
     {
       sql: `INSERT INTO engine_events
@@ -179,9 +221,9 @@ async function recordArrears(db, event, occurredAt) {
         `arrears:${event.key}`,
         event.seasonId,
         memberId,
-        event.debtorType,
+        debtorType,
         event.debtorId,
-        event.creditorType,
+        creditorType,
         event.creditorId,
         event.day,
         event.rule,
@@ -349,6 +391,37 @@ async function failRun(db, run, error, nowUtc) {
   ]);
 }
 
+async function processResidentDay({ db, season, period, policy, seasonRef }) {
+  if (!await tableExists(db, 'residents')) return { posted: 0, arrears: 0 };
+  const residents = await getResidentEventIdentities(db, season.id);
+  const config = { ...policy, config: JSON.parse(policy.config_json) };
+  let posted = 0;
+  let arrears = 0;
+  const errors = [];
+  for (const resident of residents) {
+    if (!completeResidentIdentity(resident)) {
+      errors.push({ residentId: resident.id, error: 'resident_accounts_incomplete' });
+      continue;
+    }
+    try {
+      const events = createDailyEvents({
+        season: seasonRef, policyVersion: config, day: period.day, members: [resident]
+      });
+      for (const event of events) {
+        const status = await postEvent(db, event, period.endUtc);
+        if (status === 'posted') posted += 1;
+        if (status === 'arrears') arrears += 1;
+      }
+    } catch (error) {
+      errors.push({ residentId: resident.id, error: error?.message ?? 'resident_day_failed' });
+    }
+  }
+  if (errors.length > 0) {
+    throw new Error(`resident_day_processing_failed: ${errors.map((error) => error.error).join(', ')}`);
+  }
+  return { posted, arrears };
+}
+
 async function processDay({ db, season, period, policy, members, accounts, nowUtc }) {
   const token = newClaimToken();
   const claim = await claimRun(db, {
@@ -380,6 +453,9 @@ async function processDay({ db, season, period, policy, members, accounts, nowUt
       if (status === 'posted') eventsPosted += 1;
       if (status === 'arrears') eventsArrears += 1;
     }
+    const residentDay = await processResidentDay({ db, season, period, policy, seasonRef });
+    eventsPosted += residentDay.posted ?? 0;
+    eventsArrears += residentDay.arrears ?? 0;
     const business = await processBusinessDay({
       db,
       seasonId: season.id,
@@ -439,7 +515,7 @@ async function processDay({ db, season, period, policy, members, accounts, nowUt
   }
 }
 
-async function retryOpenArrears(db, seasonId, nowUtc, { members = [], accounts = null } = {}) {
+async function retryOpenArrears(db, seasonId, nowUtc, { members = [], residentMembers = [], accounts = null } = {}) {
   const rows = await db.all(
     `SELECT e.*, a.id AS arrears_id, a.debtor_type, a.debtor_id, a.creditor_type, a.creditor_id,
             a.status AS arrears_status
@@ -491,7 +567,7 @@ async function retryOpenArrears(db, seasonId, nowUtc, { members = [], accounts =
             },
             policyVersion: { ...policy, config: JSON.parse(policy.config_json) },
             day: row.day,
-            members
+            members: [...members, ...residentMembers.filter(completeResidentIdentity)]
           });
           const original = generated.find((candidate) => candidate.key === row.idempotency_key);
           if (original?.lines) event.lines = original.lines;
@@ -548,8 +624,9 @@ async function runSeasonTick({ db, season, nowUtc, maxDaysPerTick }) {
 
   const accounts = await getAccounts(db, season.id);
   const { members, setupIssues } = await getMembers(db, season.id);
+  const residentMembers = await getResidentEventIdentities(db, season.id);
   await ensureEconomyAccounts(db, season.id, members, accounts);
-  const arrearsRetry = await retryOpenArrears(db, season.id, nowUtc, { members, accounts });
+  const arrearsRetry = await retryOpenArrears(db, season.id, nowUtc, { members, residentMembers, accounts });
   let currentDay = clock.last_completed_day;
   let currentAt = clock.last_completed_at;
   let daysProcessed = 0;
@@ -641,13 +718,30 @@ export async function runScheduledTick({ db, nowUtc, maxDaysPerTick = DEFAULT_MA
       ]
     : [];
   if (seasons.length === 0) {
-    return { daysProcessed: 0, eventsPosted: 0, eventsArrears: 0, reason: 'no_active_season', seasons: [] };
+    return { daysProcessed: 0, eventsPosted: 0, eventsArrears: 0, reason: 'no_active_season', residentTransitions: 0, residentCompletions: 0, residentErrors: [], seasons: [] };
   }
 
-  const result = { daysProcessed: 0, eventsPosted: 0, eventsArrears: 0, arrearsSettled: 0, arrearsErrors: [], memberSetupIssues: 0, seasons: [] };
+  const result = {
+    daysProcessed: 0, eventsPosted: 0, eventsArrears: 0, arrearsSettled: 0,
+    arrearsErrors: [], memberSetupIssues: 0, residentTransitions: 0, residentCompletions: 0, residentErrors: [], seasons: []
+  };
   for (const season of seasons) {
     try {
       const seasonResult = await runSeasonTick({ db, season, nowUtc, maxDaysPerTick });
+      // Assignment catch-up is deliberately outside the claimed economic day.
+      // It cannot duplicate or roll back wages, expenses, loans, or snapshots.
+      try {
+        const residents = await processResidentAssignments({ db, seasonId: season.id, nowUtc });
+        seasonResult.residentTransitions = residents.transitioned;
+        seasonResult.residentCompletions = residents.completed ?? 0;
+        seasonResult.residentErrors = residents.errors;
+        result.residentTransitions += residents.transitioned;
+        result.residentCompletions += residents.completed ?? 0;
+        result.residentErrors.push(...residents.errors);
+      } catch (residentError) {
+        seasonResult.residentErrors = [{ error: residentError?.message ?? 'resident_processing_failed' }];
+        result.residentErrors.push(...seasonResult.residentErrors);
+      }
       result.daysProcessed += seasonResult.daysProcessed;
       result.eventsPosted += seasonResult.eventsPosted;
       result.eventsArrears += seasonResult.eventsArrears;

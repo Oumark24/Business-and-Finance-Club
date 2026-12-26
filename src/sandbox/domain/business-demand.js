@@ -18,7 +18,15 @@ export function ventureCapacity(purchases = []) {
 // competing offer in the same sector/borough reduces demand; a price more than
 // three times unit cost (when unit cost is nonzero) reduces it once more.
 // The formula deliberately uses integer comparisons, not floating-point money.
-export function estimateDailyDemand({ venture, competitors = [], reputation = BASE_REPUTATION, capacity }) {
+export function backgroundDemandBonus(backgroundWeight = 0) {
+  if (!Number.isSafeInteger(backgroundWeight) || backgroundWeight < 0) return 0;
+  // Initial configurable assumption: every five weighted background households
+  // can offset one unit of competition/affordability penalty, capped at three.
+  // This changes demand only; every sale still draws real treasury cash.
+  return Math.min(3, Math.floor(backgroundWeight / 5));
+}
+
+export function estimateDailyDemand({ venture, competitors = [], reputation = BASE_REPUTATION, capacity, backgroundWeight = 0 }) {
   if (!venture || venture.status !== 'active') return 0;
   const availableCapacity = Number.isSafeInteger(capacity) && capacity >= 0 ? capacity : ventureCapacity();
   const base = 1 + Math.floor(Math.max(0, Math.min(100, reputation)) / 25);
@@ -30,6 +38,9 @@ export function estimateDailyDemand({ venture, competitors = [], reputation = BA
     candidate.price < venture.price
   ).length;
   const affordabilityPenalty = venture.unit_cost > 0 && venture.price > venture.unit_cost * 3 ? 1 : 0;
-  const quantity = Math.max(0, Math.min(availableCapacity, base - cheaperCompetitors - affordabilityPenalty));
+  const quantity = Math.max(0, Math.min(
+    availableCapacity,
+    base + backgroundDemandBonus(backgroundWeight) - cheaperCompetitors - affordabilityPenalty
+  ));
   return Number.isSafeInteger(quantity) ? quantity : 0;
 }

@@ -51,6 +51,13 @@ import {
   makeLoanPayment,
   reviewLoanApplication
 } from './loan-service.js';
+import {
+  assessLearning,
+  assignResident,
+  createLearningReflection,
+  getResidentAssignment,
+  listLearningRecords
+} from './resident-service.js';
 import { resolveActor } from './identity.js';
 import { joinSchool, selectSchool, resolveRequestedSchool } from './school-service.js';
 import { validateStateChangingRequest } from './request-security.js';
@@ -177,7 +184,7 @@ function ventureErrorResponse(error) {
     return json({ error: 'validation_failed' }, 400);
   }
   const message = error?.message ?? '';
-  if (/Unknown venture|Unknown note|Unknown transaction|Unknown ownership grant|Unknown ownership transfer|Unknown venture closure|Unknown loan application|Unknown loan/.test(message)) {
+  if (/Unknown venture|Unknown note|Unknown transaction|Unknown ownership grant|Unknown ownership transfer|Unknown venture closure|Unknown loan application|Unknown loan|Unknown resident|Unknown academic period/.test(message)) {
     return json({ error: 'not_found' }, 404);
   }
   if (/grant_venture_mismatch/.test(message)) return json({ error: 'grant_venture_mismatch' }, 404);
@@ -630,6 +637,63 @@ export async function handleSandboxApi(request, env, ctx) {
       moneyScale: authActor.moneyScale ?? 1,
       memberships: authActor.memberships ?? []
     });
+  }
+
+  if (path === '/api/sandbox/residents/assignment' && request.method === 'GET') {
+    try {
+      const assignment = await getResidentAssignment({
+        db, actor: authActor, seasonId, includeHistory: url.searchParams.get('history') === '1'
+      });
+      return json(withMoneyScale({ assignment, moneyScale }, moneyScale));
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  if (path === '/api/sandbox/residents/assignments' && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      const assignment = await assignResident({
+        db, actor: authActor, seasonId, academicPeriodId: body.academicPeriodId ?? null
+      });
+      return json(withMoneyScale({ assignment, moneyScale }, moneyScale), 201);
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  if (path === '/api/sandbox/residents/learning' && request.method === 'GET') {
+    try {
+      const records = await listLearningRecords({ db, actor: authActor, seasonId });
+      return json({ records, moneyScale });
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  if (path === '/api/sandbox/residents/learning/reflections' && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      const record = await createLearningReflection({
+        db, env, actor: authActor, seasonId,
+        assignmentId: body.assignmentId, explanation: body.explanation
+      });
+      return json(withMoneyScale({ record, moneyScale }, moneyScale), 201);
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  if (path === '/api/sandbox/residents/learning/assessment' && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      const assessment = await assessLearning({
+        db, actor: authActor, seasonId, academicPeriodId: body.academicPeriodId ?? null
+      });
+      return json({ assessment, moneyScale }, 201);
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
   }
 
   if (path === '/api/sandbox/finances' && request.method === 'GET') {
