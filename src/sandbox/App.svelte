@@ -20,6 +20,7 @@
   import FinancesPage from './pages/FinancesPage.svelte';
   import MarketPage from './pages/MarketPage.svelte';
   import OverviewPage from './pages/OverviewPage.svelte';
+  import ProfilePage from './pages/ProfilePage.svelte';
   import ResearchPage from './pages/ResearchPage.svelte';
   import StewardRoomPage from './pages/StewardRoomPage.svelte';
   import AdminMembersPage from './pages/auth/AdminMembersPage.svelte';
@@ -225,7 +226,7 @@
 </script>
 
 <svelte:head>
-  <title>NYC Economy Sandbox — Business &amp; Finance Club</title>
+  <title>MHS ORBS — Business &amp; Finance Club</title>
 </svelte:head>
 
 <svelte:window onhashchange={handleHashChange} onkeydown={handleWindowKeydown} />
@@ -250,10 +251,10 @@
       <a
         class="brand"
         href="#/overview"
-        aria-label="NYC Economy home"
+        aria-label="MHS ORBS home"
         onclick={(event) => { event.preventDefault(); selectRoute('overview'); }}
       >
-        <span class="brand-title">NYC Economy</span>
+        <span class="brand-title">MHS ORBS</span>
       </a>
       <div class="top-right">
         <span class="pill demo-status-pill"><span class="pill-dot" aria-hidden="true"></span>Shared simulation</span>
@@ -301,16 +302,19 @@
           <div class="nav-group">
             <span class="nav-group-label">Economy</span>
             <a class="nav-tab" href="#/overview" aria-current={resolved.route === 'overview' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('overview'); }}>
-              <span class="nav-icon"><House size={19} /></span><span>Overview</span>
+              <span class="nav-icon"><House size={19} /></span><span>Home</span>
             </a>
             <a class="nav-tab" href="#/finances" aria-current={resolved.route === 'finances' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('finances'); }}>
               <span class="nav-icon"><ArrowLeftRight size={19} /></span><span>My Finances</span>
             </a>
             <a class="nav-tab" href="#/market" aria-current={resolved.route === 'market' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('market'); }}>
-              <span class="nav-icon"><BriefcaseBusiness size={19} /></span><span>Market</span>
+              <span class="nav-icon"><BriefcaseBusiness size={19} /></span><span>Business</span>
             </a>
             <a class="nav-tab" href="#/economy" aria-current={resolved.route === 'economy' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('economy'); }}>
-              <span class="nav-icon"><ChartNoAxesCombined size={19} /></span><span>Economy</span>
+              <span class="nav-icon"><ChartNoAxesCombined size={19} /></span><span>The Economy</span>
+            </a>
+            <a class="nav-tab" href="#/profile" aria-current={resolved.route === 'profile' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('profile'); }}>
+              <span class="nav-icon"><UserRound size={19} /></span><span>My Profile</span>
             </a>
             <a class="nav-tab" href="#/research" aria-current={resolved.route === 'research' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('research'); }}>
               <span class="nav-icon"><List size={19} /></span><span>Research</span>
@@ -363,9 +367,10 @@
       {#if unlocked}
         <nav class="mobile-bottom-nav" aria-label="Primary app navigation">
           <a class="mobile-nav-tab" href="#/overview" aria-current={resolved.route === 'overview' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('overview'); }}><House size={24} /><span>Home</span></a>
-          <a class="mobile-nav-tab" href="#/finances" aria-current={resolved.route === 'finances' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('finances'); }}><ArrowLeftRight size={24} /><span>Finances</span></a>
-          <a class="mobile-nav-tab" href="#/market" aria-current={resolved.route === 'market' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('market'); }}><BriefcaseBusiness size={24} /><span>Market</span></a>
-          <a class="mobile-nav-tab" href="#/economy" aria-current={resolved.route === 'economy' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('economy'); }}><ChartNoAxesCombined size={24} /><span>Economy</span></a>
+          <a class="mobile-nav-tab" href="#/finances" aria-current={resolved.route === 'finances' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('finances'); }}><ArrowLeftRight size={24} /><span>My Finances</span></a>
+          <a class="mobile-nav-tab" href="#/market" aria-current={resolved.route === 'market' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('market'); }}><BriefcaseBusiness size={24} /><span>Business</span></a>
+          <a class="mobile-nav-tab" href="#/economy" aria-current={resolved.route === 'economy' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('economy'); }}><ChartNoAxesCombined size={24} /><span>The Economy</span></a>
+          <a class="mobile-nav-tab" href="#/profile" aria-current={resolved.route === 'profile' ? 'page' : undefined} onclick={(event) => { event.preventDefault(); selectRoute('profile'); }}><UserRound size={24} /><span>My Profile</span></a>
         </nav>
       {/if}
 
@@ -395,6 +400,8 @@
         <ForgotPasswordPage />
       {:else if resolved.route === 'reset-password'}
         <ResetPasswordPage token={authToken} />
+      {:else if resolved.route === 'profile'}
+        <ProfilePage identity={activeIdentity} />
       {:else if resolved.route === 'finances'}
         <FinancesPage identity={activeIdentity} />
       {:else if resolved.route === 'market'}
@@ -417,7 +424,7 @@
 
   <footer class="footer sandbox-footer">
     <div class="wrap footer-inner">
-      <p>NYC Economy · Business &amp; Finance Club</p>
+      <p>MHS ORBS · Business &amp; Finance Club</p>
       <p>Educational simulation only. Orbs have no cash value; no deposits, withdrawals, trades, or payments are real.</p>
     </div>
   </footer>

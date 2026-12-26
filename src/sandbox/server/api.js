@@ -25,6 +25,7 @@ import { loadPrivacyContext, pseudonymizeLedgerLines, sanitizeClubValue } from '
 import * as authService from './auth-service.js';
 import * as adminService from './admin-service.js';
 import { resolveActor } from './identity.js';
+import { joinSchool, resolveRequestedSchool } from './school-service.js';
 import { validateStateChangingRequest } from './request-security.js';
 import { getEconomyPulse, getEconomyStatus } from './pulse.js';
 import { buildStatements } from '../domain/statements.js';
@@ -374,7 +375,7 @@ export async function handleSandboxApi(request, env, ctx) {
   const originError = validateStateChangingRequest(request, env);
   if (originError) return json({ error: originError }, 403);
 
-  if (path.startsWith('/api/sandbox/auth/')) {
+  if (path.startsWith('/api/sandbox/auth/') && path !== '/api/sandbox/auth/join-school') {
     const response = await handleAuthRoute(request, env, path);
     if (response) return response;
     return json({ error: 'not_found' }, 404);
@@ -386,10 +387,36 @@ export async function handleSandboxApi(request, env, ctx) {
   const actor = await resolveActor(request, env);
   if (!actor) return json({ error: 'authentication_required' }, 401);
 
-  // Resolve the season consistently for this request: env.SANDBOX_SEASON_ID
-  // when set, otherwise the database's active season. No silent fallback.
-  const seasonId = await resolveSeasonId(db, env);
+  if (path === '/api/sandbox/auth/join-school') {
+    if (request.method !== 'POST') return json({ error: 'not_found' }, 404);
+    try {
+      return json(await joinSchool({ db, actor, body: await readJsonBody(request) }));
+    } catch (error) {
+      if (error?.status && error?.code) return json({ error: error.code }, error.status);
+      if (error instanceof RangeError || error instanceof TypeError) {
+        return json({ error: 'validation_failed' }, 400);
+      }
+      throw error;
+    }
+  }
+
+  // An optional school-code header selects a school explicitly. It never
+  // bypasses the membership check below. Otherwise retain the existing
+  // session/configuration resolution for backward compatibility.
+  let requestedSchool = null;
+  try {
+    requestedSchool = await resolveRequestedSchool(db, request);
+  } catch (error) {
+    if (error?.status && error?.code) return json({ error: error.code }, error.status);
+    throw error;
+  }
+  const seasonId = requestedSchool?.id ?? actor.seasonId ?? await resolveSeasonId(db, env);
   if (!seasonId) return json({ error: 'season_unavailable' }, 503);
+
+  // Keep downstream services on the same tenant as this request. In
+  // particular, onboarding, pulse, and admin services must not resolve a
+  // different active season while handling a school-selected request.
+  env = { ...env, SANDBOX_SEASON_ID: seasonId };
 
   // Load the actor's membership in the resolved season from the database.
   // Role and status come from this row — never from client-controlled actor

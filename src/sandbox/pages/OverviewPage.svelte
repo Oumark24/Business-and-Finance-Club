@@ -80,7 +80,7 @@
   <PageHeading
     id="overview-heading"
     kicker="Home · shared economy"
-    title="Overview"
+    title="Home"
     subtitle={`Signed in as ${identity.alias} (${identity.role}).`}
     status="Member view"
   />

@@ -24,7 +24,7 @@
   <PageHeading
     id="economy-heading"
     kicker="Club economy · aggregate"
-    title="Economy"
+    title="The Economy"
     subtitle="Aggregate club data only. Personal statements remain private by default."
     status="Aggregate only"
   />

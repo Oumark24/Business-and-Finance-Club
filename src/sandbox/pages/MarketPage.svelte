@@ -230,7 +230,7 @@
   <div class="page-heading">
     <div class="page-heading-copy">
       <p class="page-kicker">Ventures · shared market</p>
-      <h2 id="market-heading" tabindex="-1">Market</h2>
+      <h2 id="market-heading" tabindex="-1">Business</h2>
       <p class="page-subtitle">Create ventures, review ownership, and understand every financial consequence before posting.</p>
     </div>
     <span class="pill">Server-authorized</span>
