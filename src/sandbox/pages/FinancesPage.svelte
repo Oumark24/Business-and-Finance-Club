@@ -37,6 +37,13 @@
   let adjustmentTermDays = $state(180);
   let adjustmentPauseDays = $state(7);
   let adjustmentReason = $state('');
+  let cashRequests = $state([]);
+  let cashRequestType = $state('deposit');
+  let cashRequestAmount = $state(10);
+  let cashRequestMemo = $state('');
+  let cashBusy = $state(false);
+  let cashNotice = $state('');
+  let cashError = $state('');
 
   // Statement totals are calculated by the Worker from posted journal lines;
   // the browser only renders the server response.
@@ -86,16 +93,18 @@
       const params = new URLSearchParams({ owner: identity.id });
       if (periodFrom) params.set('from', new Date(periodFrom).toISOString());
       if (periodTo) params.set('to', new Date(periodTo).toISOString());
-      const [ledgerResult, financesResult, loansResult, monetaryResult] = await Promise.all([
+      const [ledgerResult, financesResult, loansResult, monetaryResult, cashRequestsResult] = await Promise.all([
         sandboxFetch(`/api/sandbox/finances/ledger?${params}`, identity),
         sandboxFetch(`/api/sandbox/finances?owner=${encodeURIComponent(identity.id)}`, identity),
         sandboxFetch('/api/sandbox/loans', identity),
-        sandboxFetch('/api/sandbox/economy/monetary-policy', identity)
+        sandboxFetch('/api/sandbox/economy/monetary-policy', identity),
+        sandboxFetch('/api/sandbox/finances/cash-requests', identity)
       ]);
       ledger = ledgerResult;
       finances = financesResult;
       loans = loansResult.loans;
       monetary = monetaryResult;
+      cashRequests = cashRequestsResult.requests ?? [];
       if (!fromAccountId && cashAccounts[0]) fromAccountId = cashAccounts[0].accountId;
       if (!toAccountId && assetAccounts[0]) toAccountId = assetAccounts[0].accountId;
       selectedEntryId = null;
@@ -192,6 +201,50 @@
       loanError = cause.message;
     } finally {
       loanBusy = false;
+    }
+  }
+
+  async function submitCashRequest(event) {
+    event.preventDefault();
+    if (cashBusy) return;
+    cashBusy = true;
+    cashNotice = '';
+    cashError = '';
+    try {
+      await sandboxFetch('/api/sandbox/finances/cash-requests', identity, {
+        method: 'POST',
+        body: {
+          requestType: cashRequestType,
+          amount: Number(cashRequestAmount),
+          memo: cashRequestMemo,
+          idempotencyKey: crypto.randomUUID()
+        }
+      });
+      cashNotice = 'Simulated cash request submitted for leadership review.';
+      cashRequestMemo = '';
+      await loadLedger();
+    } catch (cause) {
+      cashError = cause.message;
+    } finally {
+      cashBusy = false;
+    }
+  }
+
+  async function reviewCashRequest(request, decision) {
+    if (cashBusy) return;
+    cashBusy = true;
+    cashNotice = '';
+    cashError = '';
+    try {
+      await sandboxFetch(`/api/sandbox/finances/cash-requests/${encodeURIComponent(request.requestId)}/review`, identity, {
+        method: 'POST', body: { decision }
+      });
+      cashNotice = `Simulated cash request ${decision === 'approve' ? 'approved' : 'rejected'}.`;
+      await loadLedger();
+    } catch (cause) {
+      cashError = cause.message;
+    } finally {
+      cashBusy = false;
     }
   }
 
@@ -337,6 +390,37 @@
       </form>
       {#if transferNotice}<p role="status">{transferNotice}</p>{/if}
       {#if transferError}<p role="alert">{transferError}</p>{/if}
+    </section>
+
+    <section class="panel" aria-labelledby="cash-requests-heading">
+      <h3 id="cash-requests-heading">Simulated Central Bank cash requests</h3>
+      <p>Deposits and withdrawals are educational ledger operations. They remain inert until authorized leadership approves them.</p>
+      <form onsubmit={submitCashRequest}>
+        <label>Request
+          <select bind:value={cashRequestType}>
+            <option value="deposit">Deposit Orbs</option>
+            <option value="withdrawal">Withdraw Orbs</option>
+          </select>
+        </label>
+        <label>Amount (Orbs) <input type="number" min="0.01" step="0.01" bind:value={cashRequestAmount} required /></label>
+        <label>Memo <input type="text" maxlength="500" bind:value={cashRequestMemo} /></label>
+        <button type="submit" disabled={cashBusy}>Submit cash request</button>
+      </form>
+      {#if cashNotice}<p role="status">{cashNotice}</p>{/if}
+      {#if cashError}<p class="auth-error" role="alert">{cashError}</p>{/if}
+      {#if cashRequests.length > 0}
+        <ul aria-label="Your simulated cash requests">
+          {#each cashRequests as request (request.requestId)}
+            <li>
+              {request.requestType} · {formatOrbs(request.amount)} · {request.status}
+              {#if request.status === 'pending' && ['steward', 'teacher', 'admin'].includes(identity.role)}
+                <button type="button" disabled={cashBusy} onclick={() => reviewCashRequest(request, 'approve')}>Approve</button>
+                <button type="button" disabled={cashBusy} onclick={() => reviewCashRequest(request, 'reject')}>Reject</button>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
     </section>
 
     <section class="panel" aria-labelledby="loans-heading">

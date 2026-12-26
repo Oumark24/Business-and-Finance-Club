@@ -13,6 +13,7 @@ import { processBusinessDay } from './business-operations-service.js';
 import { processLoanDay } from './loan-service.js';
 import { runMonetaryPolicyDay } from './monetary-service.js';
 import { processResidentAssignments } from './resident-service.js';
+import { syncSeasonNotifications } from './notification-service.js';
 
 const DEFAULT_MAX_DAYS_PER_TICK = 30;
 const STALE_CLAIM_MS = 15 * 60 * 1000;
@@ -723,7 +724,8 @@ export async function runScheduledTick({ db, nowUtc, maxDaysPerTick = DEFAULT_MA
 
   const result = {
     daysProcessed: 0, eventsPosted: 0, eventsArrears: 0, arrearsSettled: 0,
-    arrearsErrors: [], memberSetupIssues: 0, residentTransitions: 0, residentCompletions: 0, residentErrors: [], seasons: []
+    arrearsErrors: [], memberSetupIssues: 0, residentTransitions: 0, residentCompletions: 0, residentErrors: [],
+    notificationsSynced: 0, notificationErrors: [], seasons: []
   };
   for (const season of seasons) {
     try {
@@ -741,6 +743,16 @@ export async function runScheduledTick({ db, nowUtc, maxDaysPerTick = DEFAULT_MA
       } catch (residentError) {
         seasonResult.residentErrors = [{ error: residentError?.message ?? 'resident_processing_failed' }];
         result.residentErrors.push(...seasonResult.residentErrors);
+      }
+      try {
+        const notifications = await syncSeasonNotifications({ db, seasonId: season.id });
+        seasonResult.notificationsSynced = notifications.synced;
+        seasonResult.notificationErrors = notifications.errors;
+        result.notificationsSynced += notifications.synced;
+        result.notificationErrors.push(...notifications.errors);
+      } catch (notificationError) {
+        seasonResult.notificationErrors = [{ error: notificationError?.message ?? 'notification_processing_failed' }];
+        result.notificationErrors.push(...seasonResult.notificationErrors);
       }
       result.daysProcessed += seasonResult.daysProcessed;
       result.eventsPosted += seasonResult.eventsPosted;

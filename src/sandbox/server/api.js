@@ -24,7 +24,12 @@ import {
 import { loadPrivacyContext, pseudonymizeLedgerLines, sanitizeClubValue } from './privacy.js';
 import * as authService from './auth-service.js';
 import * as adminService from './admin-service.js';
-import { transferMemberFunds } from './banking-service.js';
+import {
+  listMemberCashRequests,
+  requestMemberCash,
+  reviewMemberCashRequest,
+  transferMemberFunds
+} from './banking-service.js';
 import { applyForVenture, listVentureApplications, reviewVentureApplication } from './business-service.js';
 import {
   getVentureManagement,
@@ -72,6 +77,7 @@ import { orbInputToStorage } from '../domain/money-conversion.js';
 import { createEconomyPolicy, listEconomyPolicies } from './policy.js';
 import { postOrbSupplyAdjustment } from './supply.js';
 import { getMonetaryPolicyStatus } from './monetary-service.js';
+import { listNotifications, markNotificationRead } from './notification-service.js';
 import {
   addComment,
   listCaseNotes,
@@ -161,7 +167,8 @@ function ventureErrorResponse(error) {
     'invalid_transfer_share', 'ownership_changed_after_request', 'closure_obligations_open',
     'closure_already_exists', 'closure_already_rejected', 'transfer_already_rejected',
     'borrowing_limit_exceeded', 'loan_not_open', 'application_already_rejected',
-    'refinance_already_requested', 'refinance_terms_changed', 'adjustment_already_rejected'].includes(error?.code)) {
+    'refinance_already_requested', 'refinance_terms_changed', 'adjustment_already_rejected',
+    'deposit_limit_exceeded', 'cash_request_already_rejected'].includes(error?.code)) {
     return json({ error: error.code }, error.status ?? 409);
   }
   if (error?.code === 'insufficient_cash') return json({ error: 'insufficient_cash' }, 409);
@@ -191,7 +198,7 @@ function ventureErrorResponse(error) {
     return json({ error: 'validation_failed' }, 400);
   }
   const message = error?.message ?? '';
-  if (/Unknown venture|Unknown note|Unknown transaction|Unknown ownership grant|Unknown ownership transfer|Unknown venture closure|Unknown loan application|Unknown loan adjustment|Unknown loan|Unknown resident|Unknown academic period/.test(message)) {
+  if (/Unknown venture|Unknown note|Unknown transaction|Unknown ownership grant|Unknown ownership transfer|Unknown venture closure|Unknown loan application|Unknown loan adjustment|Unknown member cash request|Unknown notification|Unknown loan|Unknown resident|Unknown academic period/.test(message)) {
     return json({ error: 'not_found' }, 404);
   }
   if (/grant_venture_mismatch/.test(message)) return json({ error: 'grant_venture_mismatch' }, 404);
@@ -646,6 +653,25 @@ export async function handleSandboxApi(request, env, ctx) {
     });
   }
 
+  if (path === '/api/sandbox/notifications' && request.method === 'GET') {
+    try {
+      return json(await listNotifications({ db, actor: authActor, seasonId }));
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  const notificationReadRoute = path.match(/^\/api\/sandbox\/notifications\/([^/]+)\/read$/);
+  if (notificationReadRoute && request.method === 'POST') {
+    try {
+      return json(await markNotificationRead({
+        db, actor: authActor, seasonId, notificationId: notificationReadRoute[1]
+      }));
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
   if (path === '/api/sandbox/residents/assignment' && request.method === 'GET') {
     try {
       const assignment = await getResidentAssignment({
@@ -710,6 +736,45 @@ export async function handleSandboxApi(request, env, ctx) {
     const finances = await getOwnerFinances(env, owner, seasonId);
     if (!finances) return json({ error: 'database_unavailable' }, 503);
     return json(finances);
+  }
+
+  if (path === '/api/sandbox/finances/cash-requests' && request.method === 'GET') {
+    try {
+      const requests = await listMemberCashRequests({ db, actor: authActor, seasonId });
+      return json({ requests, moneyScale });
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  if (path === '/api/sandbox/finances/cash-requests' && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      if (typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length === 0) {
+        return json({ error: 'idempotency_key_required' }, 400);
+      }
+      const result = await requestMemberCash({
+        db, actor: authActor, seasonId, input: body,
+        idempotencyKey: body.idempotencyKey, inputMoneyScale: 'storage'
+      });
+      return json(withMoneyScale(result, moneyScale), result.duplicate ? 200 : 201);
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  const cashRequestReviewRoute = path.match(/^\/api\/sandbox\/finances\/cash-requests\/([^/]+)\/review$/);
+  if (cashRequestReviewRoute && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      const result = await reviewMemberCashRequest({
+        db, actor: authActor, seasonId, requestId: cashRequestReviewRoute[1],
+        decision: body.decision, reviewNote: body.reviewNote ?? null
+      });
+      return json(withMoneyScale(result, moneyScale));
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
   }
 
   if (path === '/api/sandbox/finances/transfers' && request.method === 'POST') {
