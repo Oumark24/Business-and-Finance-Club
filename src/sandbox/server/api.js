@@ -25,7 +25,7 @@ import { loadPrivacyContext, pseudonymizeLedgerLines, sanitizeClubValue } from '
 import * as authService from './auth-service.js';
 import * as adminService from './admin-service.js';
 import { resolveActor } from './identity.js';
-import { joinSchool, resolveRequestedSchool } from './school-service.js';
+import { joinSchool, selectSchool, resolveRequestedSchool } from './school-service.js';
 import { validateStateChangingRequest } from './request-security.js';
 import { getEconomyPulse, getEconomyStatus } from './pulse.js';
 import { buildStatements } from '../domain/statements.js';
@@ -375,7 +375,7 @@ export async function handleSandboxApi(request, env, ctx) {
   const originError = validateStateChangingRequest(request, env);
   if (originError) return json({ error: originError }, 403);
 
-  if (path.startsWith('/api/sandbox/auth/') && path !== '/api/sandbox/auth/join-school') {
+  if (path.startsWith('/api/sandbox/auth/') && !['/api/sandbox/auth/join-school', '/api/sandbox/auth/select-school'].includes(path)) {
     const response = await handleAuthRoute(request, env, path);
     if (response) return response;
     return json({ error: 'not_found' }, 404);
@@ -387,12 +387,21 @@ export async function handleSandboxApi(request, env, ctx) {
   const actor = await resolveActor(request, env);
   if (!actor) return json({ error: 'authentication_required' }, 401);
 
-  if (path === '/api/sandbox/auth/join-school') {
+  if (['/api/sandbox/auth/join-school', '/api/sandbox/auth/select-school'].includes(path)) {
     if (request.method !== 'POST') return json({ error: 'not_found' }, 404);
     try {
-      return json(await joinSchool({ db, actor, body: await readJsonBody(request) }));
+      const body = await readJsonBody(request);
+      const result = path === '/api/sandbox/auth/join-school'
+        ? await joinSchool({ db, actor, body, request, env })
+        : await selectSchool({ db, actor, body, request, env });
+      return json(result);
     } catch (error) {
-      if (error?.status && error?.code) return json({ error: error.code }, error.status);
+      if (error?.status && error?.code) {
+        return json({
+          error: error.code,
+          ...(error.retryAfterMs !== undefined ? { retryAfterMs: error.retryAfterMs } : {})
+        }, error.status);
+      }
       if (error instanceof RangeError || error instanceof TypeError) {
         return json({ error: 'validation_failed' }, 400);
       }
@@ -410,8 +419,25 @@ export async function handleSandboxApi(request, env, ctx) {
     if (error?.status && error?.code) return json({ error: error.code }, error.status);
     throw error;
   }
-  const seasonId = requestedSchool?.id ?? actor.seasonId ?? await resolveSeasonId(db, env);
-  if (!seasonId) return json({ error: 'season_unavailable' }, 503);
+  const seasonId = requestedSchool?.id ?? actor.seasonId ?? (actor.synthetic ? await resolveSeasonId(db, env) : null);
+  if (!seasonId) {
+    if (path === '/api/sandbox/me') {
+      return json({
+        id: actor.id,
+        alias: actor.alias,
+        role: actor.role ?? null,
+        synthetic: actor.synthetic === true,
+        membershipStatus: actor.membershipStatus ?? 'none',
+        seasonId: null,
+        memberships: actor.memberships ?? []
+      });
+    }
+    const hasMemberships = Array.isArray(actor.memberships) && actor.memberships.length > 0;
+    return json(
+      { error: hasMemberships ? 'school_selection_required' : 'no_membership' },
+      hasMemberships ? 409 : 403
+    );
+  }
 
   // Keep downstream services on the same tenant as this request. In
   // particular, onboarding, pulse, and admin services must not resolve a

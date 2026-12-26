@@ -66,8 +66,9 @@
 <section class="auth-page" aria-labelledby="register-heading">
   <h2 id="register-heading">Create your account</h2>
   <p>
-    Registration is open to anyone. Every new account receives the ordinary
-    member role; roles are assigned only by authorized administrators.
+    Registration is open to anyone. Creating an account does not join a school.
+    After verifying your email and signing in, join a school with its access code.
+    Roles are assigned only by authorized administrators.
   </p>
   {#if result}
     <div class="auth-success" role="status">

@@ -62,6 +62,10 @@
           alias: realMember.alias,
           role: realMember.role,
           membershipStatus: realMember.membershipStatus,
+          seasonId: realMember.seasonId ?? null,
+          schoolName: realMember.schoolName ?? null,
+          memberships: realMember.memberships ?? [],
+          emailVerified: realMember.emailVerified === true,
           synthetic: false
         }
       : (syntheticIdentities.find((identity) => identity.id === activeIdentityId) ?? syntheticIdentities[0])
@@ -71,8 +75,13 @@
   // stages complete; auth pages always remain reachable.
   let onboarding = $state({ completedStages: [] });
   let requestedRoute = $state('overview');
-  let resolved = $derived(resolveSandboxRoute({ route: requestedRoute, onboarding }));
-  let unlocked = $derived(canAccessSandbox(onboarding));
+  let requiresSchoolAccess = $derived(Boolean(realMember && realMember.membershipStatus === 'none'));
+  let resolved = $derived(
+    requiresSchoolAccess && !PUBLIC_AUTH_ROUTES.includes(requestedRoute)
+      ? { route: 'profile', locked: false }
+      : resolveSandboxRoute({ route: requestedRoute, onboarding })
+  );
+  let unlocked = $derived(!requiresSchoolAccess && canAccessSandbox(onboarding));
 
   function handleHashChange() {
     if (!window.location.hash.startsWith('#/')) return;
@@ -82,6 +91,10 @@
 
   async function loadOnboarding() {
     if (!realMember && !isDev) return;
+    if (requiresSchoolAccess) {
+      onboarding = { completedStages: [] };
+      return;
+    }
     try {
       const body = await sandboxFetch('/api/sandbox/onboarding', activeIdentity);
       if (!body || !Array.isArray(body.completedStages)) {
@@ -203,6 +216,18 @@
     return body;
   }
 
+  async function refreshMember() {
+    const body = await sandboxFetch('/api/sandbox/auth/me', null);
+    realMember = body.member;
+    await loadOnboarding();
+  }
+
+  async function handleSchoolChanged() {
+    await refreshMember();
+    requestedRoute = 'overview';
+    selectRoute('overview');
+  }
+
   async function handleLoggedIn(member) {
     realMember = member;
     onboarding = { completedStages: [] };
@@ -291,11 +316,18 @@
     <section id="portal-view" aria-label="NYC Economy tools">
       <nav class="portal-nav sandbox-nav" id="portal-nav" aria-label="Sandbox destinations" data-open={navigationOpen} bind:this={navigationPanel}>
         <button class="nav-close" type="button" data-nav-close onclick={() => closeNavigation()}>Close menu</button>
-        {#if !unlocked && !PUBLIC_AUTH_ROUTES.includes(resolved.route)}
+        {#if !unlocked && !requiresSchoolAccess && !PUBLIC_AUTH_ROUTES.includes(resolved.route)}
           <div class="nav-group">
             <span class="nav-group-label">Get started</span>
             <a class="nav-tab" href="#/onboarding" aria-current="page" onclick={(event) => { event.preventDefault(); selectRoute('onboarding'); }}>
               <span class="nav-icon"><UserRoundPlus size={19} /></span><span>Onboarding</span>
+            </a>
+          </div>
+        {:else if requiresSchoolAccess}
+          <div class="nav-group">
+            <span class="nav-group-label">School access</span>
+            <a class="nav-tab" href="#/profile" aria-current="page" onclick={(event) => { event.preventDefault(); selectRoute('profile'); }}>
+              <span class="nav-icon"><UserRound size={19} /></span><span>Join or select a school</span>
             </a>
           </div>
         {:else if unlocked}
@@ -401,7 +433,7 @@
       {:else if resolved.route === 'reset-password'}
         <ResetPasswordPage token={authToken} />
       {:else if resolved.route === 'profile'}
-        <ProfilePage identity={activeIdentity} />
+        <ProfilePage identity={activeIdentity} onSchoolChanged={handleSchoolChanged} />
       {:else if resolved.route === 'finances'}
         <FinancesPage identity={activeIdentity} />
       {:else if resolved.route === 'market'}

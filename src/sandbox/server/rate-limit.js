@@ -22,7 +22,9 @@ export const RATE_LIMIT_POLICIES = Object.freeze({
   login: { identifierLimit: 5, ipLimit: 20, windowMs: DEFAULT_RATE_WINDOW_MS },
   registration: { identifierLimit: 5, ipLimit: 10, windowMs: 60 * 60 * 1000 },
   recovery: { identifierLimit: 3, ipLimit: 10, windowMs: DEFAULT_RATE_WINDOW_MS },
-  resend: { identifierLimit: 3, ipLimit: 10, windowMs: DEFAULT_RATE_WINDOW_MS }
+  resend: { identifierLimit: 3, ipLimit: 10, windowMs: DEFAULT_RATE_WINDOW_MS },
+  'school-join': { identifierLimit: 10, ipLimit: 30, windowMs: DEFAULT_RATE_WINDOW_MS },
+  'school-select': { identifierLimit: 20, ipLimit: 40, windowMs: DEFAULT_RATE_WINDOW_MS }
 });
 
 function normalized(value, fallback) {

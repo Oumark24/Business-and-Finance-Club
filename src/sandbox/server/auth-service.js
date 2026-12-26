@@ -29,6 +29,7 @@ import {
   revokeSession,
   revokeOtherSessions,
   getActorFromSession,
+  listMemberMemberships,
   clearSessionCookie
 } from './sessions.js';
 import { isSuspended, resolveSeasonId } from './authorization.js';
@@ -139,6 +140,31 @@ async function currentSeasonId(db, env) {
   return resolveSeasonId(db, env);
 }
 
+function publicMemberships(memberships) {
+  return memberships.map((membership) => ({
+    seasonId: membership.seasonId,
+    schoolName: membership.schoolName,
+    role: membership.role,
+    status: membership.status,
+    seasonStatus: membership.seasonStatus
+  }));
+}
+
+function memberView(member, membership, memberships) {
+  return {
+    id: member.id,
+    username: member.username,
+    alias: member.alias,
+    role: membership?.role ?? null,
+    membershipStatus: membership?.status ?? 'none',
+    seasonId: membership?.seasonId ?? null,
+    schoolName: membership?.schoolName ?? null,
+    memberships: publicMemberships(memberships),
+    emailVerified: member.emailVerified ?? Boolean(member.email_verified_at),
+    synthetic: false
+  };
+}
+
 async function findMemberByIdentifier(db, identifier) {
   const needle = normalizeIdentifier(identifier).toLowerCase();
   if (!needle) return null;
@@ -237,7 +263,8 @@ async function deliverVerificationEmail(env, member, token) {
 
 // POST /api/sandbox/auth/register
 // Public. Idempotent via the Idempotency-Key request header. Never accepts
-// a role from the client; every new account becomes an ordinary member.
+// a role from the client. Account creation does not create a school membership;
+// the verified user joins a school separately with its access code.
 export async function register({ db, env, body, request, now = new Date() }) {
   const idempotencyKey = String(request.headers.get('idempotency-key') ?? '').trim();
   if (idempotencyKey) {
@@ -278,12 +305,6 @@ export async function register({ db, env, body, request, now = new Date() }) {
     return json(429, { error: 'rate_limited', retryAfterMs: registrationRate.rate.retryAfterMs });
   }
 
-  const seasonId = await currentSeasonId(db, env);
-  const season = seasonId ? await db.get('SELECT * FROM seasons WHERE id = ?', [seasonId]) : null;
-  if (!season || season.status !== 'active') {
-    return json(503, { error: 'no_active_season', message: 'Registration is closed until a season is active.' });
-  }
-
   const existing = await findMemberByIdentifier(db, username) ?? await findMemberByIdentifier(db, email);
   if (existing) {
     const field = existing.username.toLowerCase() === username.toLowerCase() ? 'username' : 'email';
@@ -302,11 +323,6 @@ export async function register({ db, env, body, request, now = new Date() }) {
       sql: `INSERT INTO members (id, alias, username, email, password_hash, email_verified_at, created_at)
             VALUES (?, ?, ?, ?, ?, NULL, ?)`,
       params: [memberId, alias, username, email, passwordHash, createdAt]
-    },
-    {
-      sql: `INSERT INTO memberships (id, member_id, season_id, role, status)
-            VALUES (?, ?, ?, 'member', 'active')`,
-      params: [newId('membership'), memberId, seasonId]
     },
     {
       sql: `INSERT INTO email_verifications (id, member_id, token_hash, expires_at, created_at)
@@ -364,6 +380,9 @@ export async function register({ db, env, body, request, now = new Date() }) {
     username,
     alias,
     role: 'member',
+    membershipStatus: 'none',
+    membershipRequired: true,
+    memberships: [],
     emailVerified: false,
     verificationRequired: true,
     emailSent,
@@ -485,25 +504,40 @@ export async function login({ db, env, body, request, now = new Date() }) {
   if (!member.email_verified_at) {
     return json(403, { error: 'email_not_verified', message: 'Verify your email address before signing in.' });
   }
-  const seasonId = await currentSeasonId(db, env);
-  const membership = seasonId
-    ? await db.get('SELECT * FROM memberships WHERE member_id = ? AND season_id = ?', [member.id, seasonId])
+  const memberships = await listMemberMemberships(db, member.id);
+  const requestedSeasonId = typeof body.seasonId === 'string' ? body.seasonId.trim() : '';
+  let membership = requestedSeasonId
+    ? memberships.find((item) => item.seasonId === requestedSeasonId) ?? null
     : null;
-  if (!membership) return json(403, { error: 'no_membership' });
-  if (membership.status === 'suspended') return json(403, { error: 'account_suspended' });
+  if (requestedSeasonId && !membership) return json(403, { error: 'no_membership' });
 
-  const session = await createSession(db, { memberId: member.id, env, request, now });
+  if (!membership) {
+    const seasonId = await currentSeasonId(db, env);
+    membership = memberships.find((item) => item.seasonId === seasonId) ?? null;
+  }
+  if (!membership) {
+    const active = memberships.filter((item) => item.status === 'active' && item.seasonStatus === 'active');
+    if (active.length > 0) membership = active[0];
+  }
+  if (membership?.status === 'suspended') return json(403, { error: 'account_suspended' });
+  if (membership && membership.seasonStatus !== 'active') return json(403, { error: 'season_not_active' });
+  if (!membership && memberships.length > 0) {
+    const suspended = memberships.some((item) => item.status === 'suspended');
+    return json(403, { error: suspended ? 'account_suspended' : 'season_not_active' });
+  }
+
+  const session = await createSession(db, {
+    memberId: member.id,
+    env,
+    request,
+    now,
+    seasonId: membership?.seasonId ?? null
+  });
   // A successful login clears only this account's identifier bucket. The
   // shared IP bucket remains counted; fixed windows expire without a login.
   await clearAuthRateLimit(rateContext, db);
   return json(200, {
-    member: {
-      id: member.id,
-      username: member.username,
-      alias: member.alias,
-      role: membership.role,
-      emailVerified: true
-    },
+    member: memberView(member, membership, memberships),
     expiresAt: session.expiresAt
   }, { cookie: session.setCookie });
 }
@@ -520,15 +554,9 @@ export async function me({ db, env, request, now = new Date() }) {
   const token = parseCookies(request)[SESSION_COOKIE];
   const actor = token ? await getActorFromSession(db, env, token, now) : null;
   if (!actor) return json(401, { error: 'not_authenticated' });
+  const membership = actor.memberships?.find((item) => item.seasonId === actor.seasonId) ?? null;
   return json(200, {
-    member: {
-      id: actor.id,
-      username: actor.username,
-      alias: actor.alias,
-      role: actor.role,
-      membershipStatus: actor.membershipStatus,
-      emailVerified: actor.emailVerified
-    }
+    member: memberView(actor, membership, actor.memberships ?? [])
   });
 }
 
