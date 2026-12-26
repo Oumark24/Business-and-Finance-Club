@@ -10,6 +10,8 @@ import { getMoneyScale } from './money-scale.js';
 import { ensureSchoolTenant } from './tenant-service.js';
 
 const PATH_NAMES = ['earner', 'operator', 'investor'];
+export const DEFAULT_RESIDENT_LIMIT_ORBS = 1000;
+export const DEFAULT_BUSINESS_LIMIT_ORBS = 5000;
 
 // Illustrative first-season defaults required by the blueprint's configurable
 // starting-path model. Seasons may replace every value through policy; these
@@ -55,7 +57,39 @@ function pathConfig(input = {}, name, useDefaults = false, defaultScale = 1) {
 export function normalizeEconomyConfig(input = {}, { defaultScale = 1, inputMoneyScale = 'orbs' } = {}) {
   if (!['orbs', 'storage'].includes(inputMoneyScale)) throw new RangeError(`Unknown input money scale: ${String(inputMoneyScale)}`);
   const storageInput = inputMoneyScale === 'orbs' ? orbInputToStorage(input, defaultScale) : input;
-  const { dayLengthHours, daysPerRealDay, paths = {}, baselineDemandEnabled = false } = storageInput;
+  const {
+    dayLengthHours, daysPerRealDay, paths = {}, baselineDemandEnabled = false,
+    loanAprBps = 500, maxResidentLoan, maxBusinessLoan,
+    monetaryPolicyIntervalDays = 30, inflationThresholdBps = 500,
+    slowdownThresholdBps = -500, rateStepBps = 100, supplyStepBps = 100,
+    minLoanAprBps = 0, maxLoanAprBps = 2500
+  } = storageInput;
+  if (!Number.isSafeInteger(loanAprBps) || loanAprBps < 0 || loanAprBps > 10000) {
+    throw new RangeError('loanAprBps must be an integer between 0 and 10000');
+  }
+  const integerConfig = {
+    monetaryPolicyIntervalDays, inflationThresholdBps, slowdownThresholdBps,
+    rateStepBps, supplyStepBps, minLoanAprBps, maxLoanAprBps
+  };
+  for (const [key, value] of Object.entries(integerConfig)) {
+    if (!Number.isSafeInteger(value)) throw new RangeError(`${key} must be an integer`);
+  }
+  if (monetaryPolicyIntervalDays <= 0 || rateStepBps <= 0 || supplyStepBps < 0 ||
+      minLoanAprBps < 0 || maxLoanAprBps > 10000 || minLoanAprBps > maxLoanAprBps ||
+      loanAprBps < minLoanAprBps || loanAprBps > maxLoanAprBps) {
+    throw new RangeError('Invalid monetary policy bounds or steps');
+  }
+  const monetaryConfig = { ...integerConfig };
+  const policyMoney = (value, fallback) => {
+    const explicit = value !== undefined && value !== null;
+    const selected = explicit ? value : fallback;
+    return !explicit && defaultScale === 100 ? parseOrbAmount(selected) : assertStorageOrbAmount(selected);
+  };
+  const normalizedMaxResidentLoan = policyMoney(maxResidentLoan, DEFAULT_RESIDENT_LIMIT_ORBS);
+  const normalizedMaxBusinessLoan = policyMoney(maxBusinessLoan, DEFAULT_BUSINESS_LIMIT_ORBS);
+  if (normalizedMaxResidentLoan <= 0 || normalizedMaxBusinessLoan <= 0) {
+    throw new RangeError('Borrowing limits must be positive');
+  }
   if (typeof baselineDemandEnabled !== 'boolean') {
     throw new TypeError('baselineDemandEnabled must be a boolean');
   }
@@ -80,7 +114,11 @@ export function normalizeEconomyConfig(input = {}, { defaultScale = 1, inputMone
     return {
       dayLengthHours,
       paths: normalizedPaths,
-      baselineDemandEnabled: Boolean(baselineDemandEnabled)
+      baselineDemandEnabled: Boolean(baselineDemandEnabled),
+      loanAprBps,
+      maxResidentLoan: normalizedMaxResidentLoan,
+      maxBusinessLoan: normalizedMaxBusinessLoan,
+      ...monetaryConfig
     };
   }
   const continuousRate = hasContinuousRate ? daysPerRealDay : DEFAULT_DAYS_PER_REAL_DAY;
@@ -88,7 +126,11 @@ export function normalizeEconomyConfig(input = {}, { defaultScale = 1, inputMone
     dayLengthHours: 24 / continuousRate,
     daysPerRealDay: continuousRate,
     paths: normalizedPaths,
-    baselineDemandEnabled: Boolean(baselineDemandEnabled)
+    baselineDemandEnabled: Boolean(baselineDemandEnabled),
+    loanAprBps,
+    maxResidentLoan: normalizedMaxResidentLoan,
+    maxBusinessLoan: normalizedMaxBusinessLoan,
+    ...monetaryConfig
   };
 }
 
@@ -113,17 +155,25 @@ export async function initializeEconomy({
   daysPerRealDay,
   paths = {},
   baselineDemandEnabled = false,
+  loanAprBps = 500,
+  maxResidentLoan,
+  maxBusinessLoan,
+  monetaryPolicy = {},
   nowUtc = new Date().toISOString()
 }) {
   requiredString(seasonId, 'seasonId');
   requiredString(name, 'name');
   const normalizedAccessCode = accessCode === null || accessCode === undefined ? null : normalizeSchoolCode(accessCode);
   const moneyScale = await getMoneyScale(db, seasonId);
-  const storageInput = orbInputToStorage({ openingSupply, paths }, moneyScale);
+  const storageInput = orbInputToStorage({ openingSupply, paths, maxResidentLoan, maxBusinessLoan }, moneyScale);
   const opening = assertOrbAmount(storageInput.openingSupply);
   const anchor = timestamp(nowUtc, 'nowUtc');
   const config = normalizeEconomyConfig(
-    { dayLengthHours, daysPerRealDay, paths: storageInput.paths, baselineDemandEnabled },
+    {
+      dayLengthHours, daysPerRealDay, paths: storageInput.paths, baselineDemandEnabled,
+      loanAprBps, maxResidentLoan: storageInput.maxResidentLoan,
+      maxBusinessLoan: storageInput.maxBusinessLoan, ...monetaryPolicy
+    },
     { defaultScale: moneyScale, inputMoneyScale: 'storage' }
   );
   const existingSeason = await db.get('SELECT * FROM seasons WHERE id = ?', [seasonId]);

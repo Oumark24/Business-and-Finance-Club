@@ -10,6 +10,8 @@ import { getSupplyProjection } from './supply.js';
 import { ensureAccount } from './accounts.js';
 import { runSeasonReconciliation, recordReconciliationError } from './reconciliation-service.js';
 import { processBusinessDay } from './business-operations-service.js';
+import { processLoanDay } from './loan-service.js';
+import { runMonetaryPolicyDay } from './monetary-service.js';
 
 const DEFAULT_MAX_DAYS_PER_TICK = 30;
 const STALE_CLAIM_MS = 15 * 60 * 1000;
@@ -387,6 +389,23 @@ async function processDay({ db, season, period, policy, members, accounts, nowUt
     });
     eventsPosted += business.posted ?? 0;
     eventsArrears += business.shortfalls ?? 0;
+    const lending = await processLoanDay({
+      db,
+      seasonId: season.id,
+      day: period.day,
+      occurredAt: period.endUtc,
+      policy
+    });
+    eventsPosted += lending.posted ?? 0;
+    eventsArrears += lending.overdue ?? 0;
+    const monetary = await runMonetaryPolicyDay({
+      db,
+      seasonId: season.id,
+      day: period.day,
+      occurredAt: period.endUtc,
+      policy
+    });
+    if (monetary.status === 'posted') eventsPosted += 1;
 
     const snapshot = await snapshotStatement(
       db,

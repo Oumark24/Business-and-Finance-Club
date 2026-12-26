@@ -97,7 +97,8 @@ export async function postOrbSupplyAdjustment({
   occurredAt,
   day = 0,
   policyVersionId,
-  inputMoneyScale = 'orbs'
+  inputMoneyScale = 'orbs',
+  internal = false
 }) {
   requiredString(seasonId, 'seasonId');
   requiredString(idempotencyKey, 'idempotencyKey');
@@ -108,8 +109,10 @@ export async function postOrbSupplyAdjustment({
   if (type !== 'issuance' && type !== 'destruction') {
     throw new RangeError('type must be issuance or destruction');
   }
-  const membership = await requireActiveMembership(db, actor, seasonId);
-  if (!membership || !['steward', 'teacher', 'admin'].includes(membership.role)) {
+  const membership = internal
+    ? { member_id: actor?.id ?? 'system', role: 'steward' }
+    : await requireActiveMembership(db, actor, seasonId);
+  if (!internal && (!membership || !['steward', 'teacher', 'admin'].includes(membership.role))) {
     const error = new Error('forbidden');
     error.status = 403;
     throw error;

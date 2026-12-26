@@ -13,9 +13,11 @@ function requiredString(value, field) {
   return value;
 }
 
-async function requirePolicyManager(db, actor, seasonId) {
-  const membership = await requireActiveMembership(db, actor, seasonId);
-  if (!membership || !['steward', 'teacher', 'admin'].includes(membership.role)) {
+async function requirePolicyManager(db, actor, seasonId, internal = false) {
+  const membership = internal
+    ? { member_id: actor?.id ?? 'system', role: 'steward' }
+    : await requireActiveMembership(db, actor, seasonId);
+  if (!internal && (!membership || !['steward', 'teacher', 'admin'].includes(membership.role))) {
     const error = new Error('forbidden');
     error.status = 403;
     throw error;
@@ -42,7 +44,8 @@ export async function createEconomyPolicy({
   effectiveFromDay,
   occurredAt,
   idempotencyKey,
-  inputMoneyScale = 'orbs'
+  inputMoneyScale = 'orbs',
+  internal = false
 }) {
   requiredString(seasonId, 'seasonId');
   requiredString(occurredAt, 'occurredAt');
@@ -50,7 +53,7 @@ export async function createEconomyPolicy({
   if (!Number.isSafeInteger(effectiveFromDay) || effectiveFromDay < 0) {
     throw new RangeError('effectiveFromDay must be a nonnegative integer');
   }
-  const membership = await requirePolicyManager(db, actor, seasonId);
+  const membership = await requirePolicyManager(db, actor, seasonId, internal);
   const priorAudit = await db.get('SELECT detail_json FROM steward_actions WHERE id = ?', [
     `steward:policy:${idempotencyKey}`
   ]);

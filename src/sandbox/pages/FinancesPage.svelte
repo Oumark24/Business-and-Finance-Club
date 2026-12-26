@@ -22,6 +22,15 @@
   let transferNotice = $state('');
   let transferError = $state('');
   let transferring = $state(false);
+  let loans = $state([]);
+  let monetary = $state(null);
+  let loanPrincipal = $state(100);
+  let loanTermDays = $state(90);
+  let loanRateType = $state('fixed');
+  let loanPaymentAmount = $state(10);
+  let loanBusy = $state(false);
+  let loanNotice = $state('');
+  let loanError = $state('');
 
   // Statement totals are calculated by the Worker from posted journal lines;
   // the browser only renders the server response.
@@ -71,12 +80,16 @@
       const params = new URLSearchParams({ owner: identity.id });
       if (periodFrom) params.set('from', new Date(periodFrom).toISOString());
       if (periodTo) params.set('to', new Date(periodTo).toISOString());
-      const [ledgerResult, financesResult] = await Promise.all([
+      const [ledgerResult, financesResult, loansResult, monetaryResult] = await Promise.all([
         sandboxFetch(`/api/sandbox/finances/ledger?${params}`, identity),
-        sandboxFetch(`/api/sandbox/finances?owner=${encodeURIComponent(identity.id)}`, identity)
+        sandboxFetch(`/api/sandbox/finances?owner=${encodeURIComponent(identity.id)}`, identity),
+        sandboxFetch('/api/sandbox/loans', identity),
+        sandboxFetch('/api/sandbox/economy/monetary-policy', identity)
       ]);
       ledger = ledgerResult;
       finances = financesResult;
+      loans = loansResult.loans;
+      monetary = monetaryResult;
       if (!fromAccountId && cashAccounts[0]) fromAccountId = cashAccounts[0].accountId;
       if (!toAccountId && assetAccounts[0]) toAccountId = assetAccounts[0].accountId;
       selectedEntryId = null;
@@ -111,6 +124,68 @@
       transferError = cause.message;
     } finally {
       transferring = false;
+    }
+  }
+
+  async function submitLoanApplication(event) {
+    event.preventDefault();
+    if (loanBusy) return;
+    loanBusy = true;
+    loanNotice = '';
+    loanError = '';
+    try {
+      await sandboxFetch('/api/sandbox/loans/applications', identity, {
+        method: 'POST',
+        body: {
+          borrowerType: 'resident',
+          principal: Number(loanPrincipal),
+          rateType: loanRateType,
+          termDays: Number(loanTermDays),
+          idempotencyKey: crypto.randomUUID()
+        }
+      });
+      loanNotice = 'Loan application submitted for leadership review.';
+      await loadLedger();
+    } catch (cause) {
+      loanError = cause.message;
+    } finally {
+      loanBusy = false;
+    }
+  }
+
+  async function submitLoanPayment(loan) {
+    if (loanBusy) return;
+    loanBusy = true;
+    loanNotice = '';
+    loanError = '';
+    try {
+      await sandboxFetch(`/api/sandbox/loans/${encodeURIComponent(loan.loanId)}/payments`, identity, {
+        method: 'POST',
+        body: { amount: Number(loanPaymentAmount), idempotencyKey: crypto.randomUUID() }
+      });
+      loanNotice = `Payment posted for ${formatOrbs(loanPaymentAmount)} Orbs.`;
+      await loadLedger();
+    } catch (cause) {
+      loanError = cause.message;
+    } finally {
+      loanBusy = false;
+    }
+  }
+
+  async function reviewLoan(loan, decision) {
+    if (loanBusy) return;
+    loanBusy = true;
+    loanError = '';
+    try {
+      await sandboxFetch(`/api/sandbox/loans/applications/${encodeURIComponent(loan.loanId)}/review`, identity, {
+        method: 'POST', body: { decision }
+      });
+      loanNotice = `Loan application ${decision === 'approve' ? 'approved' : 'rejected'}.`;
+      await loadLedger();
+    } catch (cause) {
+      loanError = cause.message;
+    } finally {
+      loanBusy = false;
     }
   }
 
@@ -194,6 +269,56 @@
       </form>
       {#if transferNotice}<p role="status">{transferNotice}</p>{/if}
       {#if transferError}<p role="alert">{transferError}</p>{/if}
+    </section>
+
+    <section class="panel" aria-labelledby="loans-heading">
+      <h3 id="loans-heading">Central Bank loans</h3>
+      {#if monetary}
+        <p>Current loan rate: {monetary.policy.loanAprBps / 100}% APR · outstanding supply: {formatOrbs(monetary.supply.outstandingOrbs)}</p>
+      {/if}
+      <form onsubmit={submitLoanApplication}>
+        <label>Principal (Orbs) <input type="number" min="0.01" step="0.01" bind:value={loanPrincipal} required /></label>
+        <label>Repayment period
+          <select bind:value={loanTermDays}>
+            <option value={30}>30 days</option>
+            <option value={90}>90 days</option>
+            <option value={180}>180 days</option>
+            <option value={360}>360 days</option>
+          </select>
+        </label>
+        <label>Rate
+          <select bind:value={loanRateType}>
+            <option value="fixed">Fixed</option>
+            <option value="variable">Variable</option>
+          </select>
+        </label>
+        <button type="submit" disabled={loanBusy}>Apply for a resident loan</button>
+      </form>
+      {#if loanNotice}<p role="status">{loanNotice}</p>{/if}
+      {#if loanError}<p role="alert">{loanError}</p>{/if}
+      {#if loans.length === 0}
+        <p>No loans or applications yet.</p>
+      {:else}
+        <ul>
+          {#each loans as loan (loan.loanId)}
+            <li>
+              <strong>{loan.borrowerType} loan</strong> · {loan.status} ·
+              {formatOrbs(loan.outstandingPrincipal ?? loan.principal)} outstanding ·
+              {loan.rateAprBps / 100}% {loan.rateType} · next payment day {loan.nextPaymentDay}
+              {#if loan.status === 'pending' && ['steward', 'teacher', 'admin'].includes(identity.role)}
+                <button type="button" disabled={loanBusy} onclick={() => reviewLoan(loan, 'approve')}>Approve</button>
+                <button type="button" disabled={loanBusy} onclick={() => reviewLoan(loan, 'reject')}>Reject</button>
+              {/if}
+              {#if ['active', 'overdue'].includes(loan.status)}
+                <form onsubmit={(event) => { event.preventDefault(); submitLoanPayment(loan); }}>
+                  <label>Additional payment (Orbs) <input type="number" min="0.01" step="0.01" bind:value={loanPaymentAmount} required /></label>
+                  <button type="submit" disabled={loanBusy}>Post payment</button>
+                </form>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
     </section>
 
     {#if ledger.lines.length === 0}

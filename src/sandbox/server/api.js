@@ -45,6 +45,12 @@ import {
   reviewOwnershipTransfer,
   reviewVentureClosure
 } from './business-governance-service.js';
+import {
+  applyForLoan,
+  listLoans,
+  makeLoanPayment,
+  reviewLoanApplication
+} from './loan-service.js';
 import { resolveActor } from './identity.js';
 import { joinSchool, selectSchool, resolveRequestedSchool } from './school-service.js';
 import { validateStateChangingRequest } from './request-security.js';
@@ -53,7 +59,9 @@ import { getMoneyScale } from './money-scale.js';
 import { buildStatements } from '../domain/statements.js';
 import { reputationFromEvents, ventureCapacity } from '../domain/business-demand.js';
 import { orbInputToStorage } from '../domain/money-conversion.js';
-import { listEconomyPolicies } from './policy.js';
+import { createEconomyPolicy, listEconomyPolicies } from './policy.js';
+import { postOrbSupplyAdjustment } from './supply.js';
+import { getMonetaryPolicyStatus } from './monetary-service.js';
 import {
   addComment,
   listCaseNotes,
@@ -138,7 +146,8 @@ function withMoneyScale(body, moneyScale) {
 function ventureErrorResponse(error) {
   if (['invalid_employee', 'employee_already_active', 'venture_not_active', 'invalid_buyer', 'buyer_already_owner',
     'invalid_transfer_share', 'ownership_changed_after_request', 'closure_obligations_open',
-    'closure_already_exists', 'closure_already_rejected', 'transfer_already_rejected'].includes(error?.code)) {
+    'closure_already_exists', 'closure_already_rejected', 'transfer_already_rejected',
+    'borrowing_limit_exceeded', 'loan_not_open', 'application_already_rejected'].includes(error?.code)) {
     return json({ error: error.code }, error.status ?? 409);
   }
   if (error?.code === 'insufficient_cash') return json({ error: 'insufficient_cash' }, 409);
@@ -168,7 +177,7 @@ function ventureErrorResponse(error) {
     return json({ error: 'validation_failed' }, 400);
   }
   const message = error?.message ?? '';
-  if (/Unknown venture|Unknown note|Unknown transaction|Unknown ownership grant|Unknown ownership transfer|Unknown venture closure/.test(message)) {
+  if (/Unknown venture|Unknown note|Unknown transaction|Unknown ownership grant|Unknown ownership transfer|Unknown venture closure|Unknown loan application|Unknown loan/.test(message)) {
     return json({ error: 'not_found' }, 404);
   }
   if (/grant_venture_mismatch/.test(message)) return json({ error: 'grant_venture_mismatch' }, 404);
@@ -742,11 +751,81 @@ export async function handleSandboxApi(request, env, ctx) {
     return json(pulse);
   }
 
+  if (path === '/api/sandbox/economy/monetary-policy' && request.method === 'GET') {
+    try {
+      const status = await getMonetaryPolicyStatus({ db, seasonId });
+      return json(withMoneyScale(status, moneyScale));
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
   if (path === '/api/sandbox/economy/status' && request.method === 'GET') {
     if (!canViewAggregate(authActor)) return json(FORBIDDEN, 403);
     const status = await getEconomyStatus(env, seasonId);
     if (!status) return json({ error: 'database_unavailable' }, 503);
     return json(status);
+  }
+
+  if (path === '/api/sandbox/loans/applications' && request.method === 'GET') {
+    try {
+      const loans = await listLoans({ db, actor: authActor, seasonId });
+      return json({ loans, moneyScale });
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+  if (path === '/api/sandbox/loans/applications' && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      if (typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length === 0) {
+        return json({ error: 'idempotency_key_required' }, 400);
+      }
+      const result = await applyForLoan({
+        db, actor: authActor, seasonId, input: body, idempotencyKey: body.idempotencyKey,
+        inputMoneyScale: 'storage'
+      });
+      return json(withMoneyScale(result, moneyScale), result.duplicate ? 200 : 201);
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+  const loanReviewRoute = path.match(/^\/api\/sandbox\/loans\/applications\/([^/]+)\/review$/);
+  if (loanReviewRoute && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      const result = await reviewLoanApplication({
+        db, actor: authActor, applicationId: loanReviewRoute[1], seasonId,
+        decision: body.decision, reviewNote: body.reviewNote ?? null
+      });
+      return json(withMoneyScale(result, moneyScale));
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+  if (path === '/api/sandbox/loans' && request.method === 'GET') {
+    try {
+      const loans = await listLoans({ db, actor: authActor, seasonId });
+      return json({ loans, moneyScale });
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+  const loanPaymentRoute = path.match(/^\/api\/sandbox\/loans\/([^/]+)\/payments$/);
+  if (loanPaymentRoute && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      if (typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length === 0) {
+        return json({ error: 'idempotency_key_required' }, 400);
+      }
+      const result = await makeLoanPayment({
+        db, actor: authActor, loanId: loanPaymentRoute[1], seasonId,
+        amount: body.amount, idempotencyKey: body.idempotencyKey, inputMoneyScale: 'storage'
+      });
+      return json(withMoneyScale(result, moneyScale), result.duplicate ? 200 : 201);
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
   }
 
   if (path === '/api/sandbox/ventures' && request.method === 'GET') {
@@ -1138,6 +1217,51 @@ export async function handleSandboxApi(request, env, ctx) {
 
   if (path.startsWith('/api/sandbox/steward/')) {
     if (!canAccessStewardRoom(authActor)) return json(FORBIDDEN, 403);
+    if (path === '/api/sandbox/steward/policies' && request.method === 'POST') {
+      try {
+        const body = await readJsonBody(request);
+        if (typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length === 0) {
+          return json({ error: 'idempotency_key_required' }, 400);
+        }
+        const result = await createEconomyPolicy({
+          db,
+          seasonId,
+          actor: authActor,
+          config: body.config,
+          effectiveFromDay: body.effectiveFromDay,
+          occurredAt: new Date().toISOString(),
+          idempotencyKey: body.idempotencyKey,
+          inputMoneyScale: 'storage'
+        });
+        return json(withMoneyScale(result, moneyScale), result.status === 'duplicate' ? 200 : 201);
+      } catch (error) {
+        return ventureErrorResponse(error);
+      }
+    }
+    if (path === '/api/sandbox/steward/supply' && request.method === 'POST') {
+      try {
+        const body = await readJsonBody(request);
+        if (typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length === 0) {
+          return json({ error: 'idempotency_key_required' }, 400);
+        }
+        const clock = await db.get('SELECT last_completed_day FROM simulation_clock WHERE season_id = ?', [seasonId]);
+        const result = await postOrbSupplyAdjustment({
+          db,
+          seasonId,
+          actor: authActor,
+          type: body.type,
+          amount: body.amount,
+          memo: body.memo ?? 'Audited Orb supply adjustment',
+          idempotencyKey: body.idempotencyKey,
+          occurredAt: new Date().toISOString(),
+          day: (clock?.last_completed_day ?? 0) + 1,
+          inputMoneyScale: 'storage'
+        });
+        return json(withMoneyScale(result, moneyScale), result.status === 'duplicate' ? 200 : 201);
+      } catch (error) {
+        return ventureErrorResponse(error);
+      }
+    }
     if (path === '/api/sandbox/steward/business-reports' && request.method === 'GET') {
       try {
         const quarter = url.searchParams.get('quarter') ?? currentQuarterKey();
