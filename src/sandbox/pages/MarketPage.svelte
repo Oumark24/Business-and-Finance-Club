@@ -9,6 +9,8 @@
   let error = $state(null);
   let notice = $state('');
   let ventures = $state([]);
+  let applications = $state([]);
+  let applicationBusy = $state('');
   let review = $state(null);
   let busy = $state(false);
   let ventureBusy = $state(false);
@@ -32,8 +34,12 @@
     loading = true;
     error = null;
     try {
-      const body = await sandboxFetch('/api/sandbox/ventures', identity);
+      const [body, applicationBody] = await Promise.all([
+        sandboxFetch('/api/sandbox/ventures', identity),
+        sandboxFetch('/api/sandbox/ventures/applications', identity)
+      ]);
       ventures = body.ventures;
+      applications = applicationBody.applications;
     } catch (cause) {
       error = cause.message;
     } finally {
@@ -135,18 +141,37 @@
           price: Number(form.price),
           unitCost: Number(form.unitCost),
           operatingCosts: Number(form.operatingCosts),
-          status: 'active',
+          status: 'draft',
           idempotencyKey: ventureSubmitKey
         }
       });
       ventureSubmitKey = '';
       form = { name: '', sector: 'food', borough: 'queens', offer: '', price: 50, unitCost: 20, operatingCosts: 0 };
-      notice = `Created venture ${createdName}.`;
+      notice = `Application for ${createdName} submitted; it is pending leadership approval.`;
       await loadVentures();
     } catch (cause) {
       error = cause.message;
     } finally {
       ventureBusy = false;
+    }
+  }
+
+  async function reviewApplication(application, decision) {
+    if (applicationBusy) return;
+    applicationBusy = application.applicationId;
+    error = null;
+    notice = '';
+    try {
+      await sandboxFetch(`/api/sandbox/ventures/applications/${encodeURIComponent(application.applicationId)}/review`, identity, {
+        method: 'POST',
+        body: { decision }
+      });
+      notice = `Application ${decision === 'approve' ? 'approved' : 'rejected'}: ${application.name}.`;
+      await loadVentures();
+    } catch (cause) {
+      error = cause.message;
+    } finally {
+      applicationBusy = '';
     }
   }
 
@@ -340,7 +365,7 @@
           {#if !selectedVenture.currentMemberOwner}
             <form onsubmit={(event) => { event.preventDefault(); reviewGrantRequest(selectedVenture); }}>
               <h4>Request to join as co-owner</h4>
-              <label>Contribution (Orbs) <input type="number" min="1" step="1" bind:value={grantAmount} required /></label>
+              <label>Contribution (Orbs) <input type="number" min="0.01" step="0.01" bind:value={grantAmount} required /></label>
               <label>Requested ownership % <input type="number" min="1" max="100" step="1" bind:value={requestedShare} required /></label>
               <button type="submit">Review join request</button>
               <p class="aggregate-note">
@@ -358,12 +383,12 @@
         <div class="action-grid">
           <form onsubmit={(event) => { event.preventDefault(); reviewDistribution(selectedVenture); }}>
             <h4>Distribute to owners</h4>
-            <label>Amount <input type="number" min="1" step="1" bind:value={distributionAmount} required /></label>
+            <label>Amount <input type="number" min="0.01" step="0.01" bind:value={distributionAmount} required /></label>
             <button type="submit">Review distribution</button>
           </form>
           <form onsubmit={(event) => { event.preventDefault(); reviewRestock(selectedVenture); }}>
             <h4>Restock inventory</h4>
-            <label>Amount <input type="number" min="1" step="1" bind:value={restockAmount} required /></label>
+            <label>Amount <input type="number" min="0.01" step="0.01" bind:value={restockAmount} required /></label>
             <button type="submit">Review restock</button>
           </form>
           <form onsubmit={(event) => { event.preventDefault(); reviewExpense(selectedVenture); }}>
@@ -376,7 +401,7 @@
                 <option value="wages">Wages</option>
               </select>
             </label>
-            <label>Amount <input type="number" min="1" step="1" bind:value={expenseAmount} required /></label>
+            <label>Amount <input type="number" min="0.01" step="0.01" bind:value={expenseAmount} required /></label>
             <label>Memo <input bind:value={expenseMemo} maxlength="500" /></label>
             <button type="submit">Review expense</button>
           </form>
@@ -412,9 +437,33 @@
       </select>
     </label>
     <label>Offer <input bind:value={form.offer} required maxlength="120" /></label>
-    <label>Price (Orbs) <input type="number" min="1" step="1" bind:value={form.price} required /></label>
-    <label>Unit cost (Orbs) <input type="number" min="0" step="1" bind:value={form.unitCost} required /></label>
-    <label>Operating costs (Orbs) <input type="number" min="0" step="1" bind:value={form.operatingCosts} required /></label>
-    <button type="submit" disabled={ventureBusy}>{ventureBusy ? 'Creating…' : 'Create venture'}</button>
+    <label>Price (Orbs) <input type="number" min="0.01" step="0.01" bind:value={form.price} required /></label>
+    <label>Unit cost (Orbs) <input type="number" min="0" step="0.01" bind:value={form.unitCost} required /></label>
+    <label>Operating costs (Orbs) <input type="number" min="0" step="0.01" bind:value={form.operatingCosts} required /></label>
+    <button type="submit" disabled={ventureBusy}>{ventureBusy ? 'Submitting…' : 'Apply to own a business'}</button>
   </form>
+
+  <section aria-labelledby="applications-heading">
+    <h3 id="applications-heading">Business applications</h3>
+    {#if applications.length === 0}
+      <p>No business applications yet.</p>
+    {:else}
+      <ul>
+        {#each applications as application (application.applicationId)}
+          <li>
+            <strong>{application.name}</strong> · {application.status} · {formatOrbs(application.price)}
+            {#if application.status === 'pending'}
+              <span>Awaiting leadership review.</span>
+              {#if ['steward', 'teacher', 'admin'].includes(identity.role)}
+                <button type="button" disabled={applicationBusy === application.applicationId} onclick={() => reviewApplication(application, 'approve')}>Approve</button>
+                <button type="button" disabled={applicationBusy === application.applicationId} onclick={() => reviewApplication(application, 'reject')}>Reject</button>
+              {/if}
+            {:else if application.ventureId}
+              <span>Venture approved.</span>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
 </section>

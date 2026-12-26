@@ -59,7 +59,7 @@ async function seedBalances(db) {
 
 function createEnv(t, { runtime = 'test' } = {}) {
   const db = createNodeSqliteDb({
-    migrations: ['0001_sandbox_core.sql', '0003_sandbox_ventures.sql', '0009_sandbox_financial_integrity.sql', '0012_sandbox_ledger_corrections.sql', '0013_sandbox_ownership_consent.sql']
+    migrations: ['0001_sandbox_core.sql', '0003_sandbox_ventures.sql', '0009_sandbox_financial_integrity.sql', '0012_sandbox_ledger_corrections.sql', '0013_sandbox_ownership_consent.sql', '0018_sandbox_venture_applications.sql']
   });
   seedApiDb(db);
   t.after(() => db.sqlite.close());
@@ -284,7 +284,19 @@ test('members can create ventures and post sales through the API with authorizat
     {}
   );
   assert.equal(created.status, 201);
-  const { ventureId } = await created.json();
+  const application = await created.json();
+  assert.ok(application.applicationId);
+  const approved = await handleSandboxApi(
+    apiRequest(`/api/sandbox/ventures/applications/${application.applicationId}/review`, {
+      method: 'POST',
+      headers: { 'x-sandbox-test-user': STEWARD, 'content-type': 'application/json' },
+      body: JSON.stringify({ decision: 'approve' })
+    }),
+    env,
+    {}
+  );
+  assert.equal(approved.status, 200);
+  const { ventureId } = await approved.json();
   assert.ok(ventureId);
 
   // Fund the new venture's inventory so a sale can post COGS.
@@ -458,9 +470,16 @@ test('grant consent routes enforce venture scope and pending visibility includes
 
   const createdResponse = await post('/api/sandbox/ventures', ADA, ventureInput('API Venture', 'api-create-venture'));
   assert.equal(createdResponse.status, 201);
-  const { ventureId } = await createdResponse.json();
-  const otherResponse = await post('/api/sandbox/ventures', ADA, ventureInput('Other Venture', 'api-create-other'));
-  const { ventureId: otherVentureId } = await otherResponse.json();
+  const application = await createdResponse.json();
+  const approved = await post(`/api/sandbox/ventures/applications/${application.applicationId}/review`, STEWARD, { decision: 'approve' });
+  assert.equal(approved.status, 200);
+  const { ventureId } = await approved.json();
+  const otherResponse = await post('/api/sandbox/ventures', GRACE, ventureInput('Other Venture', 'api-create-other'));
+  assert.equal(otherResponse.status, 201);
+  const otherApplication = await otherResponse.json();
+  const otherApproved = await post(`/api/sandbox/ventures/applications/${otherApplication.applicationId}/review`, STEWARD, { decision: 'approve' });
+  assert.equal(otherApproved.status, 200);
+  const { ventureId: otherVentureId } = await otherApproved.json();
 
   const grantResponse = await post(`/api/sandbox/ventures/${ventureId}/grants`, GRACE, {
     amount: 100,

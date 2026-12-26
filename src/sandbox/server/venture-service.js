@@ -232,7 +232,7 @@ function idempotencyConflict() {
   return error;
 }
 
-function creationRequestPayload(actor, seasonId, model, moneyScale = 1) {
+export function creationRequestPayload(actor, seasonId, model, moneyScale = 1) {
   const payload = {
     operation: 'create_venture',
     actorId: actor.id,

@@ -14,6 +14,7 @@ import { createNodeSqliteDb, loadMigration } from './sandbox-test-db.mjs';
 const T0 = '2026-12-19T00:00:00.000Z';
 const MEMBER = 'test-member-ada';
 const OTHER_MEMBER = 'test-member-grace';
+const STEWARD = 'test-steward-line';
 const migrations = readdirSync(new URL('../migrations/', import.meta.url))
   .filter((file) => file.endsWith('.sql'))
   .sort();
@@ -78,12 +79,27 @@ function clientFor(t, db) {
   return { env, identity: { id: MEMBER, synthetic: true, moneyScale: 100 } };
 }
 
+async function approveApplication(env, applicationId) {
+  const response = await handleSandboxApi(new Request(`https://sandbox.local/api/sandbox/ventures/applications/${applicationId}/review`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-sandbox-test-user': STEWARD },
+    body: JSON.stringify({ decision: 'approve' })
+  }), env, {});
+  const text = await response.text();
+  assert.equal(response.status, 200, text);
+  return JSON.parse(text);
+}
+
 test('fractional API input is converted once and the complete sale chain stays in hundredths', async (t) => {
   const db = fractionalDb(t);
   await initializeEconomy({ db, seasonId: 'season-1', openingSupply: 1000, nowUtc: T0 });
   assert.equal(db.get('SELECT opening_supply FROM seasons WHERE id = ?', ['season-1']).opening_supply, 100000);
   await seedMember(db);
   const { identity, env } = clientFor(t, db);
+  await db.batch([
+    { sql: 'INSERT INTO members (id, alias, created_at) VALUES (?, ?, ?)', params: [STEWARD, 'Steward', T0] },
+    { sql: 'INSERT INTO memberships (id, member_id, season_id, role, status) VALUES (?, ?, ?, ?, ?)', params: ['membership-steward', STEWARD, 'season-1', 'steward', 'active'] }
+  ]);
 
   const created = await sandboxFetch('/api/sandbox/ventures', identity, {
     method: 'POST',
@@ -95,6 +111,9 @@ test('fractional API input is converted once and the complete sale chain stays i
   assert.equal(created.price, 10.5);
   assert.equal(created.unitCost, 2.25);
   assert.equal(created.moneyScale, 100);
+  assert.equal(created.status, 'pending');
+  const approved = await approveApplication(env, created.applicationId);
+  created.ventureId = approved.ventureId;
   const venture = db.get('SELECT * FROM ventures WHERE id = ?', [created.ventureId]);
   assert.equal(venture.price, 1050);
   assert.equal(venture.unit_cost, 225);

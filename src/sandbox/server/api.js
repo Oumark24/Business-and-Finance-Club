@@ -25,6 +25,7 @@ import { loadPrivacyContext, pseudonymizeLedgerLines, sanitizeClubValue } from '
 import * as authService from './auth-service.js';
 import * as adminService from './admin-service.js';
 import { transferMemberFunds } from './banking-service.js';
+import { applyForVenture, listVentureApplications, reviewVentureApplication } from './business-service.js';
 import { resolveActor } from './identity.js';
 import { joinSchool, selectSchool, resolveRequestedSchool } from './school-service.js';
 import { validateStateChangingRequest } from './request-security.js';
@@ -47,7 +48,6 @@ import {
 } from './onboarding-service.js';
 import {
   acceptOwnershipGrant,
-  createVenture,
   recordDistribution,
   recordOperatingExpense,
   recordRestock,
@@ -112,6 +112,9 @@ function withMoneyScale(body, moneyScale) {
 
 function ventureErrorResponse(error) {
   if (error?.code === 'insufficient_cash') return json({ error: 'insufficient_cash' }, 409);
+  if (error?.code === 'business_limit_reached') return json({ error: 'business_limit_reached' }, 409);
+  if (error?.code === 'schema_not_available') return json({ error: 'schema_not_available' }, 503);
+  if (error?.code === 'application_already_rejected') return json({ error: 'application_already_rejected' }, 409);
   if (error?.status === 413) return json({ error: 'payload_too_large' }, 413);
   if (error?.status === 400) {
     return json({ error: error.code === 'invalid_json' ? 'invalid_json' : 'validation_failed' }, 400);
@@ -693,22 +696,42 @@ export async function handleSandboxApi(request, env, ctx) {
     return json({ ventures, moneyScale });
   }
 
+  if (path === '/api/sandbox/ventures/applications' && request.method === 'GET') {
+    return json({ applications: await listVentureApplications({ db, actor: authActor, seasonId }), moneyScale });
+  }
+
   if (path === '/api/sandbox/ventures' && request.method === 'POST') {
     try {
       const body = await readJsonBody(request);
       if (typeof body.idempotencyKey !== 'string' || body.idempotencyKey.length === 0) {
         return json({ error: 'idempotency_key_required' }, 400);
       }
-      const result = await createVenture({
+      const result = await applyForVenture({
         db,
         actor: authActor,
         input: { ...body, seasonId },
         inputMoneyScale: 'storage',
-        idempotencyKey: typeof body.idempotencyKey === 'string'
-          ? scopedIdempotencyKey(actor, 'venture-creation', 'create', body.idempotencyKey)
-          : null
+        idempotencyKey: body.idempotencyKey
       });
-      return json(withMoneyScale(result, moneyScale), result.operation === 'duplicate' ? 200 : 201);
+      return json(withMoneyScale(result, moneyScale), result.duplicate ? 200 : 201);
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  const applicationReview = path.match(/^\/api\/sandbox\/ventures\/applications\/([^/]+)\/review$/);
+  if (applicationReview && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      const result = await reviewVentureApplication({
+        db,
+        actor: authActor,
+        applicationId: applicationReview[1],
+        seasonId,
+        decision: body.decision,
+        reviewNote: body.reviewNote ?? null
+      });
+      return json(withMoneyScale(result, moneyScale), result.status === 'duplicate' ? 200 : 200);
     } catch (error) {
       return ventureErrorResponse(error);
     }

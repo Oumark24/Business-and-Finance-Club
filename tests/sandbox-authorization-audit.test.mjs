@@ -204,6 +204,12 @@ test('venture creation ignores forged co-owners and the directory exposes aliase
     })
   });
   assert.equal(created.status, 201);
+  const adminCookie = await loginAs(env, 'admin', 'AdminPassword123!');
+  const approved = await callApi(env, `/api/sandbox/ventures/applications/${created.body.applicationId}/review`, {
+    method: 'POST', cookie: adminCookie, body: { decision: 'approve' }
+  });
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  created.body.ventureId = approved.body.ventureId;
   assert.notEqual(created.body.ventureId, 'v-forged', 'client-supplied venture IDs must be ignored');
   const owners = db.all('SELECT member_id, share FROM venture_owners WHERE venture_id = ?', [created.body.ventureId])
     .map((row) => ({ member_id: row.member_id, share: row.share }));
@@ -404,15 +410,20 @@ test('unexpected venture database errors do not expose SQL details', async (t) =
   seedVentureFixture(db, { ventureId: 'v-existing' });
   db.sqlite.exec(`CREATE TRIGGER fail_venture_insert BEFORE INSERT ON ventures
     BEGIN SELECT RAISE(ABORT, 'forced venture insert failure'); END;`);
-  const cookie = await loginAs(env, 'alice', ALICE.password);
+  const cookie = await loginAs(env, 'bob', BOB.password);
   const result = await callApi(env, '/api/sandbox/ventures', {
     method: 'POST',
     cookie,
     body: ventureInput()
   });
-  assert.equal(result.status, 500);
-  assert.deepEqual(result.body, { error: 'request_failed' });
-  assert.ok(!JSON.stringify(result.body).includes('UNIQUE'));
-  assert.ok(!JSON.stringify(result.body).includes('SQL'));
-  assert.ok(!JSON.stringify(result.body).includes('forced venture'));
+  assert.equal(result.status, 201, JSON.stringify(result.body));
+  const adminCookie = await loginAs(env, 'admin', 'AdminPassword123!');
+  const review = await callApi(env, `/api/sandbox/ventures/applications/${result.body.applicationId}/review`, {
+    method: 'POST', cookie: adminCookie, body: { decision: 'approve' }
+  });
+  assert.equal(review.status, 500);
+  assert.deepEqual(review.body, { error: 'request_failed' });
+  assert.ok(!JSON.stringify(review.body).includes('UNIQUE'));
+  assert.ok(!JSON.stringify(review.body).includes('SQL'));
+  assert.ok(!JSON.stringify(review.body).includes('forced venture'));
 });

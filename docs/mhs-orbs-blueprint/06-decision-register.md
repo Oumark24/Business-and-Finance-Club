@@ -76,6 +76,7 @@ Baseline inspected: `Startover` commit `856c4957aa896d02e6ddd82d0925f3a62deaaf4d
 - **VERIFIED:** Migration `0016_sandbox_fractional_orbs.sql` converts typed money columns to integer hundredths and rebuilds `balance_cache` from scaled journal lines. `src/sandbox/domain/money.js` parses decimal input without floating-point multiplication; the API converts once at the server boundary. Opaque JSON evidence uses explicit Orb-denominated paths, and canonical replay comparison normalizes exact decimal values.
 - **VERIFIED:** The immutable journal, reversal entries, atomic posting, derived cache reconciliation, and idempotent scheduler are reused. New policies default to 3.5 simulated days per real day; explicit legacy fixed-duration policies remain supported.
 - **VERIFIED:** Home and My Finances read server-backed accounts, ledger lines, available cash, and net worth. `POST /api/sandbox/finances/transfers` posts balanced member transfers with ownership, cash, validation, and idempotency checks. The Finances page exposes a real transfer form.
+- **VERIFIED:** Business creation through the public API now creates a pending `venture_applications` row rather than an active venture. Database-backed leadership can approve or reject it; approval invokes the existing ledger-backed venture service, and pending/rejected applications create no owner or financial entries. The Business page exposes application and leadership review controls.
 - **VERIFIED:** MH ORBS `main` remains a browser-local application with integer cents and mutable local balances. It is not used as a competing authoritative balance store in the unified application.
 
 ## Proposed technical approaches and assumptions
@@ -98,4 +99,4 @@ Baseline inspected: `Startover` commit `856c4957aa896d02e6ddd82d0925f3a62deaaf4d
 ## Implementation status
 
 - **VERIFIED:** Five-destination shell, account-only registration, real sessions, school join/selection, persistent school/economy/academic-period separation, fractional integer-hundredth storage, continuous 3.5× clock, and ledger-backed member transfers are present with focused tests.
-- **NOT YET IMPLEMENTED:** Complete personal deposit/withdrawal integrations, full business approval/demand/reporting/closure workflows, Central Bank lending and monetary policy, resident continuity and learning assessment, and production verification.
+- **NOT YET IMPLEMENTED:** Complete personal deposit/withdrawal integrations, business demand/reputation/employee/investment/reporting/transfer/closure workflows beyond application approval, Central Bank lending and monetary policy, resident continuity and learning assessment, and production verification.

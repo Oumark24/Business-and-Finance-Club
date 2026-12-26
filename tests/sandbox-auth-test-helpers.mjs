@@ -16,7 +16,8 @@ export const MIGRATIONS = [
   '0005_sandbox_identity.sql',
   '0006_sandbox_auth_redemption.sql',
   '0007_sandbox_verification_lock.sql',
-  '0013_sandbox_ownership_consent.sql'
+  '0013_sandbox_ownership_consent.sql',
+  '0018_sandbox_venture_applications.sql'
 ];
 
 export const SEED_NOW = '2026-12-19T00:00:00.000Z';
