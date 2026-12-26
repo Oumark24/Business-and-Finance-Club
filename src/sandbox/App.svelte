@@ -64,6 +64,7 @@
           role: realMember.role,
           membershipStatus: realMember.membershipStatus,
           seasonId: realMember.seasonId ?? null,
+          schoolId: realMember.schoolId ?? null,
           schoolName: realMember.schoolName ?? null,
           moneyScale: realMember.moneyScale ?? 1,
           memberships: realMember.memberships ?? [],

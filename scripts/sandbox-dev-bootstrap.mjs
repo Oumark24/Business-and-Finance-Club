@@ -110,6 +110,7 @@ try {
     seasonId: SEASON_ID,
     name: 'NYC Economy Sandbox — Development',
     openingSupply: 10000,
+    accessCode: process.env.SANDBOX_SCHOOL_CODE ?? null,
     nowUtc: new Date().toISOString()
   });
 

@@ -70,22 +70,20 @@ Baseline inspected: `Startover` commit `856c4957aa896d02e6ddd82d0925f3a62deaaf4d
 
 ## Verified current implementation
 
-- **VERIFIED:** `Startover` uses `seasons` as the only tenant/economy key. Accounts, journal entries, memberships, policies, onboarding, and ventures are season-scoped. There is no school entity or school-code column in migrations `0001`–`0013`.
-- **VERIFIED:** `src/sandbox/server/authorization.js` resolves a season from `SANDBOX_SEASON_ID` or the most recently created active season. A member can have multiple membership rows. The new API can select a season with `x-sandbox-school-code`, but session-based selection and shell UI are not yet implemented.
-- **VERIFIED:** `src/sandbox/server/auth-service.js` currently creates a member, an active membership in the resolved season, and an email-verification token in one registration batch. Login currently requires membership in the resolved season. This does not yet satisfy C-23.
-- **VERIFIED:** Migration `0014_sandbox_schools.sql` adds unique numeric six-/seven-digit `seasons.access_code` values. `src/sandbox/server/school-service.js` implements authenticated, duplicate-safe `POST /api/sandbox/auth/join-school`; the API rechecks active membership after every school selection. No client-supplied role is accepted.
-- **VERIFIED:** `src/sandbox/domain/money.js` requires safe integer whole Orbs. The integer schema and exact balance/reconciliation invariants are in `migrations/0001`–`0013`, `src/sandbox/domain/ledger.js`, and `src/sandbox/server/ledger-service.js`.
-- **VERIFIED:** The immutable journal, reversal entries, atomic posting, derived `balance_cache`, and idempotent seasonal scheduler already exist. `src/sandbox/server/scheduled.js` claims each season/day and uses deterministic event keys; catch-up defaults to 30 days.
-- **VERIFIED:** The current economy policy defaults to `dayLengthHours = 24`; the approved 3.5x speed is not yet the active default.
-- **VERIFIED:** The sandbox has server-backed Home/Overview, My Finances, Market/Business, and Economy pages. The working tree now adds a My Profile route/page and aligns visible navigation labels; this is a UI integration slice, not completion of the financial or school systems.
-- **VERIFIED:** MH ORBS `main` remains a browser-local application with integer cents, mutable local balances, and no server ledger. It must not become a competing authoritative balance store in the unified application.
+- **VERIFIED:** Account registration no longer creates a school membership. Real session cookies support sign-in/sign-out, and authenticated join/select endpoints validate six-/seven-digit school codes and active memberships without accepting a client-supplied role.
+- **VERIFIED:** Migration `0017_sandbox_school_tenants.sql` adds persistent `schools`, maps each existing `seasons` row to a school/economy root, adds school markers to memberships, and creates `academic_periods`. Academic periods can share an economy root without resetting its ledger or clock. Legacy migration subsets retain feature-detected compatibility.
+- **VERIFIED:** `src/sandbox/server/authorization.js` and the API request gate derive membership and school context from database rows, reject cross-member reads, and reject a membership whose school marker disagrees with its economy.
+- **VERIFIED:** Migration `0016_sandbox_fractional_orbs.sql` converts typed money columns to integer hundredths and rebuilds `balance_cache` from scaled journal lines. `src/sandbox/domain/money.js` parses decimal input without floating-point multiplication; the API converts once at the server boundary. Opaque JSON evidence uses explicit Orb-denominated paths, and canonical replay comparison normalizes exact decimal values.
+- **VERIFIED:** The immutable journal, reversal entries, atomic posting, derived cache reconciliation, and idempotent scheduler are reused. New policies default to 3.5 simulated days per real day; explicit legacy fixed-duration policies remain supported.
+- **VERIFIED:** Home and My Finances read server-backed accounts, ledger lines, available cash, and net worth. `POST /api/sandbox/finances/transfers` posts balanced member transfers with ownership, cash, validation, and idempotency checks. The Finances page exposes a real transfer form.
+- **VERIFIED:** MH ORBS `main` remains a browser-local application with integer cents and mutable local balances. It is not used as a competing authoritative balance store in the unified application.
 
 ## Proposed technical approaches and assumptions
 
-- **VERIFIED:** The implementation reuses each `seasons` row as one school economy and adds a unique six-/seven-digit access code. The join endpoint requires an authenticated actor and validates the code server-side before inserting a membership; it does not accept a client-supplied role.
-- **PROPOSED:** Add session-based school selection and a school selector in the shell for members with multiple memberships. The header-based API selection is implemented, but every request must still resolve only a season in which that member has an active membership; environment-based season pinning must not bypass membership checks.
-- **PROPOSED:** Use integer minor units with a fixed scale (for example 1 Orb = 1000 minor units) for fractional Orbs. A history-preserving rescaling migration must be designed and tested before any existing financial rows are changed. Do not use SQLite `REAL` for authoritative money.
-- **PROPOSED:** Move browser-side financial aggregation such as daily totals and entry amounts to server responses where practical, so fractional arithmetic is not duplicated in Svelte pages.
+- **VERIFIED / IMPLEMENTATION CHOICE:** Each existing `seasons` row is retained as a persistent economy root, while `schools` is the durable tenant and `academic_periods` represents school years. This is a compatibility-preserving implementation choice, not a claim that resident academic-year workflows are complete.
+- **VERIFIED / IMPLEMENTATION CHOICE:** Fractional storage uses **1 Orb = 100 integer minor units**. Decimal Orbs cross the HTTP boundary; authoritative services and ledger rows use storage units. Direct backend callers must declare whether input is `orbs` or `storage` when that distinction matters.
+- **VERIFIED / IMPLEMENTATION CHOICE:** Opaque JSON evidence is Orb-denominated presentation history, not an authoritative balance source. Known money paths are converted explicitly; quantities, shares, counts, days, and identifiers are not guessed or rescaled.
+- **PROPOSED:** Move remaining browser-side financial aggregation, including daily totals and entry amounts, to server responses where practical so fractional arithmetic is not duplicated in Svelte pages.
 - **PROPOSED:** Keep Turnstile as a configurable candidate. No bot-protection provider is selected by this document.
 
 ## Open decisions and blockers
@@ -94,11 +92,10 @@ Baseline inspected: `Startover` commit `856c4957aa896d02e6ddd82d0925f3a62deaaf4d
 - **OPEN:** Exact business-closure and hardship impact thresholds; final school/resident mapping and deployment details.
 - **OPEN:** Production email provider and final bot-protection provider.
 - **OPEN:** Precise fractional-Orb rounding/precision rules beyond the requirement to support decimals safely.
-- **BLOCKED:** A safe fractional-Orb database migration cannot be considered complete without an inventory of existing financial rows and a history-preserving migration/reconciliation strategy. No production D1 data or deployment access was inspected.
-- **BLOCKED:** Production Worker/D1/Cron/email behavior remains unverified without deployment access and authorization.
+- **BLOCKED:** Production Worker/D1/Cron/email behavior remains unverified without deployment access and authorization. The fractional and tenant migrations have only been run in in-memory SQLite tests; no production D1 migration has been applied.
 - **OPEN:** The remaining business demand, reputation, loan, resident-rotation, AI-reporting, notification, and offline-catch-up workflows require implementation and targeted verification; documentation alone does not mark them complete.
 
 ## Implementation status
 
-- **VERIFIED:** Five-destination shell labels, a new session-owned My Profile page, the school-code migration, and the membership-checked join/selection API are present in the local integration worktree.
-- **NOT YET IMPLEMENTED:** Registration/membership separation, session-based multi-school selection and its shell UI, fractional-Orb storage, 3.5x clock activation, and the remaining financial/economic workflows.
+- **VERIFIED:** Five-destination shell, account-only registration, real sessions, school join/selection, persistent school/economy/academic-period separation, fractional integer-hundredth storage, continuous 3.5× clock, and ledger-backed member transfers are present with focused tests.
+- **NOT YET IMPLEMENTED:** Complete personal deposit/withdrawal integrations, full business approval/demand/reporting/closure workflows, Central Bank lending and monetary policy, resident continuity and learning assessment, and production verification.

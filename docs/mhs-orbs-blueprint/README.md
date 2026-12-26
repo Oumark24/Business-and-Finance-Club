@@ -12,10 +12,9 @@ This workspace is a working record for the unified Business & Finance Club appli
 
 ## Current integration baseline
 
-- The original `main` and `Startover` branches are protected.
-- Active implementation is on the local `vibe/mhs-orbs-unified` worktree, based on `Startover` commit `856c4957aa896d02e6ddd82d0925f3a62deaaf4d`.
-- No remote push, deployment, branch merge, or destructive database operation is authorized by this workspace.
-- The earlier blueprint directory was absent when this work began; this focused record replaces it rather than claiming to restore unseen files.
+- The original `main` and `Startover` branches are protected. Active implementation is on `vibe/mhs-orbs-unified` in the integration worktree.
+- Verified integration commits have been pushed to `origin/vibe/mhs-orbs-unified`; no production deployment, production migration, branch merge, or destructive database operation has been performed.
+- The earlier blueprint directory was absent when this work began; this focused record tracks the current implementation rather than claiming to restore unseen files.
 
 ## Documents
 
@@ -23,4 +22,6 @@ This workspace is a working record for the unified Business & Finance Club appli
 
 ## Current implementation boundary
 
-The first implementation slice aligns the existing server-backed sandbox shell with the five approved destinations, adds a session-owned **My Profile** page, and introduces a membership-checked school-code join/selection API. Financial rescaling, registration/membership separation, session-based multi-school selection in the UI, resident continuity, loans, monetary policy, and the remaining business workflows are not represented as complete until their code and tests are present.
+Verified implementation includes the five-destination shell, account-only registration, session-backed school join/selection, persistent school tenants with separate academic periods, the immutable ledger, integer-hundredth fractional Orbs, the continuous 3.5× clock, and ledger-backed member transfers with account/net-worth projections. Focused tests cover the full migration and scaled API/ledger workflows.
+
+Resident continuity and learning assessment, Central Bank lending and monetary-policy workflows, and the complete business approval/demand/reporting/closure workflows remain implementation work. Production Worker, D1, Cron, email, and browser behavior remain unverified until the corresponding hosted checks or an authorized non-production deployment are available.

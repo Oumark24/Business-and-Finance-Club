@@ -7,6 +7,7 @@
 import { randomToken, hashToken, newId } from './tokens.js';
 import { resolveSeasonId } from './authorization.js';
 import { getMoneyScale } from './money-scale.js';
+import { schoolColumnAvailable } from './tenant-service.js';
 
 export const SESSION_COOKIE = 'sb_session';
 const DEFAULT_TTL_DAYS = 7;
@@ -105,19 +106,30 @@ export async function revokeOtherSessions(db, memberId, keepSessionId, now = new
 }
 
 export async function listMemberMemberships(db, memberId) {
+  const schoolColumn = await schoolColumnAvailable(db);
   const rows = await db.all(
-    `SELECT ms.season_id, ms.role, ms.status, s.name AS school_name, s.status AS season_status
-       FROM memberships ms
-       JOIN seasons s ON s.id = ms.season_id
-      WHERE ms.member_id = ?
-      ORDER BY s.name COLLATE NOCASE, ms.season_id`,
+    schoolColumn
+      ? `SELECT ms.season_id, ms.school_id, ms.role, ms.status,
+                s.name AS economy_name, s.status AS season_status,
+                sc.name AS tenant_school_name
+           FROM memberships ms
+           JOIN seasons s ON s.id = ms.season_id
+           LEFT JOIN schools sc ON sc.id = s.school_id
+          WHERE ms.member_id = ?
+          ORDER BY COALESCE(sc.name, s.name) COLLATE NOCASE, ms.season_id`
+      : `SELECT ms.season_id, ms.role, ms.status, s.name AS economy_name, s.status AS season_status
+           FROM memberships ms
+           JOIN seasons s ON s.id = ms.season_id
+          WHERE ms.member_id = ?
+          ORDER BY s.name COLLATE NOCASE, ms.season_id`,
     [memberId]
   );
   return rows.map((row) => ({
     seasonId: row.season_id,
+    schoolId: row.school_id ?? null,
     role: row.role,
     status: row.status,
-    schoolName: row.school_name,
+    schoolName: row.tenant_school_name ?? row.economy_name,
     seasonStatus: row.season_status
   }));
 }

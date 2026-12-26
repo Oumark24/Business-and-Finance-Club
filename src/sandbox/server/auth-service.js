@@ -144,6 +144,7 @@ async function currentSeasonId(db, env) {
 function publicMemberships(memberships) {
   return memberships.map((membership) => ({
     seasonId: membership.seasonId,
+    schoolId: membership.schoolId ?? null,
     schoolName: membership.schoolName,
     role: membership.role,
     status: membership.status,
@@ -159,6 +160,7 @@ function memberView(member, membership, memberships, moneyScale = 1) {
     role: membership?.role ?? null,
     membershipStatus: membership?.status ?? 'none',
     seasonId: membership?.seasonId ?? null,
+    schoolId: membership?.schoolId ?? null,
     schoolName: membership?.schoolName ?? null,
     moneyScale,
     memberships: publicMemberships(memberships),

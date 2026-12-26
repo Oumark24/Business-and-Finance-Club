@@ -97,6 +97,10 @@
       <p class="mh-balance__caption">Available cash · derived from the immutable ledger</p>
       <dl class="mh-kpi-grid">
         <div class="mh-kpi">
+          <dt class="mh-kpi__label">Net worth</dt>
+          <dd class="mh-kpi__value amount">{formatOrbs(finances?.netWorth ?? 0)}</dd>
+        </div>
+        <div class="mh-kpi">
           <dt class="mh-kpi__label">Today’s inflows</dt>
           <dd class="mh-kpi__value amount">{formatOrbs(dailyTotals.receipts)}</dd>
         </div>

@@ -11,9 +11,17 @@
   let loading = $state(true);
   let error = $state(null);
   let ledger = $state(null);
+  let finances = $state(null);
   let selectedEntryId = $state(null);
   let periodFrom = $state('');
   let periodTo = $state('');
+  let fromAccountId = $state('');
+  let toAccountId = $state('');
+  let transferAmount = $state('');
+  let transferMemo = $state('');
+  let transferNotice = $state('');
+  let transferError = $state('');
+  let transferring = $state(false);
 
   // Statement totals are calculated by the Worker from posted journal lines;
   // the browser only renders the server response.
@@ -22,6 +30,8 @@
   let cashAccountIds = $derived(new Set((ledger?.accounts ?? [])
     .filter((account) => account.code === 'member-cash' || account.statementGroup === 'cash')
     .map((account) => account.accountId)));
+  let assetAccounts = $derived((finances?.accounts ?? []).filter((account) => account.category === 'asset'));
+  let cashAccounts = $derived(assetAccounts.filter((account) => account.code === 'member-cash' || account.statementGroup === 'cash'));
 
   let recentEntries = $derived.by(() => {
     if (!ledger) return [];
@@ -61,12 +71,46 @@
       const params = new URLSearchParams({ owner: identity.id });
       if (periodFrom) params.set('from', new Date(periodFrom).toISOString());
       if (periodTo) params.set('to', new Date(periodTo).toISOString());
-      ledger = await sandboxFetch(`/api/sandbox/finances/ledger?${params}`, identity);
+      const [ledgerResult, financesResult] = await Promise.all([
+        sandboxFetch(`/api/sandbox/finances/ledger?${params}`, identity),
+        sandboxFetch(`/api/sandbox/finances?owner=${encodeURIComponent(identity.id)}`, identity)
+      ]);
+      ledger = ledgerResult;
+      finances = financesResult;
+      if (!fromAccountId && cashAccounts[0]) fromAccountId = cashAccounts[0].accountId;
+      if (!toAccountId && assetAccounts[0]) toAccountId = assetAccounts[0].accountId;
       selectedEntryId = null;
     } catch (cause) {
       error = cause.message;
     } finally {
       loading = false;
+    }
+  }
+
+  async function submitTransfer(event) {
+    event.preventDefault();
+    transferNotice = '';
+    transferError = '';
+    transferring = true;
+    try {
+      const result = await sandboxFetch('/api/sandbox/finances/transfers', identity, {
+        method: 'POST',
+        body: {
+          fromAccountId,
+          toAccountId,
+          amount: transferAmount,
+          memo: transferMemo,
+          idempotencyKey: crypto.randomUUID()
+        }
+      });
+      transferNotice = `Transfer posted: ${formatOrbs(result.amount)}`;
+      transferAmount = '';
+      transferMemo = '';
+      await loadLedger();
+    } catch (cause) {
+      transferError = cause.message;
+    } finally {
+      transferring = false;
     }
   }
 
@@ -105,6 +149,52 @@
       </label>
       <button type="button" onclick={clearPeriod}>Clear period</button>
     </div>
+
+    <section class="panel" aria-labelledby="account-summary-heading">
+      <h3 id="account-summary-heading">Accounts</h3>
+      <p>Available cash: <strong class="amount">{formatOrbs(finances?.availableCash ?? 0)}</strong></p>
+      <p>Net worth: <strong class="amount">{formatOrbs(finances?.netWorth ?? 0)}</strong></p>
+      <ul>
+        {#each finances?.accounts ?? [] as account (account.accountId)}
+          <li>{account.code} · {account.category} · <span class="amount">{formatOrbs(account.balance)}</span></li>
+        {/each}
+      </ul>
+    </section>
+
+    <section class="panel" aria-labelledby="transfer-heading">
+      <h3 id="transfer-heading">Transfer between your accounts</h3>
+      <form onsubmit={submitTransfer}>
+        <label>
+          From
+          <select bind:value={fromAccountId} required>
+            {#each cashAccounts as account (account.accountId)}
+              <option value={account.accountId}>{account.code} · {formatOrbs(account.balance)}</option>
+            {/each}
+          </select>
+        </label>
+        <label>
+          To
+          <select bind:value={toAccountId} required>
+            {#each assetAccounts as account (account.accountId)}
+              <option value={account.accountId}>{account.code} · {formatOrbs(account.balance)}</option>
+            {/each}
+          </select>
+        </label>
+        <label>
+          Amount (Orbs)
+          <input type="number" min="0.01" step="0.01" bind:value={transferAmount} required />
+        </label>
+        <label>
+          Memo
+          <input type="text" maxlength="500" bind:value={transferMemo} />
+        </label>
+        <button type="submit" disabled={transferring || !fromAccountId || !toAccountId}>
+          {transferring ? 'Posting…' : 'Post transfer'}
+        </button>
+      </form>
+      {#if transferNotice}<p role="status">{transferNotice}</p>{/if}
+      {#if transferError}<p role="alert">{transferError}</p>{/if}
+    </section>
 
     {#if ledger.lines.length === 0}
       <p role="status">No transactions in this period. Choose another period or complete onboarding to receive starting Orbs.</p>

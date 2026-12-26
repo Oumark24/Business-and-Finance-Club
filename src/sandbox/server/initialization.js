@@ -4,8 +4,10 @@
 import { assertOrbAmount, assertStorageOrbAmount, parseOrbAmount } from '../domain/money.js';
 import { orbInputToStorage } from '../domain/money-conversion.js';
 import { DEFAULT_DAYS_PER_REAL_DAY } from '../domain/economy-clock.js';
+import { normalizeSchoolCode } from '../domain/schools.js';
 import { postJournalEntry } from './ledger-service.js';
 import { getMoneyScale } from './money-scale.js';
+import { ensureSchoolTenant } from './tenant-service.js';
 
 const PATH_NAMES = ['earner', 'operator', 'investor'];
 
@@ -109,6 +111,7 @@ export async function initializeEconomy({
   seasonId,
   name = 'NYC Economy Sandbox',
   openingSupply = 0,
+  accessCode = null,
   dayLengthHours,
   daysPerRealDay,
   paths = {},
@@ -117,6 +120,7 @@ export async function initializeEconomy({
 }) {
   requiredString(seasonId, 'seasonId');
   requiredString(name, 'name');
+  const normalizedAccessCode = accessCode === null || accessCode === undefined ? null : normalizeSchoolCode(accessCode);
   const moneyScale = await getMoneyScale(db, seasonId);
   const storageInput = orbInputToStorage({ openingSupply, paths }, moneyScale);
   const opening = assertOrbAmount(storageInput.openingSupply);
@@ -175,6 +179,19 @@ export async function initializeEconomy({
     }
   ]);
 
+  if (normalizedAccessCode) {
+    const seasonSchema = await db.get("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'seasons'");
+    if (!seasonSchema?.sql?.includes('access_code')) throw new Error('school_code_schema_not_available');
+    const existing = await db.get('SELECT access_code FROM seasons WHERE id = ?', [seasonId]);
+    if (existing?.access_code && existing.access_code !== normalizedAccessCode) {
+      throw new Error('season_access_code_conflict');
+    }
+    await db.batch([{
+      sql: 'UPDATE seasons SET access_code = ? WHERE id = ? AND access_code IS NULL',
+      params: [normalizedAccessCode, seasonId]
+    }]);
+  }
+  await ensureSchoolTenant(db, { seasonId, name, status: 'active', createdAt: anchor, accessCode: normalizedAccessCode });
   const season = await db.get('SELECT * FROM seasons WHERE id = ?', [seasonId]);
   const policy = await db.get('SELECT * FROM policy_versions WHERE season_id = ? AND version = 1', [seasonId]);
   let clock = await db.get('SELECT * FROM simulation_clock WHERE season_id = ?', [seasonId]);

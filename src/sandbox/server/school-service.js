@@ -1,8 +1,10 @@
-// School membership operations. Seasons remain the tenant boundary; a school
-// code only selects an existing season and never supplies a role or status.
+// School membership operations. Schools are persistent tenants; seasons are
+// their economy roots. A school code selects an active economy and never
+// supplies a role or membership status.
 
 import { normalizeSchoolCode } from '../domain/schools.js';
 import { setSessionSeason } from './sessions.js';
+import { schoolColumnAvailable } from './tenant-service.js';
 import {
   RATE_LIMIT_POLICIES,
   checkRateLimitBuckets,
@@ -26,6 +28,10 @@ function requestIp(request, env) {
   if (cloudflareIp) return cloudflareIp;
   if (env?.ENVIRONMENT === 'production' || env?.SANDBOX_RUNTIME === 'production') return 'unknown';
   return request.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'unknown';
+}
+
+async function hasTable(db, table) {
+  return Boolean(await db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", [table]));
 }
 
 async function enforceSchoolRateLimit({ db, request, env, actor, action, now }) {
@@ -59,28 +65,60 @@ export async function findSchoolSeason(db, value) {
   } catch {
     throw invalidCode();
   }
+  if (await hasTable(db, 'schools')) {
+    const tenant = await db.get('SELECT * FROM schools WHERE access_code = ?', [code]);
+    if (tenant) {
+      const economy = tenant.status === 'active' && tenant.active_economy_id
+        ? await db.get('SELECT * FROM seasons WHERE id = ? AND status = ?', [tenant.active_economy_id, 'active'])
+        : null;
+      if (!economy) throw invalidCode();
+      return {
+        ...economy,
+        schoolId: tenant.id,
+        schoolName: tenant.name,
+        schoolStatus: tenant.status
+      };
+    }
+  }
+  // Compatibility for pre-0017 schemas and manually seeded legacy rows. A
+  // mapped school that is closed never falls through to this fallback.
   const season = await db.get(
-    'SELECT id, name, status FROM seasons WHERE access_code = ?',
+    `SELECT * FROM seasons WHERE access_code = ? AND status = 'active'
+      ${await hasTable(db, 'schools') ? 'AND school_id IS NULL' : ''}`,
     [code]
   );
-  if (!season || season.status !== 'active') throw invalidCode();
+  if (!season) throw invalidCode();
   return season;
 }
 
 async function findActiveSeasonById(db, seasonId) {
-  const season = await db.get(
-    'SELECT id, name, status FROM seasons WHERE id = ?',
-    [String(seasonId ?? '')]
-  );
-  if (!season || season.status !== 'active') throw invalidCode();
+  const id = String(seasonId ?? '');
+  if (await hasTable(db, 'schools')) {
+    const season = await db.get(
+      `SELECT e.*, s.id AS school_id, s.name AS school_name, s.status AS school_status
+         FROM seasons e LEFT JOIN schools s ON s.id = e.school_id
+        WHERE e.id = ? AND e.status = 'active'
+          AND (s.id IS NULL OR (s.status = 'active' AND s.active_economy_id = e.id))`,
+      [id]
+    );
+    if (!season) throw invalidCode();
+    return {
+      ...season,
+      schoolId: season.school_id ?? null,
+      schoolName: season.school_name ?? season.name
+    };
+  }
+  const season = await db.get('SELECT * FROM seasons WHERE id = ? AND status = ?', [id, 'active']);
+  if (!season) throw invalidCode();
   return season;
 }
 
 function membershipView(season, membership) {
   return {
-    school: { id: season.id, name: season.name },
+    school: { id: season.schoolId ?? season.school_id ?? season.id, name: season.schoolName ?? season.school_name ?? season.name },
     membership: {
       seasonId: membership.season_id,
+      schoolId: membership.school_id ?? season.schoolId ?? season.school_id ?? null,
       role: membership.role,
       status: membership.status
     }
@@ -112,17 +150,33 @@ export async function joinSchool({ db, actor, body, request, env, now = new Date
     throw schoolError('account_suspended', 403, 'account_suspended');
   }
 
+  const schoolId = season.schoolId ?? season.school_id ?? null;
+  const schoolColumn = await schoolColumnAvailable(db);
+  if (schoolColumn && schoolId && existing?.school_id && existing.school_id !== schoolId) {
+    throw schoolError('no_membership', 403, 'no_membership');
+  }
   let joined = false;
   if (!existing) {
-    await db.batch([
-      {
-        sql: `INSERT INTO memberships (id, member_id, season_id, role, status)
-              VALUES (?, ?, ?, 'member', 'active')
-              ON CONFLICT(member_id, season_id) DO NOTHING`,
-        params: [`membership:${actor.id}:${season.id}`, actor.id, season.id]
-      }
-    ]);
+    const statement = schoolColumn && schoolId
+      ? {
+          sql: `INSERT INTO memberships (id, member_id, season_id, school_id, role, status)
+                VALUES (?, ?, ?, ?, 'member', 'active')
+                ON CONFLICT(member_id, season_id) DO NOTHING`,
+          params: [`membership:${actor.id}:${season.id}`, actor.id, season.id, schoolId]
+        }
+      : {
+          sql: `INSERT INTO memberships (id, member_id, season_id, role, status)
+                VALUES (?, ?, ?, 'member', 'active')
+                ON CONFLICT(member_id, season_id) DO NOTHING`,
+          params: [`membership:${actor.id}:${season.id}`, actor.id, season.id]
+        };
+    await db.batch([statement]);
     joined = true;
+  } else if (schoolColumn && schoolId && !existing.school_id) {
+    await db.batch([{
+      sql: 'UPDATE memberships SET school_id = ? WHERE id = ? AND school_id IS NULL',
+      params: [schoolId, existing.id]
+    }]);
   }
 
   const membership = await db.get(
@@ -130,6 +184,9 @@ export async function joinSchool({ db, actor, body, request, env, now = new Date
     [actor.id, season.id]
   );
   if (!membership) throw new Error('school_membership_not_created');
+  if (schoolColumn && schoolId && membership.school_id && membership.school_id !== schoolId) {
+    throw schoolError('no_membership', 403, 'no_membership');
+  }
   if (actor.sessionId) {
     await setSessionSeason(db, {
       sessionId: actor.sessionId,
@@ -153,6 +210,10 @@ export async function selectSchool({ db, actor, body, request, env, now = new Da
     [actor.id, season.id]
   );
   if (!membership) throw schoolError('no_membership', 403, 'no_membership');
+  const selectedSchoolId = season.schoolId ?? season.school_id ?? null;
+  if (selectedSchoolId && membership.school_id && membership.school_id !== selectedSchoolId) {
+    throw schoolError('no_membership', 403, 'no_membership');
+  }
   if (membership.status === 'suspended') {
     throw schoolError('account_suspended', 403, 'account_suspended');
   }

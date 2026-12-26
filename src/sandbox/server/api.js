@@ -24,6 +24,7 @@ import {
 import { loadPrivacyContext, pseudonymizeLedgerLines, sanitizeClubValue } from './privacy.js';
 import * as authService from './auth-service.js';
 import * as adminService from './admin-service.js';
+import { transferMemberFunds } from './banking-service.js';
 import { resolveActor } from './identity.js';
 import { joinSchool, selectSchool, resolveRequestedSchool } from './school-service.js';
 import { validateStateChangingRequest } from './request-security.js';
@@ -110,6 +111,7 @@ function withMoneyScale(body, moneyScale) {
 }
 
 function ventureErrorResponse(error) {
+  if (error?.code === 'insufficient_cash') return json({ error: 'insufficient_cash' }, 409);
   if (error?.status === 413) return json({ error: 'payload_too_large' }, 413);
   if (error?.status === 400) {
     return json({ error: error.code === 'invalid_json' ? 'invalid_json' : 'validation_failed' }, 400);
@@ -290,7 +292,15 @@ async function getOwnerFinances(env, ownerId, seasonId) {
   const availableCash = accounts
     .filter((account) => account.category === 'asset' && (account.code === 'member-cash' || account.statementGroup === 'cash'))
     .reduce((sum, account) => sum + account.balance, 0);
-  return { ownerId, availableCash, accounts, moneyScale: await getMoneyScale(db, seasonId) };
+  const assets = accounts
+    .filter((account) => account.category === 'asset')
+    .reduce((sum, account) => sum + account.balance, 0);
+  // Keep the category check explicit: liability balances use their normal
+  // credit-positive sign, so net worth is assets minus liabilities.
+  const liabilityTotal = accounts
+    .filter((account) => account.category === 'liability')
+    .reduce((sum, account) => sum + account.balance, 0);
+  return { ownerId, availableCash, netWorth: assets - liabilityTotal, accounts, moneyScale: await getMoneyScale(db, seasonId) };
 }
 
 // Converts an auth/admin service result ({status, body, cookie?}) into a
@@ -480,6 +490,12 @@ export async function handleSandboxApi(request, env, ctx) {
     'SELECT * FROM memberships WHERE member_id = ? AND season_id = ?',
     [actor.id, seasonId]
   );
+  if (membership?.school_id) {
+    const membershipSeason = await db.get('SELECT * FROM seasons WHERE id = ?', [seasonId]);
+    if (!membershipSeason || (membershipSeason.school_id && membershipSeason.school_id !== membership.school_id)) {
+      return json(FORBIDDEN, 403);
+    }
+  }
 
   // /api/sandbox/me stays available to any authenticated identity so members
   // can check their own status. Every other route requires an active
@@ -552,6 +568,26 @@ export async function handleSandboxApi(request, env, ctx) {
     const finances = await getOwnerFinances(env, owner, seasonId);
     if (!finances) return json({ error: 'database_unavailable' }, 503);
     return json(finances);
+  }
+
+  if (path === '/api/sandbox/finances/transfers' && request.method === 'POST') {
+    try {
+      const body = await readJsonBody(request);
+      const result = await transferMemberFunds({
+        db,
+        actor: authActor,
+        seasonId,
+        fromAccountId: body.fromAccountId,
+        toAccountId: body.toAccountId,
+        amount: body.amount,
+        memo: body.memo,
+        idempotencyKey: body.idempotencyKey,
+        inputMoneyScale: 'storage'
+      });
+      return json(withMoneyScale(result, moneyScale), result.status === 'duplicate' ? 200 : 201);
+    } catch (error) {
+      return ventureErrorResponse(error);
+    }
   }
 
   if (path === '/api/sandbox/finances/ledger' && request.method === 'GET') {

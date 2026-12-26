@@ -13,6 +13,7 @@ import { createNodeSqliteDb, loadMigration } from './sandbox-test-db.mjs';
 
 const T0 = '2026-12-19T00:00:00.000Z';
 const MEMBER = 'test-member-ada';
+const OTHER_MEMBER = 'test-member-grace';
 const migrations = readdirSync(new URL('../migrations/', import.meta.url))
   .filter((file) => file.endsWith('.sql'))
   .sort();
@@ -82,7 +83,7 @@ test('fractional API input is converted once and the complete sale chain stays i
   await initializeEconomy({ db, seasonId: 'season-1', openingSupply: 1000, nowUtc: T0 });
   assert.equal(db.get('SELECT opening_supply FROM seasons WHERE id = ?', ['season-1']).opening_supply, 100000);
   await seedMember(db);
-  const { identity } = clientFor(t, db);
+  const { identity, env } = clientFor(t, db);
 
   const created = await sandboxFetch('/api/sandbox/ventures', identity, {
     method: 'POST',
@@ -165,6 +166,48 @@ test('fractional API input is converted once and the complete sale chain stays i
   assert.equal(ventureNote.snapshot.venture.unitCost, 2.25);
   const transactionNote = notes.notes[0].references.find((reference) => reference.type === 'transaction');
   assert.equal(transactionNote.snapshot.lines.find((line) => line.description === 'Sale proceeds').debit, 21);
+
+  const memberCashAccount = db.get("SELECT id FROM accounts WHERE season_id = ? AND owner_type = 'member' AND owner_id = ? AND code = 'member-cash'", ['season-1', MEMBER]);
+  const savings = await ensureAccount(db, {
+    seasonId: 'season-1', ownerType: 'member', ownerId: MEMBER, code: 'savings',
+    name: 'Savings', category: 'asset', statementGroup: 'investment'
+  });
+  const transferBody = {
+    fromAccountId: memberCashAccount.id, toAccountId: savings.id,
+    amount: 10.25, memo: 'Savings transfer', idempotencyKey: 'transfer-fractional'
+  };
+  const transfer = await sandboxFetch('/api/sandbox/finances/transfers', identity, { method: 'POST', body: transferBody });
+  assert.equal(transfer.amount, 10.25);
+  assert.equal(transfer.moneyScale, 100);
+  const transferLine = db.get('SELECT debit, credit FROM journal_lines WHERE account_id = ? AND description = ?', [savings.id, 'Savings transfer']);
+  assert.equal(transferLine.debit, 1025);
+  const entryCount = db.get('SELECT COUNT(*) AS n FROM journal_entries').n;
+  const transferReplay = await sandboxFetch('/api/sandbox/finances/transfers', identity, { method: 'POST', body: transferBody });
+  assert.equal(transferReplay.status, 'duplicate');
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM journal_entries').n, entryCount);
+  const afterTransfer = await sandboxFetch(`/api/sandbox/finances?owner=${MEMBER}`, identity);
+  assert.equal(afterTransfer.availableCash, 468.75);
+  assert.equal(afterTransfer.netWorth, 479);
+
+  await db.batch([
+    { sql: 'INSERT INTO members (id, alias, created_at) VALUES (?, ?, ?)', params: [OTHER_MEMBER, 'Grace Other', T0] },
+    { sql: 'INSERT INTO memberships (id, member_id, season_id, role, status) VALUES (?, ?, ?, ?, ?)', params: ['membership-other', OTHER_MEMBER, 'season-1', 'member', 'active'] }
+  ]);
+  const beforeDenied = db.get('SELECT COUNT(*) AS n FROM journal_entries').n;
+  const denied = await handleSandboxApi(new Request('https://sandbox.local/api/sandbox/finances/transfers', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-sandbox-test-user': OTHER_MEMBER },
+    body: JSON.stringify({ ...transferBody, idempotencyKey: 'cross-member-transfer' })
+  }), env, {});
+  assert.equal(denied.status, 403);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM journal_entries').n, beforeDenied);
+  await assert.rejects(
+    sandboxFetch('/api/sandbox/finances/transfers', identity, {
+      method: 'POST', body: { ...transferBody, amount: 999999, idempotencyKey: 'too-large-transfer' }
+    }),
+    (error) => error.code === 'insufficient_cash'
+  );
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM journal_entries').n, beforeDenied);
 });
 
 test('partial fractional paths use hundredths for explicit and defaulted values', async (t) => {
