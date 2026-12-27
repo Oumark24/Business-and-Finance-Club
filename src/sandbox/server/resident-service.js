@@ -242,6 +242,13 @@ async function assignmentCount(db, seasonId, memberId, period) {
   if (!period?.id) {
     throw operationError('an academic period is required to count resident assignments', 409, 'academic_period_required');
   }
+  const unscoped = await db.get(
+    'SELECT COUNT(*) AS n FROM resident_assignments WHERE season_id = ? AND member_id = ? AND academic_period_id IS NULL',
+    [seasonId, memberId]
+  )?.n ?? 0;
+  if (unscoped > 0) {
+    throw operationError('legacy resident assignments require academic period review', 409, 'academic_period_required');
+  }
   return db.get(
     'SELECT COUNT(*) AS n FROM resident_assignments WHERE season_id = ? AND member_id = ? AND academic_period_id = ?',
     [seasonId, memberId, period.id]
@@ -281,15 +288,29 @@ async function allocationForAssignment(db, seasonId, memberId, period, assignedA
   return target;
 }
 
-async function selectResident(db, seasonId, memberId) {
+async function selectResident(db, seasonId, memberId, academicPeriod) {
+  if (!academicPeriod?.id) {
+    throw operationError('an academic period is required to select a resident', 409, 'academic_period_required');
+  }
   const previous = await db.all(
-    `SELECT ra.resident_id, r.path
+    `SELECT ra.resident_id, r.path, ra.academic_period_id
        FROM resident_assignments ra
        JOIN residents r ON r.id = ra.resident_id
-      WHERE ra.season_id = ? AND ra.member_id = ?`,
+      WHERE ra.season_id = ? AND ra.member_id = ?
+      ORDER BY ra.assigned_at DESC, ra.id DESC`,
     [seasonId, memberId]
   );
   const previousIds = new Set(previous.map((row) => row.resident_id));
+  const latestPeriodId = previous[0]?.academic_period_id ?? null;
+  const latestPeriodResidentIds = new Set(
+    previous.filter((row) => row.academic_period_id === latestPeriodId).map((row) => row.resident_id)
+  );
+  const currentPeriodPreviousIds = new Set(
+    previous.filter((row) => row.academic_period_id === academicPeriod.id).map((row) => row.resident_id)
+  );
+  const currentPeriodPaths = new Set(
+    previous.filter((row) => row.academic_period_id === academicPeriod.id).map((row) => row.path)
+  );
   const previousPaths = new Set(previous.map((row) => row.path));
   const candidates = await db.all(
     `SELECT * FROM residents r
@@ -297,23 +318,35 @@ async function selectResident(db, seasonId, memberId) {
         AND NOT EXISTS (
           SELECT 1 FROM resident_assignments active
           WHERE active.resident_id = r.id AND active.status = 'active'
+            AND active.member_id <> ?
         )
       ORDER BY r.id`,
-    [seasonId]
+    [seasonId, memberId]
   );
-  // A member's next investigation uses a different resident whenever an
-  // unassigned detailed resident is available. If none exists, create one
-  // rather than silently reusing the resident whose assignment just ended.
-  const eligible = candidates.filter((resident) => !previousIds.has(resident.id));
+  const periodEligible = candidates.filter((resident) => !currentPeriodPreviousIds.has(resident.id));
+  // Prefer residents new to this member. If only an immediate previous-period
+  // resident is available, create a fresh investigation instead of forcing an
+  // immediate reuse; older returning residents remain eligible and scored.
+  let eligible = periodEligible.filter((resident) => !previousIds.has(resident.id));
+  if (eligible.length === 0) {
+    const returning = periodEligible;
+    const hasOlderReturn = returning.some((resident) => previous.some((row) =>
+      row.resident_id === resident.id && row.academic_period_id !== latestPeriodId
+    ));
+    const onlyImmediateReturn = latestPeriodId !== null && returning.length > 0 && !hasOlderReturn &&
+      returning.every((resident) => latestPeriodResidentIds.has(resident.id));
+    if (!onlyImmediateReturn) eligible = returning;
+  }
   if (eligible.length === 0) return null;
   const moneyScale = await getMoneyScale(db, seasonId);
   const scored = [];
   for (const resident of eligible) {
     const summary = await residentSummary(db, resident.id, seasonId);
-    const diversity = previousPaths.has(resident.path) ? 0 : 2;
+    const diversity = currentPeriodPaths.has(resident.path) ? 0 : previousPaths.has(resident.path) ? 1 : 2;
     const balance = summary.availableCash < 100 * moneyScale ? 1 : summary.availableCash > 1000 * moneyScale ? -1 : 0;
     const unpredictability = hash(`${memberId}:${resident.id}:${previous.length}`) % 7;
-    scored.push({ resident, score: diversity + balance + unpredictability });
+    const recencyPenalty = latestPeriodResidentIds.has(resident.id) ? -2 : 0;
+    scored.push({ resident, score: diversity + balance + unpredictability + recencyPenalty });
   }
   scored.sort((left, right) => right.score - left.score || left.resident.id.localeCompare(right.resident.id));
   return scored[0].resident;
@@ -353,7 +386,7 @@ export async function assignResident({ db, actor, seasonId, academicPeriodId = n
   await ensurePlanningCalendar(db, seasonId, timestamp, academicPeriod);
   const sessionDays = await allocationForAssignment(db, seasonId, actor.id, academicPeriod, timestamp, priorAssignments);
   await ensureBackgroundPopulation({ db, seasonId, occurredAt: timestamp });
-  let resident = forceNewResident ? null : await selectResident(db, seasonId, actor.id);
+  let resident = forceNewResident ? null : await selectResident(db, seasonId, actor.id, academicPeriod);
   if (!resident) {
     resident = await createResident({
       db, seasonId, alias: `New York Resident ${hash(`${seasonId}:${actor.id}:${Date.now()}`) % 10000}`,

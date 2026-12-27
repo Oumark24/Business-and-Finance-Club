@@ -134,3 +134,48 @@ test('background labor allocation migration preserves immutable wage history', (
   assert.equal(after.labor_weight, null);
   assert.throws(() => db.sqlite.exec("UPDATE background_wages SET amount = 101 WHERE id = 'wage-old'"), /immutable/);
 });
+
+test('resident assignment migration backfills only unambiguous periods and enforces exclusive control', (t) => {
+  const migrations = readdirSync(new URL('../migrations/', import.meta.url))
+    .filter((file) => file.endsWith('.sql') && file < '0046_sandbox_resident_assignment_periods.sql')
+    .sort();
+  const db = createNodeSqliteDb({ migrations });
+  t.after(() => db.sqlite.close());
+  db.sqlite.exec(`
+    INSERT INTO seasons (id, name, status, opening_supply, created_at)
+      VALUES ('season-old', 'Existing Economy', 'active', 0, '2026-01-01T00:00:00.000Z');
+    INSERT INTO schools (id, name, status, active_economy_id, created_at)
+      VALUES ('school:season-old', 'Existing School', 'active', 'season-old', '2026-01-01T00:00:00.000Z');
+    UPDATE seasons SET school_id = 'school:season-old' WHERE id = 'season-old';
+    INSERT INTO members (id, alias, created_at) VALUES
+      ('member-one', 'One', '2026-01-01T00:00:00.000Z'),
+      ('member-two', 'Two', '2026-01-01T00:00:00.000Z');
+    INSERT INTO residents (id, season_id, alias, population_tier, path, status, created_at) VALUES
+      ('resident-one', 'season-old', 'Resident One', 'detailed', 'earner', 'active', '2026-01-01T00:00:00.000Z'),
+      ('resident-two', 'season-old', 'Resident Two', 'detailed', 'earner', 'active', '2026-01-01T00:00:00.000Z');
+    INSERT INTO academic_periods (id, school_id, season_id, name, starts_on, ends_on, created_at) VALUES
+      ('period-old-one', 'school:season-old', 'season-old', '2026-27', '2026-09-01', '2026-12-31', '2026-01-01T00:00:00.000Z'),
+      ('period-old-two', 'school:season-old', 'season-old', '2027-28', '2027-01-01', '2027-06-30', '2026-01-01T00:00:00.000Z');
+    INSERT INTO resident_assignments
+      (id, season_id, resident_id, member_id, assignment_index, school_session_days, status, assigned_at, ended_at)
+      VALUES
+      ('assignment-old-one', 'season-old', 'resident-one', 'member-one', 1, 60, 'completed', '2026-10-01T00:00:00.000Z', '2026-10-02T00:00:00.000Z'),
+      ('assignment-old-two', 'season-old', 'resident-two', 'member-two', 1, 60, 'completed', '2027-01-01T00:00:00.000Z', '2027-01-02T00:00:00.000Z'),
+      ('assignment-outside', 'season-old', 'resident-one', 'member-one', 2, 60, 'completed', '2025-01-01T00:00:00.000Z', '2025-01-02T00:00:00.000Z');
+  `);
+  db.sqlite.exec(loadMigration('0046_sandbox_resident_assignment_periods.sql'));
+  assert.equal(db.get("SELECT academic_period_id FROM resident_assignments WHERE id = 'assignment-old-one'").academic_period_id, 'period-old-one');
+  assert.equal(db.get("SELECT academic_period_id FROM resident_assignments WHERE id = 'assignment-old-two'").academic_period_id, 'period-old-two');
+  assert.equal(db.get("SELECT academic_period_id FROM resident_assignments WHERE id = 'assignment-outside'").academic_period_id, null);
+
+  db.sqlite.prepare(`
+    INSERT INTO resident_assignments
+      (id, season_id, resident_id, member_id, academic_period_id, assignment_index, school_session_days, status, assigned_at)
+    VALUES ('active-one', 'season-old', 'resident-one', 'member-one', 'period-old-two', 3, 1, 'active', '2027-01-03T00:00:00.000Z')
+  `).run();
+  assert.throws(() => db.sqlite.prepare(`
+    INSERT INTO resident_assignments
+      (id, season_id, resident_id, member_id, academic_period_id, assignment_index, school_session_days, status, assigned_at)
+    VALUES ('active-duplicate', 'season-old', 'resident-one', 'member-two', 'period-old-two', 2, 1, 'active', '2027-01-03T00:00:00.000Z')
+  `).run(), /UNIQUE constraint failed/);
+});

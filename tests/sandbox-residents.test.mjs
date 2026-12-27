@@ -305,6 +305,58 @@ test('period rollover preserves the old resident and starts the next academic pe
   assert.equal(replay.transitioned, 0, JSON.stringify(replay));
 });
 
+test('a previous resident can return in a later academic year without transferring wealth or control', async (t) => {
+  const { db } = await fixture(t);
+  const actor = { id: ADA, seasonId: 'season-1' };
+  const first = await assignResident({ db, actor, seasonId: 'season-1', occurredAt: T0 });
+  const firstResident = first.resident.residentId;
+  await createLearningReflection({
+    db, env: {}, actor, seasonId: 'season-1', assignmentId: first.assignmentId,
+    explanation: 'I will preserve this learning record across resident experiences.'
+  });
+  await spendResidentCash(db, firstResident, 2500, 'returning-resident-expense');
+
+  const second = await assignResident({
+    db, actor, seasonId: 'season-1', occurredAt: '2026-12-20T12:00:00.000Z', forceNewResident: true
+  });
+  const third = await assignResident({
+    db, actor, seasonId: 'season-1', occurredAt: '2026-12-21T12:00:00.000Z', forceNewResident: true
+  });
+  assert.equal(new Set([firstResident, second.resident.residentId, third.resident.residentId]).size, 3);
+  await assert.rejects(
+    assignResident({ db, actor, seasonId: 'season-1', occurredAt: '2026-12-22T12:00:00.000Z', forceNewResident: true }),
+    (error) => error.code === 'assignment_limit_reached'
+  );
+
+  const rollover = await processResidentAssignments({ db, seasonId: 'season-1', nowUtc: '2027-01-01T12:00:00.000Z' });
+  assert.equal(rollover.transitioned, 1, JSON.stringify(rollover));
+  let current = await getResidentAssignment({ db, actor, seasonId: 'season-1' });
+  assert.equal(current.academicPeriodId, 'period-2027');
+  assert.notEqual(current.resident.residentId, firstResident, 'an immediate-only return is deferred');
+
+  // Leave only the first resident available for the next investigation. The
+  // older resident is eligible again, while the other two remain preserved.
+  db.sqlite.prepare("UPDATE residents SET status = 'inactive' WHERE id IN (?, ?)")
+    .run(second.resident.residentId, third.resident.residentId);
+  db.sqlite.prepare('UPDATE resident_assignments SET school_session_days = 1 WHERE id = ?').run(current.assignmentId);
+  const returned = await processResidentAssignments({ db, seasonId: 'season-1', nowUtc: '2027-01-04T12:00:00.000Z' });
+  assert.equal(returned.transitioned, 1, JSON.stringify(returned));
+  current = await getResidentAssignment({ db, actor, seasonId: 'season-1' });
+  assert.equal(current.resident.residentId, firstResident);
+  assert.equal(await residentCash(db, firstResident), 7500, 'returning resident retains actual cash');
+  assert.equal((await listLearningRecords({ db, actor, seasonId: 'season-1' })).length, 1);
+
+  const graceAssignment = await assignResident({
+    db, actor: { id: GRACE, seasonId: 'season-1' }, seasonId: 'season-1', occurredAt: '2027-01-05T12:00:00.000Z'
+  });
+  assert.notEqual(graceAssignment.resident.residentId, firstResident, 'an active resident cannot have two controllers');
+  assert.throws(() => db.sqlite.prepare(`
+    INSERT INTO resident_assignments
+      (id, season_id, resident_id, member_id, academic_period_id, assignment_index, school_session_days, status, assigned_at)
+    VALUES ('duplicate-active-resident', 'season-1', ?, 'test-steward-line', 'period-2027', 99, 1, 'active', '2027-01-05T12:00:00.000Z')
+  `).run(firstResident), /UNIQUE constraint failed/);
+});
+
 test('background spending weight affects demand without exceeding recorded capacity', () => {
   const venture = {
     id: 'venture-1', status: 'active', sector: 'food', borough: 'queens',
