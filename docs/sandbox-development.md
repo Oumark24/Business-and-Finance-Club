@@ -197,6 +197,16 @@ against only the dedicated D1: day 1 posted once, a repeated tick posted zero
 new events, all journal entries balanced, and supply reconciliation remained
 true. Do not describe that as a deployed Cloudflare Cron test.
 
+## Monetary observations
+
+Price inflation is reported only from an explicit inflation measurement or a
+trusted `price_index_observation` audit row containing a simulated day and a
+basis-point index level. Current venture prices and Orb-supply growth are not
+substitutes for a historical price index. Until a reliable basket/feed is
+available, the API and Economy page report price inflation as unavailable;
+this is intentional rather than fabricated data. No live price feed has been
+verified.
+
 ## Safe reset and diagnostics
 
 ### Local-only reset

@@ -134,6 +134,25 @@ test('money-supply growth is separate and cannot substitute for price inflation'
   assert.equal(db.get("SELECT COUNT(*) AS n FROM policy_versions WHERE season_id = 'season-1'").n, 1);
 });
 
+test('current venture prices are not treated as historical inflation without a recorded index baseline', async (t) => {
+  const db = database(t);
+  const initial = await season(db);
+  db.sqlite.exec(`
+    INSERT INTO ventures
+      (id, season_id, name, sector, borough, offer, price, unit_cost, operating_costs, status, created_at)
+      VALUES ('venture-price-only', 'season-1', 'Price Only', 'food', 'queens', 'Coffee',
+              200, 100, 0, 'active', '${T0}');
+  `);
+  const result = await runMonetaryPolicyDay({
+    db, seasonId: 'season-1', day: 1, occurredAt: T1, policy: initial
+  });
+  assert.equal(result.status, 'skipped', JSON.stringify(result));
+  assert.equal(result.reason, 'price_index_unavailable');
+  assert.equal(result.inflationBps, null);
+  assert.equal(result.supplyGrowthBps, 0);
+  assert.equal(actionCount(db, 'season-1'), 0);
+});
+
 test('demand slowdown can ease policy independently of supply growth', async (t) => {
   const db = database(t);
   const initial = await season(db);
