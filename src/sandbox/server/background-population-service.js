@@ -7,9 +7,11 @@
 // spend only that wage-funded cash through the existing sale service.
 
 import { orbAmountToStorage } from '../domain/money-conversion.js';
+import { ventureCapacity } from '../domain/business-demand.js';
 import { ensureAccount } from './accounts.js';
 import { getMoneyScale } from './money-scale.js';
 import { postJournalEntry } from './ledger-service.js';
+import { hasColumn } from './economic-subject-service.js';
 import { availableCashFromLedger, ventureAccounts } from './venture-service.js';
 
 export const BACKGROUND_INDUSTRIES = Object.freeze([
@@ -116,6 +118,55 @@ export async function backgroundLaborWeights({ db, seasonId }) {
   return weights;
 }
 
+// Allocate each industry's bounded background workforce once, across all
+// active ventures in that industry. Capacity-proportional largest-remainder
+// allocation is deterministic and uses BigInt so large weights cannot overflow.
+// The returned values are labor weights, not Orbs or wage payments.
+export function allocateBackgroundLabor(ventures = [], laborWeights = {}) {
+  const allocations = Object.fromEntries(ventures.map((venture) => [venture.id, 0]));
+  const candidatesByIndustry = new Map(BACKGROUND_INDUSTRIES.map((industry) => [industry, []]));
+  for (const venture of ventures) {
+    if (!venture?.id || venture.status !== 'active' || !candidatesByIndustry.has(venture.sector)) continue;
+    const capacity = Number.isSafeInteger(venture.capacity)
+      ? venture.capacity
+      : ventureCapacity(venture.purchases ?? []);
+    if (!Number.isSafeInteger(capacity) || capacity < 0) {
+      throw new RangeError('Background labor allocation capacity must be a non-negative safe integer');
+    }
+    if (capacity > 0) candidatesByIndustry.get(venture.sector).push({ venture, capacity });
+  }
+
+  for (const [industry, candidates] of candidatesByIndustry) {
+    const weight = laborWeights[industry] ?? 0;
+    if (!Number.isSafeInteger(weight) || weight < 0) {
+      throw new RangeError('Background labor weight must be a non-negative safe integer');
+    }
+    if (weight === 0 || candidates.length === 0) continue;
+    const totalCapacity = candidates.reduce((sum, candidate) => sum + BigInt(candidate.capacity), 0n);
+    const shares = candidates.map((candidate) => {
+      const numerator = BigInt(weight) * BigInt(candidate.capacity);
+      return {
+        ...candidate,
+        base: Number(numerator / totalCapacity),
+        remainder: numerator % totalCapacity
+      };
+    });
+    let remaining = weight - shares.reduce((sum, share) => sum + share.base, 0);
+    // Largest remainders receive the indivisible units; venture id breaks ties.
+    shares.sort((left, right) => {
+      if (left.remainder !== right.remainder) return left.remainder > right.remainder ? -1 : 1;
+      return left.venture.id.localeCompare(right.venture.id);
+    });
+    for (let index = 0; remaining > 0; index += 1) {
+      if (index >= shares.length) throw new RangeError('Unable to distribute background labor weight');
+      shares[index].base += 1;
+      remaining -= 1;
+    }
+    for (const share of shares) allocations[share.venture.id] = share.base;
+  }
+  return allocations;
+}
+
 export async function recordBackgroundWage({
   db,
   venture,
@@ -141,8 +192,10 @@ export async function recordBackgroundWage({
   const key = `background-wage:${seasonId}:day:${day}:venture:${venture.id}`;
   const existing = await db.get('SELECT * FROM background_wages WHERE idempotency_key = ?', [key]);
   if (existing) {
+    const laborWeightChanged = existing.labor_weight !== null && existing.labor_weight !== undefined &&
+      existing.labor_weight !== laborWeight;
     if (existing.venture_id !== venture.id || existing.season_id !== seasonId ||
-        existing.household_id !== household.id || existing.day !== day || existing.industry !== industry) {
+        existing.household_id !== household.id || existing.day !== day || existing.industry !== industry || laborWeightChanged) {
       const error = new Error('idempotency_conflict');
       error.status = 409;
       error.code = 'idempotency_conflict';
@@ -210,17 +263,24 @@ export async function recordBackgroundWage({
       { accountId: householdIncome.id, description: 'Background wage income', debit: 0, credit: amount }
     ]
   };
+  const wageColumns = [
+    'id', 'venture_id', 'season_id', 'household_id', 'industry', 'day', 'amount',
+    'idempotency_key', 'journal_entry_id', 'created_at'
+  ];
+  const wageValues = [
+    `background-wage:${key}`, venture.id, seasonId, household.id, industry,
+    day, amount, key, entry.id, occurred
+  ];
+  if (await hasColumn(db, 'background_wages', 'labor_weight')) {
+    wageColumns.push('labor_weight');
+    wageValues.push(laborWeight);
+  }
   const result = await postJournalEntry(db, entry, {
     additionalStatements: [{
-      sql: `INSERT INTO background_wages
-              (id, venture_id, season_id, household_id, industry, day, amount,
-               idempotency_key, journal_entry_id, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      sql: `INSERT INTO background_wages (${wageColumns.join(', ')})
+            VALUES (${wageValues.map(() => '?').join(', ')})
             ON CONFLICT(idempotency_key) DO NOTHING`,
-      params: [
-        `background-wage:${key}`, venture.id, seasonId, household.id, industry,
-        day, amount, key, entry.id, occurred
-      ]
+      params: wageValues
     }]
   });
   return { status: result.status, entryId: result.entryId ?? entry.id, amount };

@@ -100,3 +100,37 @@ test('calendar academic-period migration preserves upgraded rows and nullable pr
   assert.equal(afterDay.is_session, beforeDay.is_session);
   assert.equal(afterDay.academic_period_id, null);
 });
+
+test('background labor allocation migration preserves immutable wage history', (t) => {
+  const migrations = readdirSync(new URL('../migrations/', import.meta.url))
+    .filter((file) => file.endsWith('.sql') && file < '0045_sandbox_background_labor_allocation.sql')
+    .sort();
+  const db = createNodeSqliteDb({ migrations });
+  t.after(() => db.sqlite.close());
+  db.sqlite.exec(`
+    INSERT INTO seasons (id, name, status, opening_supply, created_at)
+      VALUES ('season-old', 'Existing Economy', 'active', 0, '2026-01-01T00:00:00.000Z');
+    INSERT INTO ventures
+      (id, season_id, name, sector, borough, offer, price, unit_cost, operating_costs, status, created_at)
+      VALUES ('venture-old', 'season-old', 'Old Cafe', 'food', 'queens', 'Coffee', 100, 20, 10, 'active', '2026-01-01T00:00:00.000Z');
+    INSERT INTO accounts (id, season_id, owner_type, owner_id, code, name, category)
+      VALUES ('account-old', 'season-old', 'venture', 'venture-old', 'cash', 'Old Cash', 'asset');
+    INSERT INTO journal_entries (id, season_id, idempotency_key, memo, occurred_at, created_at)
+      VALUES ('entry-old', 'season-old', 'wage-old', 'Old wage', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+    INSERT INTO journal_lines (id, entry_id, account_id, description, debit, credit)
+      VALUES ('line-old', 'entry-old', 'account-old', 'Old wage line', 100, 0);
+    INSERT INTO background_households (id, season_id, name, status, created_at)
+      VALUES ('household-old', 'season-old', 'Old Household', 'active', '2026-01-01T00:00:00.000Z');
+    INSERT INTO background_wages
+      (id, venture_id, season_id, household_id, industry, day, amount, idempotency_key, journal_entry_id, created_at)
+      VALUES ('wage-old', 'venture-old', 'season-old', 'household-old', 'food', 1, 100,
+              'wage-old-key', 'entry-old', '2026-01-01T00:00:00.000Z');
+  `);
+  const before = db.get("SELECT * FROM background_wages WHERE id = 'wage-old'");
+  db.sqlite.exec(loadMigration('0045_sandbox_background_labor_allocation.sql'));
+  const after = db.get("SELECT * FROM background_wages WHERE id = 'wage-old'");
+  assert.equal(after.amount, before.amount);
+  assert.equal(after.journal_entry_id, before.journal_entry_id);
+  assert.equal(after.labor_weight, null);
+  assert.throws(() => db.sqlite.exec("UPDATE background_wages SET amount = 101 WHERE id = 'wage-old'"), /immutable/);
+});

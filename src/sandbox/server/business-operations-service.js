@@ -8,11 +8,13 @@ import { estimateDailyDemand, reputationFromEvents, ventureCapacity } from '../d
 import { investmentByKey, VENTURE_INVESTMENT_CATALOG } from '../domain/business-investments.js';
 import { ensureAccount } from './accounts.js';
 import {
+  allocateBackgroundLabor,
   backgroundLaborWeights,
   getBackgroundHousehold,
   recordBackgroundWage
 } from './background-population-service.js';
 import { requireActiveMembership } from './authorization.js';
+import { hasColumn } from './economic-subject-service.js';
 import { getMoneyScale } from './money-scale.js';
 import { postJournalEntry } from './ledger-service.js';
 import {
@@ -622,6 +624,25 @@ async function retryDistress(db, seasonId) {
   return { resolved, errors };
 }
 
+async function householdOpeningCash(db, seasonId, household, day) {
+  const current = await availableCashFromLedger(db, household.accounts.cash.id);
+  const wagePrefix = `background-wage:${seasonId}:day:${day}:`;
+  const salePrefix = `background-sale:${seasonId}:day:${day}:`;
+  const flow = await db.get(
+    `SELECT COALESCE(SUM(jl.debit), 0) AS debits, COALESCE(SUM(jl.credit), 0) AS credits
+       FROM journal_lines jl
+       JOIN journal_entries je ON je.id = jl.entry_id
+      WHERE je.season_id = ? AND jl.account_id = ?
+        AND (je.idempotency_key LIKE ? OR je.idempotency_key LIKE ?)`,
+    [seasonId, household.accounts.cash.id, `${wagePrefix}%`, `${salePrefix}%`]
+  );
+  const opening = current - (flow?.debits ?? 0) + (flow?.credits ?? 0);
+  if (!Number.isSafeInteger(opening) || opening < 0) {
+    throw new RangeError('Background household opening cash is invalid');
+  }
+  return opening;
+}
+
 // Process one simulated day for all active ventures. Demand is projected from
 // price, competition, reputation, and capacity; actual sales, payroll, and
 // expenses still go through their respective ledger services.
@@ -643,37 +664,114 @@ export async function processBusinessDay({ db, seasonId, day, occurredAt, policy
         [seasonId]
       )?.weight ?? 0
     : 0;
+  const simulatedDemand = config.baselineDemandEnabled === true;
   const backgroundHousehold = await getBackgroundHousehold({ db, seasonId });
   const backgroundLabor = backgroundHousehold
     ? await backgroundLaborWeights({ db, seasonId })
     : {};
-  const simulatedDemand = config.baselineDemandEnabled === true;
-  let posted = 0;
-  let shortfalls = 0;
-  let skipped = 0;
-
+  const ventureStates = [];
   for (const venture of ventures) {
     const purchases = await db.all('SELECT capacity_delta FROM venture_investment_purchases WHERE venture_id = ?', [venture.id]);
     const reputationEvents = await db.all('SELECT delta FROM venture_reputation_events WHERE venture_id = ?', [venture.id]);
     const reputation = reputationFromEvents(reputationEvents);
     const capacity = ventureCapacity(purchases);
-    const demandInput = { venture, competitors: allVentures, reputation, capacity, backgroundWeight };
+    ventureStates.push({
+      venture, purchases, reputation, capacity,
+      demandInput: { venture, competitors: allVentures, reputation, capacity, backgroundWeight }
+    });
+  }
+  // Stored wage allocations remain commitments on a partial replay, even if a
+  // venture has since closed. Legacy rows without labor_weight conservatively
+  // reserve the whole industry weight; immutable history is never rewritten.
+  const hasRecordedLaborWeight = simulatedDemand && backgroundHousehold
+    ? await hasColumn(db, 'background_wages', 'labor_weight')
+    : false;
+  const recordedWages = simulatedDemand && backgroundHousehold
+    ? await db.all(
+        `SELECT venture_id, industry${hasRecordedLaborWeight ? ', labor_weight' : ', NULL AS labor_weight'}
+           FROM background_wages WHERE season_id = ? AND day = ?`,
+        [seasonId, day]
+      )
+    : [];
+  const recordedWageVentureIds = new Set(recordedWages.map((row) => row.venture_id));
+  const committedLabor = Object.fromEntries(Object.keys(backgroundLabor).map((industry) => [industry, 0]));
+  const legacyLaborIndustries = new Set();
+  for (const row of recordedWages) {
+    if (!hasRecordedLaborWeight || row.labor_weight === null || row.labor_weight === undefined) {
+      legacyLaborIndustries.add(row.industry);
+      continue;
+    }
+    const weight = Number(row.labor_weight);
+    if (!Number.isSafeInteger(weight) || weight < 0) throw new RangeError('Recorded background labor weight is invalid');
+    const committed = (committedLabor[row.industry] ?? 0) + weight;
+    if (!Number.isSafeInteger(committed)) throw new RangeError('Committed background labor weight exceeds safe integer range');
+    committedLabor[row.industry] = committed;
+  }
+  for (const industry of legacyLaborIndustries) committedLabor[industry] = backgroundLabor[industry] ?? 0;
+  const remainingLaborWeights = Object.fromEntries(
+    Object.keys(backgroundLabor).map((industry) => [
+      industry, Math.max(0, backgroundLabor[industry] - (committedLabor[industry] ?? 0))
+    ])
+  );
+  // Compute only the uncommitted allocation before any venture can receive
+  // wages. Existing rows are skipped, while other ventures can recover their
+  // share without exceeding the industry workforce.
+  const laborAllocations = simulatedDemand && backgroundHousehold
+    ? allocateBackgroundLabor(
+        ventureStates
+          .filter((state) => !recordedWageVentureIds.has(state.venture.id))
+          .map((state) => ({ ...state.venture, capacity: state.capacity, purchases: state.purchases })),
+        remainingLaborWeights
+      )
+    : {};
+  // Snapshot household purchasing power before any business activity. Wages
+  // are deliberately posted in a later phase and cannot fund these purchases.
+  const householdFundsAtDayStart = simulatedDemand && backgroundHousehold
+    ? await householdOpeningCash(db, seasonId, backgroundHousehold, day)
+    : 0;
+  const existingHouseholdSales = simulatedDemand && backgroundHousehold
+    ? await db.all(
+        'SELECT venture_id, quantity, total_amount FROM venture_sales WHERE season_id = ? AND idempotency_key LIKE ?',
+        [seasonId, `background-sale:${seasonId}:day:${day}:%`]
+      )
+    : [];
+  const existingHouseholdSaleByVenture = new Map(existingHouseholdSales.map((sale) => [sale.venture_id, sale]));
+  const activeVentureIds = new Set(ventures.map((venture) => venture.id));
+  const householdFundsBefore = new Map();
+  let baselineFunds = householdFundsAtDayStart;
+  for (const venture of [...allVentures].sort((left, right) => left.id.localeCompare(right.id))) {
+    if (activeVentureIds.has(venture.id)) householdFundsBefore.set(venture.id, baselineFunds);
+    const existing = existingHouseholdSaleByVenture.get(venture.id);
+    if (existing) baselineFunds -= existing.total_amount;
+  }
+  // New sales posted by this invocation are applied to later ventures without
+  // double-counting sales that were already stored before the invocation.
+  let householdFundsAdjustment = 0;
+  let posted = 0;
+  let shortfalls = 0;
+  let skipped = 0;
+
+  for (const state of ventureStates) {
+    const { venture, capacity, demandInput } = state;
     // The aggregate household spends only cash it received from earlier wage
-    // postings. It is considered first so funded household demand can use the
-    // recorded capacity; baseline demand receives the remaining capacity.
+    // postings. Stored sales are reused on replay; new sales reduce the funds
+    // available to later ventures in deterministic venture-id order.
+    const householdKey = `background-sale:${seasonId}:day:${day}:venture:${venture.id}`;
+    const existingHouseholdSale = existingHouseholdSaleByVenture.get(venture.id) ?? null;
     const householdFunds = simulatedDemand && backgroundHousehold
-      ? await availableCashFromLedger(db, backgroundHousehold.accounts.cash.id)
+      ? Math.max(0, (householdFundsBefore.get(venture.id) ?? householdFundsAtDayStart) - householdFundsAdjustment)
       : 0;
-    const householdQuantity = simulatedDemand && backgroundHousehold && capacity > 0 && householdFunds > 0
-      ? estimateDailyDemand({ ...demandInput, customerFunds: householdFunds })
-      : 0;
-    let householdCapacityUsed = 0;
+    const householdQuantity = existingHouseholdSale
+      ? existingHouseholdSale.quantity
+      : simulatedDemand && backgroundHousehold && capacity > 0 && householdFunds > 0
+        ? estimateDailyDemand({ ...demandInput, customerFunds: householdFunds })
+        : 0;
+    let householdCapacityUsed = existingHouseholdSale?.quantity ?? 0;
     if (householdQuantity > 0) {
-      const key = `background-sale:${seasonId}:day:${day}:venture:${venture.id}`;
       try {
         const result = await recordSale({
           db, actor: { id: 'system', seasonId }, ventureId: venture.id, quantity: householdQuantity,
-          idempotencyKey: key, seasonId, occurredAt: timestamp, internal: true,
+          idempotencyKey: householdKey, seasonId, occurredAt: timestamp, internal: true,
           buyer: {
             type: 'market',
             cashAccountId: backgroundHousehold.accounts.cash.id,
@@ -684,7 +782,10 @@ export async function processBusinessDay({ db, seasonId, day, occurredAt, policy
         });
         if (result.status === 'posted') posted += 1;
         householdCapacityUsed = householdQuantity;
-        await resolveDistress(db, key, result.entryId ?? `entry:${key}`, timestamp);
+        if (!existingHouseholdSale) {
+          householdFundsAdjustment += result.amount ?? householdQuantity * venture.price;
+        }
+        await resolveDistress(db, householdKey, result.entryId ?? `entry:${householdKey}`, timestamp);
       } catch (error) {
         if (/Insufficient venture inventory/.test(error?.message ?? '')) {
           // Unfulfilled optional demand is a counted shortfall, not a new
@@ -776,29 +877,6 @@ export async function processBusinessDay({ db, seasonId, day, occurredAt, policy
       }
     }
 
-    if (simulatedDemand && backgroundHousehold) {
-      const laborWeight = backgroundLabor[venture.sector] ?? 0;
-      if (laborWeight > 0) {
-        try {
-          const result = await recordBackgroundWage({
-            db, venture, seasonId, day, household: backgroundHousehold,
-            industry: venture.sector, laborWeight, occurredAt: timestamp,
-            policyVersionId: policy?.id
-          });
-          if (result.status === 'posted') posted += 1;
-        } catch (error) {
-          // Optional aggregate wages are skipped safely if a concurrent sale,
-          // closure, or cash movement makes them unaffordable. Required member
-          // payroll above retains its existing distress handling.
-          if (/Insufficient|not active|venture_not_active/.test(error?.message ?? '') || error?.code === 'venture_not_active') {
-            skipped += 1;
-          } else {
-            throw error;
-          }
-        }
-      }
-    }
-
     if (venture.operating_costs > 0) {
       const key = `business-expense:${seasonId}:day:${day}:venture:${venture.id}:operating`;
       try {
@@ -819,6 +897,41 @@ export async function processBusinessDay({ db, seasonId, day, occurredAt, policy
           });
           shortfalls += 1;
         } else if (/not active|venture_not_active/.test(error?.message ?? '') || error?.code === 'venture_not_active') {
+          skipped += 1;
+        } else {
+          throw error;
+        }
+      }
+    }
+  }
+
+  // Phase 4: post background wages only after all of today's purchases and
+  // other venture processing. These receipts become spending power on the
+  // following simulated day, never later in this same day's business loop.
+  if (simulatedDemand && backgroundHousehold) {
+    for (const state of ventureStates) {
+      const { venture } = state;
+      const laborWeight = laborAllocations[venture.id] ?? 0;
+      if (laborWeight <= 0 || recordedWageVentureIds.has(venture.id)) continue;
+      const currentVenture = await db.get(
+        'SELECT * FROM ventures WHERE id = ? AND season_id = ?', [venture.id, seasonId]
+      );
+      if (!currentVenture || currentVenture.status !== 'active' || currentVenture.sector !== venture.sector) {
+        skipped += 1;
+        continue;
+      }
+      try {
+        const result = await recordBackgroundWage({
+          db, venture: currentVenture, seasonId, day, household: backgroundHousehold,
+          industry: currentVenture.sector, laborWeight, occurredAt: timestamp,
+          policyVersionId: policy?.id
+        });
+        if (result.status === 'posted') posted += 1;
+      } catch (error) {
+        // Optional aggregate wages are skipped safely if a concurrent sale,
+        // closure, or cash movement makes them unaffordable. Required member
+        // payroll above retains its existing distress handling.
+        if (/Insufficient|not active|venture_not_active/.test(error?.message ?? '') || error?.code === 'venture_not_active') {
           skipped += 1;
         } else {
           throw error;

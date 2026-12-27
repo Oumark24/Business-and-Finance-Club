@@ -4,11 +4,13 @@ import test from 'node:test';
 
 import { ensureBackgroundPopulation } from '../src/sandbox/server/resident-service.js';
 import {
+  allocateBackgroundLabor,
   backgroundLaborWeights,
-  getBackgroundHousehold
+  getBackgroundHousehold,
+  recordBackgroundWage
 } from '../src/sandbox/server/background-population-service.js';
 import { ensureAccount } from '../src/sandbox/server/accounts.js';
-import { processBusinessDay } from '../src/sandbox/server/business-operations-service.js';
+import { processBusinessDay, purchaseVentureInvestment } from '../src/sandbox/server/business-operations-service.js';
 import { initializeEconomy } from '../src/sandbox/server/initialization.js';
 import { postJournalEntry } from '../src/sandbox/server/ledger-service.js';
 import {
@@ -47,13 +49,13 @@ async function fundFromTreasury(db, { accountId, equityAccountId, amount, key })
   });
 }
 
-async function fixture(t, { fund = true, demand = true, price = 1 } = {}) {
+async function fixture(t, { fund = true, demand = true, price = 1, openingSupply = 10000 } = {}) {
   const db = createNodeSqliteDb({ migrations });
   t.after(() => db.sqlite.close());
   await initializeEconomy({
     db,
     seasonId: 'season-1',
-    openingSupply: 10000,
+    openingSupply,
     paths: { earner: zeroPath },
     baselineDemandEnabled: demand,
     nowUtc: T0
@@ -187,4 +189,126 @@ test('background labor and spending never create money without funded venture ca
   assert.equal((await db.get('SELECT COUNT(*) AS n FROM background_wages')).n, 0);
   assert.equal((await db.get("SELECT COUNT(*) AS n FROM venture_sales WHERE idempotency_key LIKE 'background-sale:%'")).n, 0);
   assert.equal(await balance(db, household.accounts.cash.id), 0);
+});
+
+test('background labor allocation conserves weight with capacity and large integers', () => {
+  const ventures = [
+    { id: 'venture-a', sector: 'food', status: 'active', capacity: 4 },
+    { id: 'venture-b', sector: 'food', status: 'active', capacity: 2 },
+    { id: 'venture-c', sector: 'food', status: 'active', capacity: 2 },
+    { id: 'venture-closed', sector: 'food', status: 'closed', capacity: 100 }
+  ];
+  const allocated = allocateBackgroundLabor(ventures, { food: 10 });
+  assert.deepEqual(allocated, {
+    'venture-a': 5, 'venture-b': 3, 'venture-c': 2, 'venture-closed': 0
+  });
+  assert.equal(Object.values(allocated).reduce((sum, value) => sum + value, 0), 10);
+  assert.deepEqual(allocateBackgroundLabor(ventures, { food: 10 }), allocated);
+
+  const largeWeight = Number.MAX_SAFE_INTEGER - 1;
+  const large = allocateBackgroundLabor([
+    { id: 'large-a', sector: 'food', status: 'active', capacity: 2 },
+    { id: 'large-b', sector: 'food', status: 'active', capacity: 1 },
+    { id: 'large-c', sector: 'food', status: 'active', capacity: 1 }
+  ], { food: largeWeight });
+  assert.equal(Object.values(large).reduce((sum, value) => sum + value, 0), largeWeight);
+  assert.ok(Object.values(large).every((value) => Number.isSafeInteger(value) && value >= 0));
+});
+
+test('three ventures share labor and wages fund household purchases only on the next day', async (t) => {
+  const { db, policy, owner, ventureId: fundedVenture } = await fixture(t, { openingSupply: 100000 });
+  async function addVenture(name, key, { fund = 100000, restock = true, capacity = false } = {}) {
+    const created = await createVenture({
+      db, actor: owner,
+      input: {
+        seasonId: 'season-1', name, sector: 'food', borough: 'queens',
+        offer: 'Coffee', price: 1, unitCost: 0.2, operatingCosts: 1, status: 'active'
+      },
+      idempotencyKey: key,
+      occurredAt: T0
+    });
+    const ventureId = created.ventureId;
+    const accounts = await ventureAccounts(db, 'season-1', ventureId);
+    if (fund > 0) {
+      await fundFromTreasury(db, {
+        accountId: accounts.cash.id, equityAccountId: accounts.contributedCapital.id,
+        amount: fund, key: `${key}-fund`
+      });
+    }
+    if (restock) {
+      await recordRestock({
+        db, actor: owner, ventureId, amount: 500, inputMoneyScale: 'orbs',
+        idempotencyKey: `${key}-restock`, seasonId: 'season-1', occurredAt: T0
+      });
+    }
+    if (capacity) {
+      await purchaseVentureInvestment({
+        db, actor: owner, ventureId, seasonId: 'season-1', investmentKey: 'capacity',
+        idempotencyKey: `${key}-capacity`, inputMoneyScale: 'orbs', occurredAt: T0,
+        policyVersionId: policy.id
+      });
+    }
+    return ventureId;
+  }
+
+  // The fixture’s original funded café is the second business; add one
+  // higher-capacity business and one unfunded business for three total.
+  await addVenture('Labor Cafe A', 'labor-venture-a', { fund: 300000, capacity: true });
+  const unfundedVenture = await addVenture('Labor Cafe C', 'labor-venture-c', { fund: 0, restock: false });
+  await ensureBackgroundPopulation({ db, seasonId: 'season-1', occurredAt: T0 });
+  const household = await getBackgroundHousehold({ db, seasonId: 'season-1' });
+  const labor = await backgroundLaborWeights({ db, seasonId: 'season-1' });
+  assert.equal(labor.food, 8);
+  // Simulate a partially completed day: this valid wage is already immutable
+  // and must count against the industry total during the scheduler retry.
+  const fundedVentureRow = await db.get('SELECT * FROM ventures WHERE id = ?', [fundedVenture]);
+  await recordBackgroundWage({
+    db, venture: fundedVentureRow, seasonId: 'season-1', day: 1, household,
+    industry: 'food', laborWeight: 3, occurredAt: T0, policyVersionId: policy.id
+  });
+
+  const first = await processBusinessDay({ db, seasonId: 'season-1', day: 1, occurredAt: T0, policy });
+  assert.equal(first.skipped, false);
+  assert.equal((await db.get("SELECT COUNT(*) AS n FROM venture_sales WHERE idempotency_key LIKE 'background-sale:%'")).n, 0,
+    'today’s wages cannot finance a later venture’s sale');
+  const firstWages = await db.all('SELECT * FROM background_wages WHERE day = 1');
+  assert.ok(firstWages.length >= 2);
+  assert.ok(firstWages.some((row) => row.venture_id === fundedVenture));
+  assert.equal(firstWages.some((row) => row.venture_id === unfundedVenture), false,
+    'an unfunded venture cannot create a wage receipt');
+  const allocatedWeight = firstWages.reduce((sum, row) => sum + (row.labor_weight ?? 0), 0);
+  assert.ok(allocatedWeight > 0 && allocatedWeight <= labor.food);
+  const firstWageTotal = firstWages.reduce((sum, row) => sum + row.amount, 0);
+  assert.equal(await balance(db, household.accounts.cash.id), firstWageTotal);
+
+  const beforeReplay = {
+    entries: (await db.get('SELECT COUNT(*) AS n FROM journal_entries')).n,
+    wages: (await db.get('SELECT COUNT(*) AS n FROM background_wages')).n,
+    sales: (await db.get('SELECT COUNT(*) AS n FROM venture_sales')).n
+  };
+  const replayFirst = await processBusinessDay({ db, seasonId: 'season-1', day: 1, occurredAt: T0, policy });
+  assert.equal(replayFirst.posted, 0, JSON.stringify(replayFirst));
+  assert.equal((await db.get('SELECT COUNT(*) AS n FROM journal_entries')).n, beforeReplay.entries);
+  assert.equal((await db.get('SELECT COUNT(*) AS n FROM background_wages')).n, beforeReplay.wages);
+  assert.equal((await db.get('SELECT COUNT(*) AS n FROM venture_sales')).n, beforeReplay.sales);
+
+  await processBusinessDay({ db, seasonId: 'season-1', day: 2, occurredAt: T0, policy });
+  const householdSales = await db.all("SELECT * FROM venture_sales WHERE idempotency_key LIKE 'background-sale:%'");
+  assert.ok(householdSales.length > 0, 'recorded wages fund real sales on the following day');
+  const allWages = await db.all('SELECT * FROM background_wages');
+  const wageTotal = allWages.reduce((sum, row) => sum + row.amount, 0);
+  const saleTotal = householdSales.reduce((sum, row) => sum + row.total_amount, 0);
+  assert.equal(await balance(db, household.accounts.cash.id), wageTotal - saleTotal);
+  assert.ok(allWages.reduce((sum, row) => sum + (row.labor_weight ?? 0), 0) <= labor.food * 2);
+
+  const beforeSecondReplay = {
+    entries: (await db.get('SELECT COUNT(*) AS n FROM journal_entries')).n,
+    wages: (await db.get('SELECT COUNT(*) AS n FROM background_wages')).n,
+    sales: (await db.get('SELECT COUNT(*) AS n FROM venture_sales')).n
+  };
+  const replaySecond = await processBusinessDay({ db, seasonId: 'season-1', day: 2, occurredAt: T0, policy });
+  assert.equal(replaySecond.posted, 0, JSON.stringify(replaySecond));
+  assert.equal((await db.get('SELECT COUNT(*) AS n FROM journal_entries')).n, beforeSecondReplay.entries);
+  assert.equal((await db.get('SELECT COUNT(*) AS n FROM background_wages')).n, beforeSecondReplay.wages);
+  assert.equal((await db.get('SELECT COUNT(*) AS n FROM venture_sales')).n, beforeSecondReplay.sales);
 });
