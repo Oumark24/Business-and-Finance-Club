@@ -18,6 +18,12 @@ function healthJson(body, status) {
   });
 }
 
+function safeLogLabel(value) {
+  return typeof value === 'string' && /^[a-zA-Z][a-zA-Z0-9_.:-]{0,79}$/.test(value)
+    ? value
+    : null;
+}
+
 async function healthCheck(env) {
   if (!env.DB) return healthJson({ status: 'unavailable', error: 'database_unavailable' }, 503);
   try {
@@ -88,7 +94,13 @@ export default {
       }
       return result;
     }).catch((error) => {
-      console.error('[sandbox-scheduled] tick failed', error);
+      // D1 errors can contain SQL text and bound account identifiers. Log only
+      // bounded error labels; the original rejection remains observable through
+      // waitUntil without copying sensitive parameters into application logs.
+      console.error('[sandbox-scheduled] tick failed', {
+        name: safeLogLabel(error?.name) ?? 'Error',
+        code: safeLogLabel(error?.code)
+      });
       throw error;
     });
     // Attach a handler for runtimes that do not consume the returned promise;

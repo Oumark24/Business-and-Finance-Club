@@ -81,6 +81,7 @@ test('console email delivery never logs token-bearing message bodies', async (t)
   assert.ok(!messages[0].includes('reset-password?token='));
   assert.ok(!messages[0].includes('Choose a new password'));
   assert.ok(!messages[0].includes('Reset your password:'));
+  assert.ok(!messages[0].includes('alice'), 'recipient identifiers must not be logged');
 });
 
 test('the sandbox HTML entry suppresses referrers for token-bearing pages', () => {

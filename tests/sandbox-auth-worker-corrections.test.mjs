@@ -258,4 +258,8 @@ test('scheduled failures are logged and remain observable through waitUntil', as
   await assert.rejects(result, /simulated scheduled database failure/);
   await assert.rejects(pending[0], /simulated scheduled database failure/);
   assert.ok(messages.some((args) => String(args[0]).includes('[sandbox-scheduled]')));
+  assert.ok(
+    !messages.flat().some((value) => String(value).includes('simulated scheduled database failure')),
+    'raw error messages and SQL parameters must not be copied into application logs'
+  );
 });

@@ -91,7 +91,8 @@ export async function sendEmail(env, { to, subject, text }) {
   if (provider === 'console') {
     if (isDeployedRuntime(env) || env.ALLOW_CONSOLE_EMAIL !== 'true') throw new EmailNotConfiguredError();
     // Do not print `text`: it contains the raw verification/reset token.
-    console.info(`[sandbox-email] development message to ${to}; subject: ${subject}; body omitted from logs`);
+    // Never log recipient, subject, body, or token-bearing link metadata.
+    console.info('[sandbox-email] development console delivery; sensitive fields omitted');
     return { delivery: 'console-log' };
   }
 
