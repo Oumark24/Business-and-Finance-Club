@@ -18,6 +18,7 @@
     "build:cloudflare:staging": "vite build --config vite.cloudflare.config.js --mode staging",
     "build:cloudflare:production": "vite build --config vite.cloudflare.config.js --mode production",
     "check:sandbox-artifact": "node scripts/check-build-artifact.mjs --sandbox",
+    "dev:migrate:local": "node scripts/sandbox-migrate-local.mjs",
     "benchmark:passwords": "node scripts/benchmark-passwords.mjs",
     "benchmark:passwords:worker": "node scripts/benchmark-passwords-worker.mjs"
   },
