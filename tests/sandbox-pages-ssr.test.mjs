@@ -69,7 +69,7 @@ test('sandbox shell keeps a skip link and locks navigation until onboarding comp
   assert.ok(skip, 'skip link must exist');
   assert.equal(skip.getAttribute('href'), '#sandbox-main');
 
-  const nav = doc.querySelector('nav[aria-label="Sandbox destinations"]');
+  const nav = doc.querySelector('nav[aria-label="Main navigation"]');
   assert.ok(nav, 'destination navigation must be labelled');
 
   // With no completed stages the gate resolves to the onboarding route, so
@@ -83,7 +83,7 @@ test('sandbox shell keeps a skip link and locks navigation until onboarding comp
 
   const main = doc.querySelector('main#sandbox-main');
   assert.ok(main, 'main landmark must exist');
-  assert.match(main.textContent, /Loading your sandbox session/, 'session loading must be announced');
+  assert.match(main.textContent, /Loading your MHS ORBS session/, 'session loading must be announced');
   assert.equal(main.querySelector('[role="status"]') !== null, true, 'loading must use a live region');
 });
 
