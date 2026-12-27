@@ -145,7 +145,13 @@ test('real browser member journey persists the assigned resident financial life'
       MIN(date) AS first_date, MAX(date) AS last_date
       FROM school_calendar_days WHERE season_id = ?`, [harness.season.id]);
     const assignments = await harness.db.all('SELECT id, resident_id, academic_period_id, school_session_days, status, assigned_at FROM resident_assignments WHERE season_id = ?', [harness.season.id]);
-    console.log(`E2E allocation diagnostics ${JSON.stringify({ periods, calendar, assignments, allocationBody })}`);
+    const periodLinks = await harness.db.all('SELECT academic_period_id, COUNT(*) AS rows FROM school_calendar_days WHERE season_id = ? GROUP BY academic_period_id', [harness.season.id]);
+    const period = periods[0];
+    const allocationCounts = period ? {
+      total: await harness.db.get(`SELECT COUNT(*) AS n FROM school_calendar_days WHERE season_id = ? AND is_session = 1 AND date >= ? AND date <= ? AND (academic_period_id IS NULL OR academic_period_id = ?)`, [harness.season.id, period.starts_on, period.ends_on, period.id]),
+      available: await harness.db.get(`SELECT COUNT(*) AS n FROM school_calendar_days WHERE season_id = ? AND is_session = 1 AND date >= ? AND date <= ? AND (academic_period_id IS NULL OR academic_period_id = ?)`, [harness.season.id, '2026-12-27', period.ends_on, period.id])
+    } : null;
+    console.log(`E2E allocation diagnostics ${JSON.stringify({ periods, calendar, periodLinks, allocationCounts, assignments, allocationBody })}`);
   }
   assert.equal(allocationResponse.status(), 200, `starting allocation failed: ${allocationResponse.status()} ${allocationBody}`);
   await page.getByRole('button', { name: 'Complete guided day review' }).click();
