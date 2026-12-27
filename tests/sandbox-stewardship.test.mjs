@@ -145,6 +145,9 @@ test('steward audit endpoint returns audit actions without private finances', as
   assert.equal(body.actions.length, 1);
   assert.equal(body.actions[0].action, 'policy-viewed');
   const serialized = JSON.stringify(body);
+  const detail = JSON.stringify(body.actions[0].detail);
   assert.ok(!serialized.includes('acc-member-cash'), 'audit payload discloses no member accounts');
-  assert.ok(!serialized.includes('500'), 'audit payload discloses no member balances');
+  assert.ok(!serialized.includes(ADA) && !serialized.includes(GRACE), 'audit payload discloses no member identities');
+  assert.deepEqual(body.actions[0].detail, { aggregateOnly: true });
+  assert.ok(!detail.includes('500'), 'audit detail discloses no member balances');
 });
