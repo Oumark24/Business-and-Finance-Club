@@ -92,8 +92,14 @@ test('real browser member journey persists the assigned resident financial life'
   assert.equal(memberBeforeJoin.member.membershipStatus, 'none', 'registration must not auto-enroll');
 
   await page.locator('input[name="schoolCode"]').fill(E2E_SCHOOL_CODE);
+  const joinResponsePromise = page.waitForResponse((response) => response.url().includes('/api/sandbox/auth/join-school'));
   await page.getByRole('button', { name: 'Join school', exact: true }).click();
-  await page.locator('input[autocomplete="nickname"]').waitFor();
+  const joinResponse = await joinResponsePromise;
+  const joinBody = await joinResponse.text();
+  assert.equal(joinResponse.status(), 200, `school join failed: ${joinResponse.status()} ${joinBody}`);
+  await page.locator('input[autocomplete="nickname"]').waitFor({ timeout: 10000 }).catch(async (error) => {
+    throw new Error(`Onboarding did not render after join: ${await page.locator('body').innerText()}; page errors: ${pageErrors.join('; ')}; ${error.message}`);
+  });
   await page.locator('input[autocomplete="nickname"]').fill('Browser Resident');
   await page.locator('select').first().selectOption('earner');
   await page.getByRole('button', { name: 'Save path and preview' }).click();
