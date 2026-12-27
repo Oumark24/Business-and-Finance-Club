@@ -134,7 +134,20 @@ test('real browser member journey persists the assigned resident financial life'
   await page.locator('input[autocomplete="nickname"]').fill('Browser Resident');
   await page.locator('select').first().selectOption('earner');
   await page.getByRole('button', { name: 'Save path and preview' }).click();
+  const allocationResponsePromise = page.waitForResponse((response) => response.url().includes('/api/sandbox/onboarding/starting-allocation'));
   await page.getByRole('button', { name: 'Receive starting Orbs' }).click();
+  const allocationResponse = await allocationResponsePromise;
+  const allocationBody = await allocationResponse.text();
+  if (allocationResponse.status() !== 200) {
+    const periods = await harness.db.all('SELECT id, starts_on, ends_on FROM academic_periods WHERE season_id = ?', [harness.season.id]);
+    const calendar = await harness.db.get(`SELECT COUNT(*) AS rows,
+      SUM(CASE WHEN is_session = 1 THEN 1 ELSE 0 END) AS sessions,
+      MIN(date) AS first_date, MAX(date) AS last_date
+      FROM school_calendar_days WHERE season_id = ?`, [harness.season.id]);
+    const assignments = await harness.db.all('SELECT id, resident_id, academic_period_id, school_session_days, status, assigned_at FROM resident_assignments WHERE season_id = ?', [harness.season.id]);
+    console.log(`E2E allocation diagnostics ${JSON.stringify({ periods, calendar, assignments, allocationBody })}`);
+  }
+  assert.equal(allocationResponse.status(), 200, `starting allocation failed: ${allocationResponse.status()} ${allocationBody}`);
   await page.getByRole('button', { name: 'Complete guided day review' }).click();
   await page.getByText('Onboarding complete — all sandbox destinations are now unlocked.').waitFor();
   console.log('E2E step: onboarding complete');
