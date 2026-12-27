@@ -153,6 +153,104 @@ async function cityAccounts(db, seasonId) {
   return { treasuryCash, orbControl };
 }
 
+async function hasTable(db, table) {
+  return Boolean(await db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", [table]));
+}
+
+function storedPolicyConfig(row) {
+  try {
+    const config = JSON.parse(row?.config_json ?? '{}');
+    if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('invalid');
+    return config;
+  } catch {
+    throw new Error('policy_config_invalid');
+  }
+}
+
+async function hasExplicitDemandOverride(db, seasonId) {
+  const audits = await db.all(
+    "SELECT detail_json FROM steward_actions WHERE season_id = ? AND action = 'economic_policy_created'",
+    [seasonId]
+  );
+  for (const audit of audits) {
+    let detail;
+    try {
+      detail = JSON.parse(audit.detail_json ?? '{}');
+    } catch {
+      return true;
+    }
+    const config = detail?.payload?.config ?? detail?.config;
+    if (config && typeof config === 'object' &&
+        Object.prototype.hasOwnProperty.call(config, 'baselineDemandEnabled')) return true;
+  }
+  return false;
+}
+
+// Upgrade only the legacy default, never an audited/later override. The new
+// row takes effect after the last completed simulation day; no historical
+// policy, journal, or audit row is mutated.
+async function upgradeLegacyDemandPolicy({ db, seasonId, anchor, requestedEnabled, explicitChoice }) {
+  if (!requestedEnabled || !await hasTable(db, 'policy_versions') || !await hasTable(db, 'steward_actions')) return null;
+  const [latest, clock] = await Promise.all([
+    db.get('SELECT * FROM policy_versions WHERE season_id = ? ORDER BY version DESC LIMIT 1', [seasonId]),
+    db.get('SELECT last_completed_day FROM simulation_clock WHERE season_id = ?', [seasonId])
+  ]);
+  if (!latest || !clock || (latest.version !== 1 && !explicitChoice)) return null;
+  const stored = storedPolicyConfig(latest);
+  if (stored.baselineDemandEnabled === true) return null;
+  if (!explicitChoice && await hasExplicitDemandOverride(db, seasonId)) return null;
+  const effectiveFromDay = clock.last_completed_day + 1;
+  if (!Number.isSafeInteger(effectiveFromDay) || effectiveFromDay < 1) {
+    throw new Error('demand_upgrade_effective_day_invalid');
+  }
+  const version = latest.version + 1;
+  const id = `policy:${seasonId}:${version}`;
+  const auditId = `steward:demand-upgrade:${seasonId}`;
+  const existingAudit = await db.get('SELECT * FROM steward_actions WHERE id = ?', [auditId]);
+  if (existingAudit) {
+    const detail = JSON.parse(existingAudit.detail_json ?? '{}');
+    const policy = await db.get('SELECT * FROM policy_versions WHERE id = ?', [detail.policyVersionId]);
+    if (!policy) throw new Error('demand_upgrade_incomplete');
+    return policy;
+  }
+  const config = { ...stored, baselineDemandEnabled: true };
+  const effectivePayload = {
+    operation: 'economic_policy_created', seasonId, actorId: 'system', config, effectiveFromDay
+  };
+  const detail = {
+    policyVersionId: id,
+    version,
+    effectiveFromDay,
+    idempotencyKey: `demand-upgrade:${seasonId}`,
+    scopedIdempotencyKey: `economy-policy:${seasonId}:system:demand-upgrade:${seasonId}`,
+    payload: effectivePayload,
+    upgrade: { previousPolicyVersionId: latest.id, reason: 'legacy_default_funded_demand' }
+  };
+  try {
+    await db.batch([
+      {
+        sql: `INSERT INTO policy_versions
+                (id, season_id, version, effective_from_day, config_json, created_at)
+              VALUES (?, ?, ?, ?, ?, ?)`,
+        params: [id, seasonId, version, effectiveFromDay, JSON.stringify(config), anchor]
+      },
+      {
+        sql: `INSERT INTO steward_actions (id, season_id, actor_id, action, detail_json, created_at)
+              VALUES (?, ?, 'system', 'economic_policy_created', ?, ?)`,
+        params: [auditId, seasonId, JSON.stringify(detail), anchor]
+      }
+    ]);
+  } catch (error) {
+    const concurrent = await db.get('SELECT * FROM steward_actions WHERE id = ?', [auditId]);
+    if (!concurrent) throw error;
+    const detail = JSON.parse(concurrent.detail_json ?? '{}');
+    const policy = await db.get('SELECT * FROM policy_versions WHERE id = ?', [detail.policyVersionId]);
+    if (!policy) throw new Error('demand_upgrade_incomplete');
+    return policy;
+  }
+  return db.get('SELECT * FROM policy_versions WHERE id = ?', [id]);
+}
+
 // openingSupply is the season's opening circulation, not a member allocation.
 // The optional path values configure future daily rules; their defaults are
 // deliberately zero so initialization never invents income or starting cash.
@@ -165,7 +263,7 @@ export async function initializeEconomy({
   dayLengthHours,
   daysPerRealDay,
   paths = {},
-  baselineDemandEnabled = DEFAULT_BASELINE_DEMAND_ENABLED,
+  baselineDemandEnabled,
   closureImpact,
   loanAprBps = 500,
   maxResidentLoan,
@@ -175,6 +273,8 @@ export async function initializeEconomy({
 }) {
   requiredString(seasonId, 'seasonId');
   requiredString(name, 'name');
+  const baselineDemandExplicit = baselineDemandEnabled !== undefined;
+  const requestedBaselineDemand = baselineDemandEnabled ?? DEFAULT_BASELINE_DEMAND_ENABLED;
   const normalizedAccessCode = accessCode === null || accessCode === undefined ? null : normalizeSchoolCode(accessCode);
   const moneyScale = await getMoneyScale(db, seasonId);
   const storageInput = orbInputToStorage({ openingSupply, paths, maxResidentLoan, maxBusinessLoan }, moneyScale);
@@ -182,7 +282,7 @@ export async function initializeEconomy({
   const anchor = timestamp(nowUtc, 'nowUtc');
   const config = normalizeEconomyConfig(
     {
-      dayLengthHours, daysPerRealDay, paths: storageInput.paths, baselineDemandEnabled, closureImpact,
+      dayLengthHours, daysPerRealDay, paths: storageInput.paths, baselineDemandEnabled: requestedBaselineDemand, closureImpact,
       loanAprBps, maxResidentLoan: storageInput.maxResidentLoan,
       maxBusinessLoan: storageInput.maxBusinessLoan, ...monetaryPolicy
     },
@@ -266,6 +366,11 @@ export async function initializeEconomy({
     ]);
     clock = await db.get('SELECT * FROM simulation_clock WHERE season_id = ?', [seasonId]);
   }
+  const demandUpgrade = await upgradeLegacyDemandPolicy({
+    db, seasonId, anchor,
+    requestedEnabled: requestedBaselineDemand,
+    explicitChoice: baselineDemandExplicit
+  });
   const accounts = await cityAccounts(db, seasonId);
   const openingEntry = await db.get('SELECT * FROM journal_entries WHERE idempotency_key = ?', [openingKey]);
   if (!openingEntry && opening > 0 && clock.last_completed_day > 0) {
@@ -339,6 +444,7 @@ export async function initializeEconomy({
     status: existingSeason ? 'already_initialized' : 'initialized',
     seasonId,
     policyVersionId: policy.id,
+    ...(demandUpgrade ? { demandUpgradePolicyVersionId: demandUpgrade.id } : {}),
     accounts: { treasuryCash: accounts.treasuryCash.id, orbControl: accounts.orbControl.id },
     openingEntryId: openingResult.entryId,
     openingSupply: opening,
