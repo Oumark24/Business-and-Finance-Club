@@ -32,7 +32,7 @@ function nextDate(value) {
   return new Date(Date.parse(`${value}T00:00:00.000Z`) + 86400000).toISOString().slice(0, 10);
 }
 
-function normalizeDays(input) {
+export function normalizeDays(input) {
   const source = Array.isArray(input) ? input : input?.days;
   if (!Array.isArray(source) || source.length === 0 || source.length > MAX_CALENDAR_DAYS) {
     throw new RangeError(`Calendar import requires 1 to ${MAX_CALENDAR_DAYS} daily rows`);

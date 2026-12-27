@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 import { initializeEconomy } from '../src/sandbox/server/initialization.js';
@@ -73,4 +75,16 @@ test('official NYCPS 2026-27 dataset imports with provenance, replay protection,
   const afterExams = await processResidentAssignments({ db, seasonId: 'season-1', nowUtc: '2027-02-01T12:00:00.000Z' });
   assert.equal(afterExams.transitioned, 1, JSON.stringify(afterExams));
   assert.equal(await db.get('SELECT status FROM resident_assignments WHERE id = ?', [assignment.assignmentId]).status, 'completed');
+});
+
+test('NYC calendar CLI validates the checked-in dataset without credentials', () => {
+  const script = fileURLToPath(new URL('../scripts/import-nyc-calendar.mjs', import.meta.url));
+  const datasetPath = fileURLToPath(new URL('../data/nycps-2026-27-calendar.json', import.meta.url));
+  const output = execFileSync(process.execPath, [script, '--validate-only', '--dataset', datasetPath], { encoding: 'utf8' });
+  const summary = JSON.parse(output);
+  assert.equal(summary.academicYear, '2026-27');
+  assert.equal(summary.rowCount, 292);
+  assert.equal(summary.sessionDays, 177);
+  assert.equal(summary.examDays, 13);
+  assert.equal(summary.timeZone, 'America/New_York');
 });

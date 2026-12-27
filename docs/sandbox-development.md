@@ -114,6 +114,35 @@ opt-in, and a client-supplied identity header never grants production access.
 Do not use these identities to bypass real authentication or to seed real
 member accounts.
 
+## NYC calendar dataset and health check
+
+The official NYC Public Schools 2026–27 dataset is checked in at
+`data/nycps-2026-27-calendar.json`. Validate it without credentials or a
+network request:
+
+```sh
+node scripts/import-nyc-calendar.mjs --validate-only
+```
+
+To import it through a leadership-authenticated development API, provide the
+API origin and session cookie through environment variables (the cookie is not
+printed by the script):
+
+```sh
+export MHS_API_BASE_URL=http://127.0.0.1:5173
+export MHS_SESSION_COOKIE='sb_session=...'
+node scripts/import-nyc-calendar.mjs
+```
+
+The command uses the dataset's academic year, `America/New_York` time zone,
+explicit historical-import flag, and a stable idempotency key. Repeating the
+same import is safe; changing the payload with the same key is rejected. No
+remote D1 import has been performed by this documentation.
+
+The Worker also exposes an unauthenticated, no-store health check at
+`/api/sandbox/health`. It returns `200` only when the required database and
+ledger tables are present; otherwise it returns a non-sensitive `503` response.
+
 ## Migrations and scheduled processing
 
 Migrations `0001` through `0013` were applied to the dedicated remote
