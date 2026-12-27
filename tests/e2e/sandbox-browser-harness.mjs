@@ -56,9 +56,12 @@ function loadWorkerModules() {
       export default {
         async fetch(request, env, ctx) {
           const url = new URL(request.url);
-          if (url.pathname === '/__e2e/outbox') {
+          if (url.pathname === '/__e2e/outbox' || url.pathname === '/__e2e/context') {
             if (request.headers.get('x-e2e-token') !== env.E2E_TOKEN) {
               return new Response('Not found', { status: 404 });
+            }
+            if (url.pathname === '/__e2e/context') {
+              return Response.json({ now: new Date().toISOString() });
             }
             return Response.json({ messages: outbox });
           }
@@ -400,8 +403,14 @@ export async function createSandboxBrowserHarness(t) {
   const d1 = await mf.getD1Database('DB');
   await applyMigrations(d1);
   const db = createD1Db(d1);
-  const now = new Date().toISOString();
+  const contextResponse = await mf.dispatchFetch(`${appServer.baseUrl}/__e2e/context`, {
+    headers: { 'x-e2e-token': outboxToken }
+  });
+  if (!contextResponse.ok) throw new Error(`Test Worker context returned ${contextResponse.status}`);
+  const workerContext = await contextResponse.json();
+  const now = workerContext.now ?? new Date().toISOString();
   const seeded = await seedEconomy(db, now);
+  console.log(`E2E calendar ${seeded.calendar.start} through ${seeded.calendar.end}; Worker now ${now}`);
   return {
     baseUrl: appServer.baseUrl,
     outboxToken,

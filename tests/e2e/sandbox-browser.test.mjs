@@ -66,8 +66,13 @@ test('real browser member journey persists the assigned resident financial life'
   page.on('requestfailed', (request) => {
     if (request.url().includes('/api/sandbox/')) console.log(`E2E request failed ${request.method()} ${request.url()} ${request.failure()?.errorText}`);
   });
-  page.on('response', (response) => {
-    if (response.url().includes('/api/sandbox/')) console.log(`E2E response ${response.status()} ${response.url()}`);
+  page.on('response', async (response) => {
+    if (!response.url().includes('/api/sandbox/')) return;
+    console.log(`E2E response ${response.status()} ${response.url()}`);
+    if (response.status() >= 400) {
+      const body = await response.text().catch(() => '<unavailable>');
+      console.log(`E2E error response ${response.status()} ${response.url()} ${body}`);
+    }
   });
   await installTurnstileBrowserDouble(page);
   console.log('E2E step: open registration');
