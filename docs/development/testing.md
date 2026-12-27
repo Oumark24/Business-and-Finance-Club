@@ -1,8 +1,36 @@
-# MHS ORBS isolated browser verification
+# MHS ORBS — Testing and Verification
+
+This document covers the repository's test commands, the isolated real-browser
+journey, and CI workflows. All verification described here is local or hosted
+CI evidence; it is **not** proof of a deployed Cloudflare Worker, live Cron,
+live email/Turnstile, or live external AI. See
+[`QA_CHECKLIST.md`](../../QA_CHECKLIST.md) for recorded results and
+[`blocker.md`](../../blocker.md) for unverified items.
+
+## Commands
+
+From `package.json` (Node.js `^22.12.0 || >=24`, `npm ci`):
+
+| Command | What it checks |
+|---|---|
+| `npm test` | `node --test --test-concurrency=1 tests/*.test.mjs` — all unit/integration/API/migration/local-`workerd` and Chromium browser suites, sequential to avoid DevTools contention |
+| `npm run test:e2e` | `node --test --test-concurrency=1 tests/e2e/*.test.mjs` — isolated real-browser MHS ORBS journey |
+| `npm run verify:build` | Legacy Pages `dist/` build plus `scripts/check-build-artifact.mjs` (base `/Business-and-Finance-Club/`) |
+| `npm run build:cloudflare` | Unified Cloudflare default-mode build |
+| `npm run build:cloudflare:staging` | Unified Cloudflare staging-mode build (requires `SANDBOX_STAGING_*` variables) |
+| `npm run build:cloudflare:production` | Unified Cloudflare production-mode build (requires `SANDBOX_PRODUCTION_*` variables) |
+| `npm run check:sandbox-artifact` | Validates the unified Cloudflare artifact (base `/`, separate from `dist/`, no backend connector references) |
+| `npm run dev:migrate:local` | Local-only Miniflare D1 migration helper (not a test) |
+| `npm run benchmark:passwords` / `npm run benchmark:passwords:worker` | Local PBKDF2 timing benchmarks (not deployed-plan CPU proof) |
+
+Build commands never deploy or apply remote migrations.
+
+## Isolated browser verification
 
 `npm run test:e2e` runs the real MHS ORBS browser journey against an isolated,
 non-production application instance. It is intentionally separate from the
-unit/integration glob in `npm test`.
+unit/integration glob in `npm test` and requires Chromium via
+`npx playwright install --with-deps chromium`.
 
 ## What runs
 
@@ -60,6 +88,16 @@ npm run test:e2e
 The `browser` job in `.github/workflows/startover.yml` performs the same steps
 on GitHub-hosted Ubuntu and uploads failure artifacts when available. A green
 unit suite alone is not evidence that this browser journey passed.
+
+## GitHub Actions
+
+| Workflow | Trigger (on `main` currently) | Actions |
+|---|---|---|
+| `.github/workflows/startover.yml` | Push/PR to `Startover`, `vibe/mhs-orbs-unified`, and (after PR #5) `main`; `workflow_dispatch` | `npm test`, `npm run verify:build`, `npm run build:cloudflare`, `npm run check:sandbox-artifact`, staging-mode Cloudflare build with placeholder variables, artifact check, and Chromium `npm run test:e2e`. **Checks only; no deployment.** |
+| `.github/workflows/static.yml` | Push to `main`; `workflow_dispatch` | `npm test`, `npm run verify:build`, and publish **legacy browser-local `dist/`** to GitHub Pages. **Not the unified MHS ORBS deployment.** |
+
+No GitHub Actions workflow currently deploys MHS ORBS to Cloudflare staging or
+production. See [`docs/deployment/environments.md`](../deployment/environments.md).
 
 ## Boundaries
 
