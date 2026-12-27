@@ -65,25 +65,34 @@
   async function loadOverview() {
     loading = true;
     error = null;
-    try {
-      const [financesResult, pulseResult, ledgerResult, venturesResult, notificationsResult] = await Promise.all([
-        sandboxFetch('/api/sandbox/finances?owner=active', identity),
-        sandboxFetch('/api/sandbox/economy/pulse', identity),
-        sandboxFetch('/api/sandbox/finances/ledger?owner=active', identity),
-        sandboxFetch('/api/sandbox/ventures', identity),
-        sandboxFetch('/api/sandbox/notifications', identity)
-      ]);
-      finances = financesResult;
-      pulse = pulseResult;
-      ledger = ledgerResult;
-      ventures = venturesResult.ventures;
-      notifications = notificationsResult.notifications ?? [];
-      unreadCount = notificationsResult.unreadCount ?? 0;
-    } catch (cause) {
-      error = errorMessage(cause);
-    } finally {
-      loading = false;
+    notificationError = '';
+    const results = await Promise.allSettled([
+      sandboxFetch('/api/sandbox/finances?owner=active', identity),
+      sandboxFetch('/api/sandbox/economy/pulse', identity),
+      sandboxFetch('/api/sandbox/finances/ledger?owner=active', identity),
+      sandboxFetch('/api/sandbox/ventures', identity),
+      sandboxFetch('/api/sandbox/notifications', identity)
+    ]);
+    const [financesResult, pulseResult, ledgerResult, venturesResult, notificationsResult] = results;
+    const failures = [];
+    if (financesResult.status === 'fulfilled') finances = financesResult.value;
+    else failures.push(`Financial summary: ${errorMessage(financesResult.reason)}`);
+    if (pulseResult.status === 'fulfilled') pulse = pulseResult.value;
+    else failures.push(`Economy pulse: ${errorMessage(pulseResult.reason)}`);
+    if (ledgerResult.status === 'fulfilled') ledger = ledgerResult.value;
+    else failures.push(`Transaction history: ${errorMessage(ledgerResult.reason)}`);
+    if (venturesResult.status === 'fulfilled') ventures = venturesResult.value.ventures;
+    else failures.push(`Businesses: ${errorMessage(venturesResult.reason)}`);
+    if (notificationsResult.status === 'fulfilled') {
+      notifications = notificationsResult.value.notifications ?? [];
+      unreadCount = notificationsResult.value.unreadCount ?? 0;
+    } else failures.push(`Notifications: ${errorMessage(notificationsResult.reason)}`);
+    if (financesResult.status === 'rejected' && ledgerResult.status === 'rejected') {
+      error = failures.join(' · ');
+    } else if (failures.length > 0) {
+      notificationError = failures.join(' · ');
     }
+    loading = false;
   }
 
   async function markRead(notification) {
@@ -117,28 +126,39 @@
     <button type="button" onclick={loadOverview}>Try again</button>
   {:else}
     <section class="mh-balance" aria-label="Your cash">
-      <p class="mh-balance__label">Your cash</p>
-      <p class="mh-balance__value amount">{formatOrbs(finances?.availableCash ?? 0)}</p>
-      <p class="mh-balance__caption">Available cash · derived from the immutable ledger</p>
-      <dl class="mh-kpi-grid">
-        <div class="mh-kpi">
-          <dt class="mh-kpi__label">Net worth</dt>
-          <dd class="mh-kpi__value amount">{formatOrbs(finances?.netWorth ?? 0)}</dd>
-        </div>
-        <div class="mh-kpi">
-          <dt class="mh-kpi__label">Today’s inflows</dt>
-          <dd class="mh-kpi__value amount">{formatOrbs(dailyTotals.receipts)}</dd>
-        </div>
-        <div class="mh-kpi">
-          <dt class="mh-kpi__label">Today’s outflows</dt>
-          <dd class="mh-kpi__value amount">{formatOrbs(dailyTotals.payments)}</dd>
-        </div>
-      </dl>
+      {#if finances}
+        <p class="mh-balance__label">Your cash</p>
+        <p class="mh-balance__value amount">{formatOrbs(finances.availableCash)}</p>
+        <p class="mh-balance__caption">Available cash · derived from the immutable ledger</p>
+        <dl class="mh-kpi-grid">
+          <div class="mh-kpi">
+            <dt class="mh-kpi__label">Net worth</dt>
+            <dd class="mh-kpi__value amount">{formatOrbs(finances.netWorth)}</dd>
+          </div>
+        </dl>
+      {:else}
+        <p role="alert">Financial summary unavailable.</p>
+      {/if}
+      {#if ledger}
+        <dl class="mh-kpi-grid">
+          <div class="mh-kpi">
+            <dt class="mh-kpi__label">Today’s inflows</dt>
+            <dd class="mh-kpi__value amount">{formatOrbs(dailyTotals.receipts)}</dd>
+          </div>
+          <div class="mh-kpi">
+            <dt class="mh-kpi__label">Today’s outflows</dt>
+            <dd class="mh-kpi__value amount">{formatOrbs(dailyTotals.payments)}</dd>
+          </div>
+        </dl>
+      {:else}
+        <p role="alert">Daily cash flow unavailable.</p>
+      {/if}
     </section>
+
+    {#if notificationError}<p role="alert">{notificationError}</p>{/if}
 
     {#if unreadNotifications.length > 0}
       <section class="panel notice" aria-labelledby="attention-heading">
-        {#if notificationError}<p role="alert">{notificationError}</p>{/if}
         <h3 id="attention-heading">Needs your attention {unreadCount > unreadNotifications.length ? `(${unreadCount})` : ''}</h3>
         <ul>
           {#each unreadNotifications as notification (notification.notificationId)}
@@ -171,7 +191,9 @@
 
     <div class="panel notice" role="note">
       <h3>Recent transactions</h3>
-      {#if recentEntries.length === 0}
+      {#if !ledger}
+        <p role="alert">Transaction history unavailable.</p>
+      {:else if recentEntries.length === 0}
         <p role="status">No transactions yet. Complete onboarding to receive starting Orbs.</p>
       {:else}
         <ul>

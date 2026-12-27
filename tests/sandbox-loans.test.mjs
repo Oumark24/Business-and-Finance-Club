@@ -38,6 +38,63 @@ async function fundMember(db, memberId, amount, key) {
       { accountId: treasury.id, description: 'Treasury payment', debit: 0, credit: amount }
     ]
   });
+  return `entry:${key}`;
+}
+
+async function fundMemberIncome(db, memberId, amount, key) {
+  const treasury = await db.get("SELECT * FROM accounts WHERE season_id = 'season-1' AND owner_type = 'city' AND code = 'treasury-cash'");
+  const base = { seasonId: 'season-1', ownerType: 'member', ownerId: memberId };
+  const cash = await ensureAccount(db, {
+    ...base, code: 'member-cash', name: 'Member Cash', category: 'asset', statementGroup: 'cash'
+  });
+  const income = await ensureAccount(db, {
+    ...base, code: 'income', name: 'Member Income', category: 'revenue', statementGroup: 'revenue'
+  });
+  const cityExpense = await ensureAccount(db, {
+    seasonId: 'season-1', ownerType: 'city', ownerId: treasury.owner_id, code: 'operating-expenses',
+    name: 'City Operating Expenses', category: 'expense', statementGroup: 'operating'
+  });
+  await postJournalEntry(db, {
+    id: `entry:${key}`, seasonId: 'season-1', idempotencyKey: key, memo: `Temporary income for ${memberId}`, occurredAt: T0,
+    lines: [
+      { accountId: cash.id, description: 'Income receipt', debit: amount, credit: 0 },
+      { accountId: income.id, description: 'Income earned', debit: 0, credit: amount },
+      { accountId: cityExpense.id, description: 'City income funding', debit: amount, credit: 0 },
+      { accountId: treasury.id, description: 'Treasury income payment', debit: 0, credit: amount }
+    ]
+  });
+  return `entry:${key}`;
+}
+
+async function reverseJournalEntry(db, entryId, key) {
+  const original = await db.get('SELECT * FROM journal_entries WHERE id = ?', [entryId]);
+  const lines = await db.all('SELECT account_id AS accountId, description, debit, credit FROM journal_lines WHERE entry_id = ? ORDER BY id', [entryId]);
+  await postJournalEntry(db, {
+    id: `entry:${key}:reversal`, seasonId: original.season_id, idempotencyKey: `${key}:reversal`,
+    memo: `Reverse temporary fixture entry ${entryId}`, occurredAt: T0, reversesEntryId: entryId,
+    lines: lines.map((line) => ({
+      accountId: line.accountId, description: line.description, debit: line.credit, credit: line.debit
+    }))
+  });
+}
+
+async function moveCashToSavings(db, memberId, amount, key) {
+  const cash = await db.get(
+    "SELECT id FROM accounts WHERE season_id = 'season-1' AND owner_type = 'member' AND owner_id = ? AND code = 'member-cash'",
+    [memberId]
+  );
+  const savings = await ensureAccount(db, {
+    seasonId: 'season-1', ownerType: 'member', ownerId: memberId, code: 'savings-cash',
+    name: 'Savings Cash', category: 'asset', statementGroup: 'savings'
+  });
+  await postJournalEntry(db, {
+    id: `entry:${key}`, seasonId: 'season-1', idempotencyKey: key, memo: 'Move cash to savings', occurredAt: T0,
+    lines: [
+      { accountId: savings.id, description: 'Savings deposit', debit: amount, credit: 0 },
+      { accountId: cash.id, description: 'Cash moved to savings', debit: 0, credit: amount }
+    ]
+  });
+  return `entry:${key}`;
 }
 
 async function fundVenture(db, ventureId, amount, key) {
@@ -65,7 +122,7 @@ async function fixture(t, { livingCost = 0, monetaryPolicy = {} } = {}) {
   t.after(() => db.sqlite.close());
   await initializeEconomy({
     db, seasonId: 'season-1', openingSupply: 1000,
-    paths: { earner: { ...zeroPath, livingCost } }, baselineDemandEnabled: false,
+    paths: { earner: { ...zeroPath, livingCost } }, baselineDemandEnabled: true,
     monetaryPolicy, nowUtc: T0
   });
   db.sqlite.exec(`
@@ -103,22 +160,30 @@ function balance(db, ownerType, ownerId, code) {
     : row.credit_total - row.debit_total;
 }
 
-async function applyAndApprove(call, { principal = 100, key = 'loan-1' } = {}) {
-  const applied = await call('/api/sandbox/loans/applications', ADA, {
-    method: 'POST', body: { borrowerType: 'resident', principal, rateType: 'fixed', termDays: 90, idempotencyKey: key }
-  });
-  assert.equal(applied.status, 201, JSON.stringify(applied.body));
-  assert.equal(applied.body.status, 'pending');
-  const approved = await call(`/api/sandbox/loans/applications/${applied.body.loanId}/review`, STEWARD, {
-    method: 'POST', body: { decision: 'approve' }
-  });
-  assert.equal(approved.status, 200, JSON.stringify(approved.body));
-  return { applied, approved };
+async function applyAndApprove(call, { principal = 100, key = 'loan-1', db = null } = {}) {
+  // These legacy member-scoped fixtures intentionally use a zero-income path
+  // for scheduler assertions. Temporarily record income for application and
+  // approval, then reverse that exact journal entry before scheduled events.
+  const incomeEntryId = db ? await fundMemberIncome(db, ADA, 50000, `${key}:capacity`) : null;
+  try {
+    const applied = await call('/api/sandbox/loans/applications', ADA, {
+      method: 'POST', body: { borrowerType: 'resident', principal, rateType: 'fixed', termDays: 90, idempotencyKey: key }
+    });
+    assert.equal(applied.status, 201, JSON.stringify(applied.body));
+    assert.equal(applied.body.status, 'pending');
+    const approved = await call(`/api/sandbox/loans/applications/${applied.body.loanId}/review`, STEWARD, {
+      method: 'POST', body: { decision: 'approve' }
+    });
+    assert.equal(approved.status, 200, JSON.stringify(approved.body));
+    return { applied, approved };
+  } finally {
+    if (incomeEntryId) await reverseJournalEntry(db, incomeEntryId, `${key}:capacity`);
+  }
 }
 
 test('resident loan origination, additional payment, early payoff, and supply records reconcile', async (t) => {
   const { db, call } = await fixture(t);
-  const { applied, approved } = await applyAndApprove(call);
+  const { applied, approved } = await applyAndApprove(call, { db });
   const loanId = applied.body.loanId;
   assert.equal(approved.body.status, 'active');
   assert.equal(approved.body.principal, 10000);
@@ -159,7 +224,7 @@ test('resident loan origination, additional payment, early payoff, and supply re
 
 test('essential living expenses precede scheduled loan payments and overdue retries are idempotent', async (t) => {
   const { db, call } = await fixture(t, { livingCost: 90 });
-  const { applied } = await applyAndApprove(call, { key: 'loan-priority' });
+  const { applied } = await applyAndApprove(call, { key: 'loan-priority', db });
   const loanId = applied.body.loanId;
   db.sqlite.exec(`UPDATE loans SET next_payment_day = 1 WHERE id = '${loanId}'`);
   const nowUtc = new Date(Date.parse(T0) + 7 * 60 * 60 * 1000).toISOString();
@@ -301,7 +366,7 @@ test('automatic monetary policy records a safeguarded action once and replays wi
 
 test('refinancing atomically replaces principal, preserves history, and reconciles supply', async (t) => {
   const { db, call } = await fixture(t);
-  const { applied } = await applyAndApprove(call, { principal: 1000, key: 'refi-original' });
+  const { applied } = await applyAndApprove(call, { principal: 1000, key: 'refi-original', db });
   const oldLoanId = applied.body.loanId;
   const nowUtc = '2026-12-19T07:00:00.000Z';
   const tick = await runScheduledTick({ db, nowUtc, maxDaysPerTick: 1 });
@@ -324,6 +389,7 @@ test('refinancing atomically replaces principal, preserves history, and reconcil
   });
   assert.equal(denied.status, 403);
 
+  const incomeEntryId = await fundMemberIncome(db, ADA, 50000, 'refi-capacity');
   const journalCount = db.get('SELECT COUNT(*) AS n FROM journal_entries').n;
   const approved = await call(`/api/sandbox/loans/applications/${newLoanId}/review`, STEWARD, {
     method: 'POST', body: { decision: 'approve' }
@@ -338,6 +404,8 @@ test('refinancing atomically replaces principal, preserves history, and reconcil
   assert.equal(payoff.principal_amount, 100000);
   assert.equal(payoff.interest_amount, 13);
   assert.equal(payoff.amount, 100013);
+  await reverseJournalEntry(db, incomeEntryId, 'refi-capacity');
+  const settledJournalCount = db.get('SELECT COUNT(*) AS n FROM journal_entries').n;
   assert.equal(balance(db, 'member', ADA, 'member-cash'), 99987);
   assert.equal(balance(db, 'member', ADA, 'loan-liability'), 100000);
   assert.equal((await getSupplyProjection(db, 'season-1')).reconciled, true);
@@ -349,12 +417,12 @@ test('refinancing atomically replaces principal, preserves history, and reconcil
     method: 'POST', body: { decision: 'approve' }
   });
   assert.equal(approvalReplay.status, 200);
-  assert.equal(db.get('SELECT COUNT(*) AS n FROM journal_entries').n, journalCount + 1);
+  assert.equal(db.get('SELECT COUNT(*) AS n FROM journal_entries').n, settledJournalCount);
 });
 
 test('small hardship reductions are automatic and change future scheduled principal', async (t) => {
   const { db, call } = await fixture(t);
-  const { applied } = await applyAndApprove(call, { principal: 100, key: 'hardship-small-loan' });
+  const { applied } = await applyAndApprove(call, { principal: 100, key: 'hardship-small-loan', db });
   const loanId = applied.body.loanId;
   db.sqlite.exec("UPDATE simulation_clock SET last_completed_day = 10 WHERE season_id = 'season-1'");
   const requested = await call(`/api/sandbox/loans/${loanId}/adjustments`, ADA, {
@@ -383,7 +451,7 @@ test('small hardship reductions are automatic and change future scheduled princi
 
 test('large hardship changes need leadership and pauses preserve debt and interest history', async (t) => {
   const { db, call } = await fixture(t);
-  const { applied } = await applyAndApprove(call, { principal: 100, key: 'hardship-major-loan' });
+  const { applied } = await applyAndApprove(call, { principal: 100, key: 'hardship-major-loan', db });
   const loanId = applied.body.loanId;
   db.sqlite.exec("UPDATE simulation_clock SET last_completed_day = 5 WHERE season_id = 'season-1'");
   const extended = await call(`/api/sandbox/loans/${loanId}/adjustments`, ADA, {
@@ -424,34 +492,17 @@ test('large hardship changes need leadership and pauses preserve debt and intere
 
 test('refinancing fails closed when accrued interest cannot be funded', async (t) => {
   const { db, call } = await fixture(t);
-  const { applied } = await applyAndApprove(call, { principal: 1000, key: 'refi-insufficient-loan' });
+  const { applied } = await applyAndApprove(call, { principal: 1000, key: 'refi-insufficient-loan', db });
   const oldLoanId = applied.body.loanId;
   const nowUtc = '2026-12-19T07:00:00.000Z';
   await runScheduledTick({ db, nowUtc, maxDaysPerTick: 1 });
-  const cash = db.get("SELECT id FROM accounts WHERE season_id = 'season-1' AND owner_type = 'member' AND owner_id = ? AND code = 'member-cash'", [ADA]);
-  const living = await ensureAccount(db, {
-    seasonId: 'season-1', ownerType: 'member', ownerId: ADA, code: 'living-expenses',
-    name: 'Living Expenses', category: 'expense', statementGroup: 'operating'
-  });
-  const treasury = db.get("SELECT * FROM accounts WHERE season_id = 'season-1' AND owner_type = 'city' AND code = 'treasury-cash'");
-  const cityIncome = await ensureAccount(db, {
-    seasonId: 'season-1', ownerType: 'city', ownerId: treasury.owner_id, code: 'income',
-    name: 'City Income', category: 'revenue', statementGroup: 'revenue'
-  });
-  await postJournalEntry(db, {
-    id: 'entry:refi-insufficient-drain', seasonId: 'season-1', idempotencyKey: 'refi-insufficient-drain',
-    memo: 'Drain cash before refinance', occurredAt: nowUtc,
-    lines: [
-      { accountId: living.id, description: 'Living expense', debit: 99990, credit: 0 },
-      { accountId: cash.id, description: 'Cash payment', debit: 0, credit: 99990 },
-      { accountId: treasury.id, description: 'Treasury receipt', debit: 99990, credit: 0 },
-      { accountId: cityIncome.id, description: 'City income', debit: 0, credit: 99990 }
-    ]
-  });
+  await moveCashToSavings(db, ADA, 99990, 'refi-insufficient-drain');
   const requested = await call(`/api/sandbox/loans/${oldLoanId}/refinance`, ADA, {
     method: 'POST', body: { rateType: 'fixed', termDays: 180, idempotencyKey: 'refi-insufficient-request' }
   });
   assert.equal(requested.status, 201, JSON.stringify(requested.body));
+  await fundMemberIncome(db, ADA, 50000, 'refi-insufficient-capacity');
+  await moveCashToSavings(db, ADA, 50000, 'refi-insufficient-savings');
   const journalCount = db.get('SELECT COUNT(*) AS n FROM journal_entries').n;
   const approved = await call(`/api/sandbox/loans/applications/${requested.body.loanId}/review`, STEWARD, {
     method: 'POST', body: { decision: 'approve' }

@@ -176,7 +176,7 @@ function ventureErrorResponse(error) {
   if (['invalid_employee', 'employee_already_active', 'venture_not_active', 'invalid_buyer', 'buyer_already_owner',
     'invalid_transfer_share', 'ownership_changed_after_request', 'closure_obligations_open',
     'closure_already_exists', 'closure_already_rejected', 'transfer_already_rejected',
-    'borrowing_limit_exceeded', 'loan_not_open', 'application_already_rejected',
+    'borrowing_limit_exceeded', 'repayment_unaffordable', 'loan_not_open', 'application_already_rejected',
     'refinance_already_requested', 'refinance_terms_changed', 'adjustment_already_rejected',
     'deposit_limit_exceeded', 'cash_request_already_rejected', 'goal_target_exceeded', 'goal_funds_protected',
     'insufficient_position', 'calendar_dates_must_be_future'].includes(error?.code)) {
@@ -1118,6 +1118,19 @@ async function handleSandboxApiRoutes(request, env, ctx) {
     } catch (error) {
       return ventureErrorResponse(error);
     }
+  }
+
+  if (path === '/api/sandbox/members/directory' && request.method === 'GET') {
+    if (membership?.status !== 'active') return json(FORBIDDEN, 403);
+    const members = await db.all(
+      `SELECT m.id, m.alias
+         FROM members m
+         JOIN memberships ms ON ms.member_id = m.id
+        WHERE ms.season_id = ? AND ms.status = 'active'
+        ORDER BY m.alias, m.id`,
+      [seasonId]
+    );
+    return json({ members, moneyScale });
   }
 
   if (path === '/api/sandbox/ventures' && request.method === 'GET') {

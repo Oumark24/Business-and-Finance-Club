@@ -35,7 +35,8 @@ const OPAQUE_EVIDENCE_KEYS = new Set([
   'snapshot', 'dayReview', 'detail', 'details', 'mismatches',
   'canonicalPayload', 'canonical_payload_json', 'snapshot_json',
   'day_review_snapshot_json', 'metadata_json', 'detail_json',
-  'details_json', 'mismatches_json', 'facts', 'factsJson', 'facts_json'
+  'details_json', 'mismatches_json', 'facts', 'factsJson', 'facts_json',
+  'repaymentAssessment', 'repayment_assessment_json'
 ]);
 
 function convertMoney(value, key, convert, skipOpaqueEvidence = false) {

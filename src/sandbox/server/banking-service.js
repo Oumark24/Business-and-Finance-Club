@@ -148,6 +148,8 @@ function cashRequestView(row) {
     requestId: row.id,
     seasonId: row.season_id,
     memberId: row.member_id,
+    memberAlias: row.member_alias ?? null,
+    subjectAlias: row.subject_alias ?? null,
     subjectResidentId: row.resident_id ?? null,
     requestType: row.request_type,
     amount: row.amount,
@@ -228,13 +230,22 @@ export async function requestMemberCash({
   return cashRequestView(await db.get('SELECT * FROM member_cash_requests WHERE id = ?', [requestId]));
 }
 
+async function cashRequestSelect(db) {
+  const hasBinding = await hasColumn(db, 'member_cash_requests', 'resident_id');
+  return `SELECT r.*, m.alias AS member_alias, ${hasBinding ? 'res.alias' : 'NULL'} AS subject_alias
+            FROM member_cash_requests r
+            LEFT JOIN members m ON m.id = r.member_id
+            ${hasBinding ? 'LEFT JOIN residents res ON res.id = r.resident_id' : ''}`;
+}
+
 export async function listMemberCashRequests({ db, actor, seasonId }) {
   await requireCashRequestTable(db);
   const membership = await cashRequestMembership(db, actor, seasonId);
   const leadership = LEADERSHIP_ROLES.has(membership.role);
+  const select = await cashRequestSelect(db);
   const rows = leadership
-    ? await db.all('SELECT * FROM member_cash_requests WHERE season_id = ? ORDER BY requested_at, id', [seasonId])
-    : await db.all('SELECT * FROM member_cash_requests WHERE season_id = ? AND member_id = ? ORDER BY requested_at, id', [seasonId, actor.id]);
+    ? await db.all(`${select} WHERE r.season_id = ? ORDER BY r.requested_at, r.id`, [seasonId])
+    : await db.all(`${select} WHERE r.season_id = ? AND r.member_id = ? ORDER BY r.requested_at, r.id`, [seasonId, actor.id]);
   return rows.map(cashRequestView);
 }
 

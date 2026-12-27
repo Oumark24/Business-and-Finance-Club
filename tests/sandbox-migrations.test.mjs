@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import test from 'node:test';
 
-import { createNodeSqliteDb } from './sandbox-test-db.mjs';
+import { createNodeSqliteDb, loadMigration } from './sandbox-test-db.mjs';
 
 test('all sandbox migrations apply in order on a fresh SQLite database', (t) => {
   const migrations = readdirSync(new URL('../migrations/', import.meta.url))
@@ -18,4 +18,29 @@ test('all sandbox migrations apply in order on a fresh SQLite database', (t) => 
   assert.ok(triggers.has('journal_entries_immutable_update'));
   assert.ok(triggers.has('onboarding_progress_review_immutable_update'));
   assert.ok(triggers.has('steward_actions_immutable_update'));
+});
+
+test('loan affordability migration preserves existing loan rows', (t) => {
+  const migrations = readdirSync(new URL('../migrations/', import.meta.url))
+    .filter((file) => file.endsWith('.sql') && file < '0042_sandbox_loan_affordability.sql')
+    .sort();
+  const db = createNodeSqliteDb({ migrations });
+  t.after(() => db.sqlite.close());
+  db.sqlite.exec(`
+    INSERT INTO seasons (id, name, status, opening_supply, created_at)
+      VALUES ('season-old', 'Existing Economy', 'active', 0, '2026-01-01T00:00:00.000Z');
+    INSERT INTO loans
+      (id, season_id, borrower_type, borrower_id, principal, rate_apr_bps, rate_type,
+       term_days, payment_interval_days, next_payment_day, last_payment_day, status,
+       idempotency_key, created_at)
+      VALUES ('loan-old', 'season-old', 'resident', 'member-old', 100, 500, 'fixed',
+              90, 30, 30, 0, 'pending', 'loan-old-key', '2026-01-01T00:00:00.000Z');
+  `);
+  db.sqlite.exec(loadMigration('0042_sandbox_loan_affordability.sql'));
+  const loan = db.get('SELECT * FROM loans WHERE id = ?', ['loan-old']);
+  assert.equal(loan.principal, 100);
+  assert.equal(loan.status, 'pending');
+  assert.equal(loan.repayment_eligible, null);
+  assert.equal(loan.repayment_assessment_json, null);
+  assert.equal(loan.repayment_assessed_at, null);
 });

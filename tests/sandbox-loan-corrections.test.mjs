@@ -7,6 +7,7 @@ import { initializeEconomy } from '../src/sandbox/server/initialization.js';
 import { postJournalEntry } from '../src/sandbox/server/ledger-service.js';
 import {
   applyForLoan,
+  assessLoanRepayment,
   processLoanDay,
   requestRefinancing,
   reviewLoanApplication
@@ -25,15 +26,17 @@ const migrations = readdirSync(new URL('../migrations/', import.meta.url))
   .sort();
 const zeroPath = { startingCash: 0, wage: 0, livingCost: 0, rent: 0, tax: 0 };
 
-async function fixture(t, { resident = false, maxResidentLoan = 1000 } = {}) {
+async function fixture(t, { resident = false, maxResidentLoan = 1000, wage = 100, baselineDemand = false } = {}) {
   const db = createNodeSqliteDb({ migrations });
   t.after(() => db.sqlite.close());
   await initializeEconomy({
     db,
     seasonId: SEASON,
     openingSupply: 10000,
-    paths: { earner: { ...zeroPath } },
-    baselineDemandEnabled: false,
+    // Loan fixtures need a real recurring income source; the borrowing-limit
+    // and repayment-priority assertions still exercise their original rules.
+    paths: { earner: { ...zeroPath, wage } },
+    baselineDemandEnabled: baselineDemand,
     maxResidentLoan,
     nowUtc: T0
   });
@@ -46,6 +49,7 @@ async function fixture(t, { resident = false, maxResidentLoan = 1000 } = {}) {
       ('correction-ada-membership', '${ADA}', '${SEASON}', 'member', 'active'),
       ('correction-grace-membership', '${GRACE}', '${SEASON}', 'member', 'active'),
       ('correction-steward-membership', '${STEWARD}', '${SEASON}', 'steward', 'active');
+    INSERT INTO member_paths (season_id, member_id, path) VALUES ('${SEASON}', '${ADA}', 'earner');
   `);
   if (resident) {
     db.sqlite.exec(`
@@ -326,4 +330,56 @@ test('approval rechecks venture closure and current ownership', async (t) => {
   await rejectsCode(review(db, leader, loanId), 'forbidden');
   assert.equal(db.get('SELECT status FROM loans WHERE id = ?', [loanId]).status, 'pending');
   assert.equal(originationCount(db, loanId), 0);
+});
+
+test('approval rejects a borrower without repayment capacity', async (t) => {
+  const { db, actor, leader } = await fixture(t, { wage: 0 });
+  const application = await apply(db, actor, 'unaffordable-resident-loan');
+  assert.equal(application.repaymentEligible, false);
+  assert.equal(application.repaymentAssessment.monthlyIncome, 0);
+  await rejectsCode(review(db, leader, application.loanId), 'repayment_unaffordable');
+  assert.equal(db.get('SELECT status FROM loans WHERE id = ?', [application.loanId]).status, 'pending');
+  assert.equal(originationCount(db, application.loanId), 0);
+});
+
+test('approval revalidates current income instead of trusting the application snapshot', async (t) => {
+  const { db, actor, leader } = await fixture(t);
+  const application = await apply(db, actor, 'revalidated-income-loan');
+  assert.equal(application.repaymentEligible, true);
+  db.sqlite.exec(`UPDATE member_paths SET path = 'operator' WHERE season_id = '${SEASON}' AND member_id = '${ADA}'`);
+  await rejectsCode(review(db, leader, application.loanId), 'repayment_unaffordable');
+  assert.equal(db.get('SELECT status FROM loans WHERE id = ?', [application.loanId]).status, 'pending');
+  db.sqlite.exec(`UPDATE member_paths SET path = 'earner' WHERE season_id = '${SEASON}' AND member_id = '${ADA}'`);
+  const approved = await review(db, leader, application.loanId);
+  assert.equal(approved.status, 'active');
+});
+
+test('business borrowing limit alone does not establish repayment ability', async (t) => {
+  const { db, actor, leader } = await fixture(t, { baselineDemand: false });
+  db.sqlite.exec(`
+    INSERT INTO ventures
+      (id, season_id, name, sector, borough, offer, price, unit_cost, operating_costs, status, created_at)
+    VALUES ('venture-one', '${SEASON}', 'Loan Venture', 'professional-services', 'queens',
+            'Advisory', 2000, 0, 0, 'active', '${T0}');
+    INSERT INTO venture_owners (venture_id, member_id, share) VALUES ('venture-one', '${ADA}', 100);
+  `);
+  const application = await apply(db, actor, 'unaffordable-business-loan', {
+    borrowerType: 'business', ventureId: 'venture-one', principal: 100
+  });
+  assert.equal(application.repaymentEligible, false);
+  await rejectsCode(review(db, leader, application.loanId), 'repayment_unaffordable');
+  assert.equal(originationCount(db, application.loanId), 0);
+});
+
+test('affordability rejects unsafe aggregate math instead of rounding it', async (t) => {
+  const { db } = await fixture(t);
+  const row = await db.get('SELECT * FROM policy_versions WHERE season_id = ?', [SEASON]);
+  const policy = { ...row, config: JSON.parse(row.config_json) };
+  await assert.rejects(
+    assessLoanRepayment({
+      db, seasonId: SEASON, borrowerType: 'resident', borrowerId: ADA,
+      principal: Number.MAX_SAFE_INTEGER, rateAprBps: 500, termDays: 90, policy
+    }),
+    /safe integer range/
+  );
 });

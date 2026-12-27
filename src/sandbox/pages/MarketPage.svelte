@@ -10,6 +10,8 @@
   let notice = $state('');
   let ventures = $state([]);
   let applications = $state([]);
+  let memberDirectory = $state([]);
+  let directoryError = $state('');
   let applicationBusy = $state('');
   let review = $state(null);
   let busy = $state(false);
@@ -45,16 +47,30 @@
 
   let selectedVenture = $derived(ventures.find((venture) => venture.id === selectedVentureId) ?? null);
 
+  function memberAlias(memberId) {
+    return memberDirectory.find((member) => member.id === memberId)?.alias ?? 'Unknown member';
+  }
+
   async function loadVentures() {
     loading = true;
     error = null;
+    directoryError = '';
     try {
-      const [body, applicationBody] = await Promise.all([
+      const [bodyResult, applicationResult, directoryResult] = await Promise.allSettled([
         sandboxFetch('/api/sandbox/ventures', identity),
-        sandboxFetch('/api/sandbox/ventures/applications', identity)
+        sandboxFetch('/api/sandbox/ventures/applications', identity),
+        sandboxFetch('/api/sandbox/members/directory', identity)
       ]);
-      ventures = body.ventures;
-      applications = applicationBody.applications;
+      if (bodyResult.status === 'rejected') throw bodyResult.reason;
+      if (applicationResult.status === 'rejected') throw applicationResult.reason;
+      ventures = bodyResult.value.ventures;
+      applications = applicationResult.value.applications;
+      if (directoryResult.status === 'fulfilled') {
+        memberDirectory = directoryResult.value.members ?? [];
+      } else {
+        memberDirectory = [];
+        directoryError = `Member aliases unavailable: ${errorMessage(directoryResult.reason)}`;
+      }
     } catch (cause) {
       error = errorMessage(cause);
     } finally {
@@ -490,6 +506,9 @@
   {#if notice}
     <p role="status">{notice}</p>
   {/if}
+  {#if directoryError}
+    <p role="alert">{directoryError}</p>
+  {/if}
 
   {#if review}
     <TransactionReview
@@ -665,7 +684,14 @@
           <h4 id="transfer-heading">Ownership transfers</h4>
           {#if selectedVenture.canOperate && selectedVenture.status === 'active'}
             <form onsubmit={submitTransfer} oninput={finishOperation} onchange={finishOperation}>
-              <label>Buyer member ID <input bind:value={transferForm.buyerId} required /></label>
+              <label>Buyer
+                <select bind:value={transferForm.buyerId} required>
+                  <option value="">Choose a member</option>
+                  {#each memberDirectory as member (member.id)}
+                    {#if member.id !== identity.id}<option value={member.id}>{member.alias}</option>{/if}
+                  {/each}
+                </select>
+              </label>
               <label>Share % <input type="number" min="1" max="100" step="1" bind:value={transferForm.transferredShare} required /></label>
               <label>Sale price (Orbs) <input type="number" min="0" step="0.01" bind:value={transferForm.amount} required /></label>
               <button type="submit" disabled={operationBusy}>Request transfer</button>
@@ -677,7 +703,7 @@
             <ul>
               {#each transfers as transfer (transfer.transferId)}
                 <li>
-                  {transfer.sellerId} → {transfer.buyerId}: {transfer.transferredShare}% for {formatOrbs(transfer.amount)} · {transfer.status}
+                  {memberAlias(transfer.sellerId)} → {memberAlias(transfer.buyerId)}: {transfer.transferredShare}% for {formatOrbs(transfer.amount)} · {transfer.status}
                   {#if transfer.status === 'pending' && ['steward', 'teacher', 'admin'].includes(identity.role)}
                     <button type="button" disabled={operationBusy} onclick={() => reviewTransfer(transfer, 'approve')}>Approve</button>
                     <button type="button" disabled={operationBusy} onclick={() => reviewTransfer(transfer, 'reject')}>Reject</button>
@@ -715,7 +741,14 @@
           </form>
           <form onsubmit={submitEmployee} oninput={finishOperation} onchange={finishOperation}>
             <h4>Hire or change wage</h4>
-            <label>Member ID <input bind:value={employeeMemberId} required /></label>
+            <label>Member
+              <select bind:value={employeeMemberId} required>
+                <option value="">Choose a member</option>
+                {#each memberDirectory as member (member.id)}
+                  <option value={member.id}>{member.alias}</option>
+                {/each}
+              </select>
+            </label>
             <label>Wage/day (Orbs) <input type="number" min="0.01" step="0.01" bind:value={employeeWage} required /></label>
             <button type="submit" disabled={operationBusy}>Save employee</button>
           </form>

@@ -80,8 +80,14 @@ function residentSubject(membership, actor, seasonId, assignment) {
 export async function resolveEconomicSubject(db, actor, seasonId, { legacyFallback = false } = {}) {
   const membership = await requireActiveMembership(db, actor, seasonId);
   if (!membership) throw subjectError('forbidden: active school membership required', 403, 'forbidden');
+  const season = await db.get('SELECT status FROM seasons WHERE id = ?', [seasonId]);
+  if (!season || season.status !== 'active') throw subjectError('forbidden: active school economy required', 403, 'forbidden');
   const assignment = await activeResidentAssignment(db, actor, seasonId);
-  if (assignment) return residentSubject(membership, actor, seasonId, assignment);
+  if (assignment) {
+    const resident = await db.get('SELECT status FROM residents WHERE id = ? AND season_id = ?', [assignment.resident_id, seasonId]);
+    if (resident?.status === 'active') return residentSubject(membership, actor, seasonId, assignment);
+    return null;
+  }
   // A member with assignment history must receive another resident rather
   // than reviving an old member wallet. Members with no assignment history
   // retain the pre-resident/legacy path used by older schemas and fixtures.

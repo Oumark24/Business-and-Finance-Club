@@ -12,6 +12,7 @@
 
   let loading = $state(true);
   let error = $state(null);
+  let sectionError = $state('');
   let ledger = $state(null);
   let finances = $state(null);
   let selectedEntryId = $state(null);
@@ -91,33 +92,43 @@
   async function loadLedger() {
     loading = true;
     error = null;
-    try {
-      const params = new URLSearchParams({ owner: 'active' });
-      if (periodFrom) params.set('from', new Date(periodFrom).toISOString());
-      if (periodTo) params.set('to', new Date(periodTo).toISOString());
-      const [ledgerResult, financesResult, loansResult, monetaryResult, cashRequestsResult] = await Promise.all([
-        sandboxFetch(`/api/sandbox/finances/ledger?${params}`, identity),
-        sandboxFetch('/api/sandbox/finances?owner=active', identity),
-        sandboxFetch('/api/sandbox/loans', identity),
-        sandboxFetch('/api/sandbox/economy/monetary-policy', identity),
-        sandboxFetch('/api/sandbox/finances/cash-requests', identity)
-      ]);
-      ledger = ledgerResult;
-      finances = financesResult;
-      loans = loansResult.loans;
+    sectionError = '';
+    const params = new URLSearchParams({ owner: 'active' });
+    if (periodFrom) params.set('from', new Date(periodFrom).toISOString());
+    if (periodTo) params.set('to', new Date(periodTo).toISOString());
+    const results = await Promise.allSettled([
+      sandboxFetch(`/api/sandbox/finances/ledger?${params}`, identity),
+      sandboxFetch('/api/sandbox/finances?owner=active', identity),
+      sandboxFetch('/api/sandbox/loans', identity),
+      sandboxFetch('/api/sandbox/economy/monetary-policy', identity),
+      sandboxFetch('/api/sandbox/finances/cash-requests', identity)
+    ]);
+    const [ledgerResult, financesResult, loansResult, monetaryResult, cashRequestsResult] = results;
+    const failures = [];
+    if (ledgerResult.status === 'fulfilled') ledger = ledgerResult.value;
+    if (financesResult.status === 'fulfilled') finances = financesResult.value;
+    else failures.push(`Account summary: ${errorMessage(financesResult.reason)}`);
+    if (loansResult.status === 'fulfilled') {
+      loans = loansResult.value.loans;
       for (const loan of loans) {
         if (loanPaymentAmounts[loan.loanId] === undefined) loanPaymentAmounts[loan.loanId] = 10;
       }
-      monetary = monetaryResult;
-      cashRequests = cashRequestsResult.requests ?? [];
+    } else loanError = errorMessage(loansResult.reason);
+    if (monetaryResult.status === 'fulfilled') monetary = monetaryResult.value;
+    else failures.push(`Monetary policy: ${errorMessage(monetaryResult.reason)}`);
+    if (cashRequestsResult.status === 'fulfilled') cashRequests = cashRequestsResult.value.requests ?? [];
+    else cashError = errorMessage(cashRequestsResult.reason);
+    if (ledgerResult.status === 'rejected') {
+      error = `Transaction history: ${errorMessage(ledgerResult.reason)}`;
+    } else if (failures.length > 0) {
+      sectionError = failures.join(' · ');
+    }
+    if (ledgerResult.status === 'fulfilled') {
       if (!fromAccountId && cashAccounts[0]) fromAccountId = cashAccounts[0].accountId;
       if (!toAccountId && assetAccounts[0]) toAccountId = assetAccounts[0].accountId;
       selectedEntryId = null;
-    } catch (cause) {
-      error = errorMessage(cause);
-    } finally {
-      loading = false;
     }
+    loading = false;
   }
 
   async function submitTransfer(event) {
@@ -334,6 +345,8 @@
     status="Private"
   />
 
+  {#if sectionError}<p role="alert">{sectionError}</p>{/if}
+
   {#if loading}
     <p role="status">Loading your finances…</p>
   {:else if error}
@@ -354,8 +367,12 @@
 
     <section class="panel" aria-labelledby="account-summary-heading">
       <h3 id="account-summary-heading">Accounts</h3>
-      <p>Available cash: <strong class="amount">{formatOrbs(finances?.availableCash ?? 0)}</strong></p>
-      <p>Net worth: <strong class="amount">{formatOrbs(finances?.netWorth ?? 0)}</strong></p>
+      {#if finances}
+        <p>Available cash: <strong class="amount">{formatOrbs(finances.availableCash)}</strong></p>
+        <p>Net worth: <strong class="amount">{formatOrbs(finances.netWorth)}</strong></p>
+      {:else}
+        <p role="alert">Account summary unavailable.</p>
+      {/if}
       <ul>
         {#each finances?.accounts ?? [] as account (account.accountId)}
           <li>{account.code} · {account.category} · <span class="amount">{formatOrbs(account.balance)}</span></li>
@@ -421,7 +438,7 @@
         <ul aria-label="Your simulated cash requests">
           {#each cashRequests as request (request.requestId)}
             <li>
-              {request.requestType} · {formatOrbs(request.amount)} · {request.status}
+              <strong>{request.subjectAlias ?? request.memberAlias ?? 'Member'}</strong> · {request.requestType} · {formatOrbs(request.amount)} · {request.status}
               {#if request.status === 'pending' && ['steward', 'teacher', 'admin'].includes(identity.role)}
                 <button type="button" disabled={cashBusy} onclick={() => reviewCashRequest(request, 'approve')}>Approve</button>
                 <button type="button" disabled={cashBusy} onclick={() => reviewCashRequest(request, 'reject')}>Reject</button>
@@ -466,6 +483,11 @@
               <strong>{loan.borrowerType} loan</strong> · {loan.status} ·
               {formatOrbs(loan.outstandingPrincipal ?? loan.principal)} outstanding ·
               {loan.rateAprBps / 100}% {loan.rateType} · next payment day {loan.nextPaymentDay}
+              {#if loan.repaymentAssessment}
+                <p class="loan-assessment">
+                  Application repayment assessment: {loan.repaymentEligible ? 'eligible' : 'insufficient current capacity'} · {loan.repaymentAssessment.basis}
+                </p>
+              {/if}
               {#if loan.status === 'pending' && ['steward', 'teacher', 'admin'].includes(identity.role)}
                 <button type="button" disabled={loanBusy} onclick={() => reviewLoan(loan, 'approve')}>Approve</button>
                 <button type="button" disabled={loanBusy} onclick={() => reviewLoan(loan, 'reject')}>Reject</button>

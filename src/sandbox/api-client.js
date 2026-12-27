@@ -51,6 +51,8 @@ export function errorMessage(cause) {
     request_failed: 'The request could not be completed. Please retry.',
     insufficient_cash: 'There are not enough available Orbs for this operation.',
     insufficient_funds: 'There are not enough available funds for this operation.',
+    repayment_unaffordable: 'The borrower’s current income, expenses, cash, and existing debt do not support this payment. Leadership must review a new assessment.',
+    borrowing_limit_exceeded: 'This loan would exceed the borrower’s approved borrowing limit.',
     idempotency_conflict: 'This operation was already submitted with different details. Review it before retrying.',
     schema_not_available: 'This feature requires a database update. Please contact club leadership.',
     rate_limited: 'Too many attempts. Please wait and try again.'
