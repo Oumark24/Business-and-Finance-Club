@@ -92,6 +92,15 @@ test('real browser member journey persists the assigned resident financial life'
   assert.equal(memberBeforeJoin.member.membershipStatus, 'none', 'registration must not auto-enroll');
 
   await page.locator('input[name="schoolCode"]').fill(E2E_SCHOOL_CODE);
+  const joinForm = page.locator('form').filter({ has: page.locator('input[name="schoolCode"]') });
+  const joinFormState = await joinForm.evaluate((form) => ({
+    valid: form.checkValidity(),
+    buttonDisabled: form.querySelector('button[type="submit"]')?.disabled,
+    value: form.querySelector('input[name="schoolCode"]')?.value,
+    inputValid: form.querySelector('input[name="schoolCode"]')?.checkValidity(),
+    pattern: form.querySelector('input[name="schoolCode"]')?.pattern
+  }));
+  assert.ok(joinFormState.valid && joinFormState.inputValid && !joinFormState.buttonDisabled, `Join form is not submittable: ${JSON.stringify(joinFormState)}`);
   const joinResponsePromise = page.waitForResponse((response) => response.url().includes('/api/sandbox/auth/join-school'));
   await page.getByRole('button', { name: 'Join school', exact: true }).click();
   const joinResponse = await joinResponsePromise;
