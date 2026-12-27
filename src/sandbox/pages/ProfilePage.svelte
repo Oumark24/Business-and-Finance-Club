@@ -20,6 +20,12 @@
   let residentNotice = $state('');
   let explanation = $state('');
 
+  function feedbackLabel(record) {
+    return record.provider === 'verified-record-rules'
+      ? 'Rules-based feedback (verified records)'
+      : `AI feedback (${record.provider})`;
+  }
+
   function errorMessage(cause) {
     const messages = {
       invalid_school_code: 'Enter a valid six- or seven-digit code for an active school.',
@@ -107,7 +113,7 @@
         body: { assignmentId: assignment.assignmentId, explanation }
       });
       explanation = '';
-      residentNotice = `Reflection saved. Feedback provider: ${result.record.provider}.`;
+      residentNotice = `Reflection saved. ${feedbackLabel(result.record)}.`;
       await loadResident();
     } catch (cause) {
       residentError = errorMessage(cause);
@@ -203,7 +209,7 @@
         {#each learningRecords as record (record.recordId)}
           <li>
             <strong>Your explanation:</strong> {record.memberExplanation}
-            <span>Feedback ({record.provider}): {record.aiFeedback}</span>
+            <span>{feedbackLabel(record)}: {record.aiFeedback}</span>
           </li>
         {/each}
       </ul>
