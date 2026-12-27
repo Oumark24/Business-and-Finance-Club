@@ -26,7 +26,7 @@
   </dl>
   <p class="review-note">Posting records immutable ledger entries. This cannot be undone except by a reversal.</p>
   <div class="review-actions">
-    <button type="button" class="btn-primary" onclick={confirm} aria-disabled={busy}>
+    <button type="button" class="btn-primary" onclick={confirm} disabled={busy}>
       {busy ? 'Posting…' : 'Confirm & post'}
     </button>
     <button type="button" onclick={onCancel} disabled={busy}>Cancel</button>

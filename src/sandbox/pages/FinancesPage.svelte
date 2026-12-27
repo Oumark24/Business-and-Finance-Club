@@ -1,15 +1,14 @@
 <script>
   import { onMount } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import { formatOrbs, sandboxFetch } from '../api-client.js';
+  import { errorMessage, formatOrbs, sandboxFetch } from '../api-client.js';
   import StatementTabs from '../features/finances/StatementTabs.svelte';
   import TransactionDetail from '../features/finances/TransactionDetail.svelte';
   import SavingsPanel from '../features/finances/SavingsPanel.svelte';
   import PortfolioPanel from '../features/finances/PortfolioPanel.svelte';
   import PageHeading from '../components/PageHeading.svelte';
 
-  let { identity, residentId = null } = $props();
-  let ownerId = $derived(residentId ?? identity.id);
+  let { identity } = $props();
 
   let loading = $state(true);
   let error = $state(null);
@@ -30,7 +29,7 @@
   let loanPrincipal = $state(100);
   let loanTermDays = $state(90);
   let loanRateType = $state('fixed');
-  let loanPaymentAmount = $state(10);
+  let loanPaymentAmounts = $state({});
   let loanBusy = $state(false);
   let loanNotice = $state('');
   let loanError = $state('');
@@ -93,12 +92,12 @@
     loading = true;
     error = null;
     try {
-      const params = new URLSearchParams({ owner: ownerId });
+      const params = new URLSearchParams({ owner: 'active' });
       if (periodFrom) params.set('from', new Date(periodFrom).toISOString());
       if (periodTo) params.set('to', new Date(periodTo).toISOString());
       const [ledgerResult, financesResult, loansResult, monetaryResult, cashRequestsResult] = await Promise.all([
         sandboxFetch(`/api/sandbox/finances/ledger?${params}`, identity),
-        sandboxFetch(`/api/sandbox/finances?owner=${encodeURIComponent(ownerId)}`, identity),
+        sandboxFetch('/api/sandbox/finances?owner=active', identity),
         sandboxFetch('/api/sandbox/loans', identity),
         sandboxFetch('/api/sandbox/economy/monetary-policy', identity),
         sandboxFetch('/api/sandbox/finances/cash-requests', identity)
@@ -106,13 +105,16 @@
       ledger = ledgerResult;
       finances = financesResult;
       loans = loansResult.loans;
+      for (const loan of loans) {
+        if (loanPaymentAmounts[loan.loanId] === undefined) loanPaymentAmounts[loan.loanId] = 10;
+      }
       monetary = monetaryResult;
       cashRequests = cashRequestsResult.requests ?? [];
       if (!fromAccountId && cashAccounts[0]) fromAccountId = cashAccounts[0].accountId;
       if (!toAccountId && assetAccounts[0]) toAccountId = assetAccounts[0].accountId;
       selectedEntryId = null;
     } catch (cause) {
-      error = cause.message;
+      error = errorMessage(cause);
     } finally {
       loading = false;
     }
@@ -139,7 +141,7 @@
       transferMemo = '';
       await loadLedger();
     } catch (cause) {
-      transferError = cause.message;
+      transferError = errorMessage(cause);
     } finally {
       transferring = false;
     }
@@ -165,7 +167,7 @@
       loanNotice = 'Loan application submitted for leadership review.';
       await loadLedger();
     } catch (cause) {
-      loanError = cause.message;
+      loanError = errorMessage(cause);
     } finally {
       loanBusy = false;
     }
@@ -177,14 +179,15 @@
     loanNotice = '';
     loanError = '';
     try {
+      const amount = Number(loanPaymentAmounts[loan.loanId] ?? 10);
       await sandboxFetch(`/api/sandbox/loans/${encodeURIComponent(loan.loanId)}/payments`, identity, {
         method: 'POST',
-        body: { amount: Number(loanPaymentAmount), idempotencyKey: crypto.randomUUID() }
+        body: { amount, idempotencyKey: crypto.randomUUID() }
       });
-      loanNotice = `Payment posted for ${formatOrbs(loanPaymentAmount)} Orbs.`;
+      loanNotice = `Payment posted for ${formatOrbs(amount)}.`;
       await loadLedger();
     } catch (cause) {
-      loanError = cause.message;
+      loanError = errorMessage(cause);
     } finally {
       loanBusy = false;
     }
@@ -201,7 +204,7 @@
       loanNotice = `Loan application ${decision === 'approve' ? 'approved' : 'rejected'}.`;
       await loadLedger();
     } catch (cause) {
-      loanError = cause.message;
+      loanError = errorMessage(cause);
     } finally {
       loanBusy = false;
     }
@@ -227,7 +230,7 @@
       cashRequestMemo = '';
       await loadLedger();
     } catch (cause) {
-      cashError = cause.message;
+      cashError = errorMessage(cause);
     } finally {
       cashBusy = false;
     }
@@ -245,7 +248,7 @@
       cashNotice = `Simulated cash request ${decision === 'approve' ? 'approved' : 'rejected'}.`;
       await loadLedger();
     } catch (cause) {
-      cashError = cause.message;
+      cashError = errorMessage(cause);
     } finally {
       cashBusy = false;
     }
@@ -264,7 +267,7 @@
       loanNotice = 'Refinancing request submitted for leadership review.';
       await loadLedger();
     } catch (cause) {
-      loanError = cause.message;
+      loanError = errorMessage(cause);
     } finally {
       loanBusy = false;
     }
@@ -289,7 +292,7 @@
       adjustmentReason = '';
       await loadLedger();
     } catch (cause) {
-      loanError = cause.message;
+      loanError = errorMessage(cause);
     } finally {
       loanBusy = false;
     }
@@ -307,7 +310,7 @@
       loanNotice = `Hardship adjustment ${decision === 'approve' ? 'approved' : 'rejected'}.`;
       await loadLedger();
     } catch (cause) {
-      loanError = cause.message;
+      loanError = errorMessage(cause);
     } finally {
       loanBusy = false;
     }
@@ -469,7 +472,7 @@
               {/if}
               {#if ['active', 'overdue', 'defaulted'].includes(loan.status)}
                 <form onsubmit={(event) => { event.preventDefault(); submitLoanPayment(loan); }}>
-                  <label>Additional payment (Orbs) <input type="number" min="0.01" step="0.01" bind:value={loanPaymentAmount} required /></label>
+                  <label>Additional payment (Orbs) <input type="number" min="0.01" step="0.01" bind:value={loanPaymentAmounts[loan.loanId]} required /></label>
                   <button type="submit" disabled={loanBusy}>Post payment</button>
                 </form>
                 <button type="button" disabled={loanBusy} onclick={() => requestRefinance(loan)}>Request refinancing</button>

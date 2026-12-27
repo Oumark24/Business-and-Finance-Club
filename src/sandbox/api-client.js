@@ -40,6 +40,24 @@ export function sandboxFetch(path, identity, { method = 'GET', body } = {}) {
   });
 }
 
+export function errorMessage(cause) {
+  const code = cause?.code ?? cause?.message;
+  const messages = {
+    resident_assignment_required: 'Your next resident assignment is pending. Home and finances will be available after the school-session assignment.',
+    owner_required: 'The server could not determine your active financial subject. Please reload and try again.',
+    forbidden: 'You do not have permission to access this record.',
+    onboarding_incomplete: 'Complete the required onboarding before continuing.',
+    database_unavailable: 'The financial service is temporarily unavailable. Please retry.',
+    request_failed: 'The request could not be completed. Please retry.',
+    insufficient_cash: 'There are not enough available Orbs for this operation.',
+    insufficient_funds: 'There are not enough available funds for this operation.',
+    idempotency_conflict: 'This operation was already submitted with different details. Review it before retrying.',
+    schema_not_available: 'This feature requires a database update. Please contact club leadership.',
+    rate_limited: 'Too many attempts. Please wait and try again.'
+  };
+  return messages[code] ?? cause?.message ?? 'The request could not be completed.';
+}
+
 export function formatOrbs(amount) {
   const numeric = Number(amount);
   if (!Number.isFinite(numeric)) return `${String(amount)} Orbs`;

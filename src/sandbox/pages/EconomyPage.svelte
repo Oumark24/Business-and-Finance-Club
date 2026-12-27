@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte';
-  import { formatOrbs, sandboxFetch } from '../api-client.js';
+  import { errorMessage, formatOrbs, sandboxFetch } from '../api-client.js';
   import PageHeading from '../components/PageHeading.svelte';
 
   let { identity } = $props();
@@ -8,16 +8,29 @@
   let loading = $state(true);
   let error = $state(null);
   let pulse = $state.raw(null);
+  let monetary = $state.raw(null);
+  let monetaryError = $state('');
 
-  onMount(async () => {
+  async function loadEconomy() {
+    loading = true;
+    error = null;
+    monetaryError = '';
     try {
-      pulse = await sandboxFetch('/api/sandbox/economy/pulse', identity);
+      const [pulseResult, monetaryResult] = await Promise.all([
+        sandboxFetch('/api/sandbox/economy/pulse', identity),
+        sandboxFetch('/api/sandbox/economy/monetary-policy', identity).catch((cause) => ({ providerError: errorMessage(cause) }))
+      ]);
+      pulse = pulseResult;
+      if (monetaryResult.providerError) monetaryError = monetaryResult.providerError;
+      else monetary = monetaryResult;
     } catch (cause) {
-      error = cause.message;
+      error = errorMessage(cause);
     } finally {
       loading = false;
     }
-  });
+  }
+
+  onMount(loadEconomy);
 </script>
 
 <section class="portal-page" aria-labelledby="economy-heading">
@@ -33,6 +46,7 @@
     <p role="status">Loading economy indicators…</p>
   {:else if error}
     <p role="alert">Could not load indicators: {error}</p>
+    <button type="button" onclick={loadEconomy}>Try again</button>
   {:else if pulse}
     <h3>Economy Pulse</h3>
     <p class="aggregate-note">
@@ -64,6 +78,32 @@
       <dt>Low-cash ventures <span class="scope-tag">snapshot</span></dt><dd>{pulse.lowCashVentures.count}</dd>
       <dt>Open arrears <span class="scope-tag">snapshot</span></dt><dd>{pulse.openArrears.count} ({formatOrbs(pulse.openArrears.totalAmount)})</dd>
     </dl>
+
+    <h3>Monetary policy <span class="scope-tag">server-verified observations</span></h3>
+    {#if monetary}
+      <dl class="pulse-grid panel">
+        <dt>Active policy version</dt><dd>{monetary.policy?.version ?? '—'}</dd>
+        <dt>Loan APR</dt><dd>{monetary.policy?.loanAprBps ?? '—'} bps</dd>
+        <dt>Price inflation</dt><dd>{monetary.metrics?.inflationBps === null || monetary.metrics?.inflationBps === undefined ? 'Unavailable — no price-index observation' : `${monetary.metrics.inflationBps} bps`}</dd>
+        <dt>Money-supply growth</dt><dd>{monetary.metrics?.moneySupplyGrowthBps === null || monetary.metrics?.moneySupplyGrowthBps === undefined ? 'Unavailable' : `${monetary.metrics.moneySupplyGrowthBps} bps`}</dd>
+        <dt>Price index</dt><dd>{monetary.metrics?.priceIndex?.valueBps ?? 'Unavailable'} {#if monetary.metrics?.priceIndex?.baselineValueBps !== null && monetary.metrics?.priceIndex?.baselineValueBps !== undefined}(baseline {monetary.metrics.priceIndex.baselineValueBps}){/if}</dd>
+        <dt>Activity growth</dt><dd>{monetary.metrics?.activityGrowthBps ?? 'Unavailable'}</dd>
+        <dt>Demand growth</dt><dd>{monetary.metrics?.demandGrowthBps ?? 'Unavailable'}</dd>
+      </dl>
+      <p class="aggregate-note">Price inflation and money-supply growth are separate measurements. A missing price index is reported as unavailable, never inferred from Orb issuance.</p>
+      {#if monetary.events?.length}
+        <h4>Recent monetary events</h4>
+        <ul>
+          {#each monetary.events as event (event.id)}
+            <li>Day {event.day}: {event.eventType} · {formatOrbs(event.amount)} · {event.status}</li>
+          {/each}
+        </ul>
+      {/if}
+    {:else if monetaryError}
+      <p role="alert">Monetary-policy observations could not be loaded: {monetaryError}</p>
+    {:else}
+      <p role="status">Monetary-policy observations are unavailable.</p>
+    {/if}
 
     <h3>Money flow <span class="scope-tag">period</span></h3>
     <ul>

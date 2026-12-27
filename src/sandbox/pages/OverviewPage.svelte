@@ -1,11 +1,10 @@
 <script>
   import { onMount } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
-  import { formatOrbs, sandboxFetch } from '../api-client.js';
+  import { errorMessage, formatOrbs, sandboxFetch } from '../api-client.js';
   import PageHeading from '../components/PageHeading.svelte';
 
-  let { identity, residentId = null } = $props();
-  let ownerId = $derived(residentId ?? identity.id);
+  let { identity } = $props();
 
   let loading = $state(true);
   let error = $state(null);
@@ -15,6 +14,7 @@
   let ventures = $state([]);
   let notifications = $state([]);
   let unreadCount = $state(0);
+  let notificationError = $state('');
 
   const timeZone = 'America/New_York';
   let cashAccountIds = $derived(new Set((ledger?.accounts ?? [])
@@ -67,9 +67,9 @@
     error = null;
     try {
       const [financesResult, pulseResult, ledgerResult, venturesResult, notificationsResult] = await Promise.all([
-        sandboxFetch(`/api/sandbox/finances?owner=${encodeURIComponent(ownerId)}`, identity),
+        sandboxFetch('/api/sandbox/finances?owner=active', identity),
         sandboxFetch('/api/sandbox/economy/pulse', identity),
-        sandboxFetch(`/api/sandbox/finances/ledger?owner=${encodeURIComponent(ownerId)}`, identity),
+        sandboxFetch('/api/sandbox/finances/ledger?owner=active', identity),
         sandboxFetch('/api/sandbox/ventures', identity),
         sandboxFetch('/api/sandbox/notifications', identity)
       ]);
@@ -80,20 +80,21 @@
       notifications = notificationsResult.notifications ?? [];
       unreadCount = notificationsResult.unreadCount ?? 0;
     } catch (cause) {
-      error = cause.message;
+      error = errorMessage(cause);
     } finally {
       loading = false;
     }
   }
 
   async function markRead(notification) {
+    notificationError = '';
     try {
       await sandboxFetch(`/api/sandbox/notifications/${encodeURIComponent(notification.notificationId)}/read`, identity, {
         method: 'POST', body: {}
       });
       await loadOverview();
     } catch (cause) {
-      error = cause.message;
+      notificationError = errorMessage(cause);
     }
   }
 
@@ -137,6 +138,7 @@
 
     {#if unreadNotifications.length > 0}
       <section class="panel notice" aria-labelledby="attention-heading">
+        {#if notificationError}<p role="alert">{notificationError}</p>{/if}
         <h3 id="attention-heading">Needs your attention {unreadCount > unreadNotifications.length ? `(${unreadCount})` : ''}</h3>
         <ul>
           {#each unreadNotifications as notification (notification.notificationId)}

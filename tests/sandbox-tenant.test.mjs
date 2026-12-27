@@ -19,7 +19,9 @@ const allMigrations = readdirSync(new URL('../migrations/', import.meta.url))
 
 function envFor(db) {
   return {
-    SANDBOX_RUNTIME: 'production',
+    SANDBOX_RUNTIME: 'development',
+    ENVIRONMENT: 'test',
+    SANDBOX_ALLOW_SYNTHETIC: 'false',
     SANDBOX_SEASON_ID: 'season-1',
     EMAIL_PROVIDER: 'test',
     EMAIL_OUTBOX: [],

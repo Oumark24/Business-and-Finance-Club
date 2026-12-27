@@ -123,6 +123,8 @@ test('generic recovery and resend responses do not reset their rate counters', a
 
 test('production ignores spoofed forwarding headers for IP limiting', async (t) => {
   const { env } = await createAuthContext(t);
+  env.SANDBOX_RUNTIME = 'production';
+  env.ENVIRONMENT = 'production';
   for (let index = 0; index < 20; index += 1) {
     const result = await callApi(env, '/api/sandbox/auth/login', {
       method: 'POST',

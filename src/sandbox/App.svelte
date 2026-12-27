@@ -442,7 +442,7 @@
       {:else if resolved.route === 'profile'}
         <ProfilePage identity={activeIdentity} onSchoolChanged={handleSchoolChanged} />
       {:else if resolved.route === 'finances'}
-        <FinancesPage identity={activeIdentity} residentId={onboarding.residentAssignment?.residentId ?? null} />
+        <FinancesPage identity={activeIdentity} />
       {:else if resolved.route === 'market'}
         <MarketPage identity={activeIdentity} />
       {:else if resolved.route === 'economy'}
@@ -456,7 +456,7 @@
       {:else if resolved.route === 'admin'}
         <AdminMembersPage identity={activeIdentity} />
       {:else}
-        <OverviewPage identity={activeIdentity} residentId={onboarding.residentAssignment?.residentId ?? null} />
+        <OverviewPage identity={activeIdentity} />
       {/if}
     </section>
   </main>

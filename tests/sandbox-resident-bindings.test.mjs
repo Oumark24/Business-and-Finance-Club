@@ -37,7 +37,7 @@ async function wageCount(db, residentId) {
   return (await db.get("SELECT COUNT(*) AS n FROM engine_events WHERE season_id = 'season-1' AND rule = 'wage' AND entity_id = ?", [residentId]))?.n ?? 0;
 }
 
-async function apiFinances(db, owner) {
+async function apiFinances(db, owner = 'active') {
   const response = await handleSandboxApi(new Request(`https://sandbox.local/api/sandbox/finances?owner=${encodeURIComponent(owner)}`, {
     headers: { 'x-sandbox-test-user': ADA }
   }), { DB: db, SANDBOX_SEASON_ID: 'season-1', SANDBOX_RUNTIME: 'test' }, {});
@@ -77,6 +77,7 @@ test('resident reassignment preserves every economic binding and scheduler conti
   assert.equal(ownFinances.status, 200, JSON.stringify(ownFinances.body));
   assert.equal(ownFinances.body.subjectResidentId, firstResident);
   assert.equal(ownFinances.body.availableCash, 11200);
+  assert.equal((await apiFinances(db)).status, 200, 'active selector resolves the assigned resident server-side');
   assert.equal((await apiFinances(db, ADA)).status, 403, 'member login ID is not a resident financial owner');
 
   await listSavings({ db, actor, seasonId: 'season-1' });
@@ -165,4 +166,9 @@ test('resident reassignment preserves every economic binding and scheduler conti
   assert.equal(replay.daysProcessed, 0, JSON.stringify(replay));
   assert.equal((await db.get('SELECT COUNT(*) AS n FROM journal_entries')).n, journalCount.n);
   assert.equal((await db.get('SELECT COUNT(*) AS n FROM engine_events')).n, eventCount.n);
+
+  db.sqlite.exec("UPDATE resident_assignments SET status = 'completed', ended_at = '2026-12-19T14:00:00.000Z' WHERE season_id = 'season-1' AND member_id = 'test-member-ada' AND status = 'active'");
+  const waiting = await apiFinances(db);
+  assert.equal(waiting.status, 409, JSON.stringify(waiting.body));
+  assert.equal(waiting.body.error, 'resident_assignment_required');
 });

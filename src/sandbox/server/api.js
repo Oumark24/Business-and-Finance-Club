@@ -60,7 +60,6 @@ import {
 } from './loan-service.js';
 import {
   assessLearning,
-  assignResident,
   createLearningReflection,
   getResidentAssignment,
   listLearningRecords
@@ -505,7 +504,7 @@ async function handleOnboardingRoute(request, env, actor, path) {
   }
 }
 
-export async function handleSandboxApi(request, env, ctx) {
+async function handleSandboxApiRoutes(request, env, ctx) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
   let requestMoneyScale = 1;
@@ -695,18 +694,6 @@ export async function handleSandboxApi(request, env, ctx) {
     }
   }
 
-  if (path === '/api/sandbox/residents/assignments' && request.method === 'POST') {
-    try {
-      const body = await readJsonBody(request);
-      const assignment = await assignResident({
-        db, actor: authActor, seasonId, academicPeriodId: body.academicPeriodId ?? null
-      });
-      return json(withMoneyScale({ assignment, moneyScale }, moneyScale), 201);
-    } catch (error) {
-      return ventureErrorResponse(error);
-    }
-  }
-
   if (path === '/api/sandbox/residents/learning' && request.method === 'GET') {
     try {
       const records = await listLearningRecords({ db, actor: authActor, seasonId });
@@ -766,10 +753,12 @@ export async function handleSandboxApi(request, env, ctx) {
   }
 
   if (path === '/api/sandbox/finances' && request.method === 'GET') {
-    const owner = url.searchParams.get('owner');
-    if (!owner) return json({ error: 'owner_required' }, 400);
+    const requestedOwner = url.searchParams.get('owner');
+    if (!requestedOwner) return json({ error: 'owner_required' }, 400);
     const subject = await resolveEconomicSubject(env.DB, authActor, seasonId);
-    if (!subject || owner !== subject.ownerId) return json(FORBIDDEN, 403);
+    if (!subject) return json({ error: 'resident_assignment_required' }, 409);
+    const owner = requestedOwner === 'active' ? subject.ownerId : requestedOwner;
+    if (owner !== subject.ownerId) return json(FORBIDDEN, 403);
     const finances = await getOwnerFinances(env, owner, seasonId, subject);
     if (!finances) return json({ error: 'database_unavailable' }, 503);
     return json(finances);
@@ -916,10 +905,12 @@ export async function handleSandboxApi(request, env, ctx) {
   }
 
   if (path === '/api/sandbox/finances/ledger' && request.method === 'GET') {
-    const owner = url.searchParams.get('owner');
-    if (!owner) return json({ error: 'owner_required' }, 400);
+    const requestedOwner = url.searchParams.get('owner');
+    if (!requestedOwner) return json({ error: 'owner_required' }, 400);
     const subject = await resolveEconomicSubject(db, authActor, seasonId);
-    if (!subject || owner !== subject.ownerId) return json(FORBIDDEN, 403);
+    if (!subject) return json({ error: 'resident_assignment_required' }, 409);
+    const owner = requestedOwner === 'active' ? subject.ownerId : requestedOwner;
+    if (owner !== subject.ownerId) return json(FORBIDDEN, 403);
     const from = url.searchParams.get('from');
     const to = url.searchParams.get('to');
     if ((from && !Number.isFinite(Date.parse(from))) || (to && !Number.isFinite(Date.parse(to))) ||
@@ -1603,4 +1594,18 @@ export async function handleSandboxApi(request, env, ctx) {
   }
 
   return json({ error: 'not_found' }, 404);
+}
+
+export async function handleSandboxApi(request, env, ctx) {
+  try {
+    return await handleSandboxApiRoutes(request, env, ctx);
+  } catch (error) {
+    if (typeof error?.code === 'string' && Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599) {
+      return json({ error: error.code }, error.status);
+    }
+    if (error instanceof RangeError || error instanceof TypeError) {
+      return json({ error: 'validation_failed' }, 400);
+    }
+    return json({ error: 'request_failed' }, 500);
+  }
 }

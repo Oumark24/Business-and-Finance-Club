@@ -1,6 +1,6 @@
 <script>
   import { onMount, tick } from 'svelte';
-  import { formatOrbs, sandboxFetch } from '../api-client.js';
+  import { errorMessage, formatOrbs, sandboxFetch } from '../api-client.js';
   import TransactionReview from '../components/TransactionReview.svelte';
 
   let { identity } = $props();
@@ -56,7 +56,7 @@
       ventures = body.ventures;
       applications = applicationBody.applications;
     } catch (cause) {
-      error = cause.message;
+      error = errorMessage(cause);
     } finally {
       loading = false;
     }
@@ -109,7 +109,7 @@
       transfers = venture.canViewPrivate ? transferBody.transfers : [];
       closure = venture.canViewPrivate ? closureBody : null;
     } catch (cause) {
-      error = cause.message;
+      error = errorMessage(cause);
     }
   }
 
@@ -144,7 +144,7 @@
       await loadVentures();
       await loadSelectedOperations();
     } catch (cause) {
-      error = cause.message;
+      error = errorMessage(cause);
     } finally {
       operationBusy = false;
     }
@@ -171,7 +171,7 @@
       await loadVentures();
       await loadSelectedOperations();
     } catch (cause) {
-      error = cause.message;
+      error = errorMessage(cause);
     } finally {
       operationBusy = false;
     }
@@ -196,7 +196,7 @@
       const suffix = privateDetail ? '/private' : '';
       report = await sandboxFetch(`/api/sandbox/ventures/${encodeURIComponent(selectedVenture.id)}/reports${suffix}?quarter=${encodeURIComponent(quarter)}`, identity);
     } catch (cause) {
-      error = cause.message;
+      error = errorMessage(cause);
     } finally {
       reportBusy = false;
     }
@@ -223,7 +223,7 @@
       notice = 'Ownership transfer requested; leadership approval is required.';
       await loadSelectedOperations();
     } catch (cause) {
-      error = cause.message;
+      error = errorMessage(cause);
     } finally {
       operationBusy = false;
     }
@@ -240,7 +240,7 @@
       notice = `Ownership transfer ${decision === 'approve' ? 'approved' : 'rejected'}.`;
       await loadSelectedOperations();
     } catch (cause) {
-      error = cause.message;
+      error = errorMessage(cause);
     } finally {
       operationBusy = false;
     }
@@ -260,7 +260,7 @@
       await loadVentures();
       await loadSelectedOperations();
     } catch (cause) {
-      error = cause.message;
+      error = errorMessage(cause);
     } finally {
       operationBusy = false;
     }
@@ -278,7 +278,7 @@
       await loadVentures();
       await loadSelectedOperations();
     } catch (cause) {
-      error = cause.message;
+      error = errorMessage(cause);
     } finally {
       operationBusy = false;
     }
@@ -328,7 +328,7 @@
       // The review stays open with the same payload and idempotency key, so a
       // retry cannot silently post a different transaction. Return focus to
       // the review so keyboard users can retry or cancel.
-      error = cause.message;
+      error = errorMessage(cause);
       await tick();
       document.querySelector('.transaction-review')?.focus({ preventScroll: true });
     } finally {
@@ -372,7 +372,7 @@
       notice = `Application for ${createdName} submitted; it is pending leadership approval.`;
       await loadVentures();
     } catch (cause) {
-      error = cause.message;
+      error = errorMessage(cause);
     } finally {
       ventureBusy = false;
     }
@@ -391,7 +391,7 @@
       notice = `Application ${decision === 'approve' ? 'approved' : 'rejected'}: ${application.name}.`;
       await loadVentures();
     } catch (cause) {
-      error = cause.message;
+      error = errorMessage(cause);
     } finally {
       applicationBusy = '';
     }
@@ -420,7 +420,7 @@
       notice = `Ownership request ${decision === 'accept' ? 'accepted' : 'rejected'}.`;
       await loadVentures();
     } catch (cause) {
-      error = cause.message;
+      error = errorMessage(cause);
     } finally {
       busy = false;
     }
@@ -719,17 +719,21 @@
             <label>Wage/day (Orbs) <input type="number" min="0.01" step="0.01" bind:value={employeeWage} required /></label>
             <button type="submit" disabled={operationBusy}>Save employee</button>
           </form>
-          <form onsubmit={(event) => { event.preventDefault(); reviewInvestment(selectedVenture); }}>
-            <h4>Predefined investment</h4>
-            <label>Investment
-              <select bind:value={investmentKey}>
-                {#each investmentOptions as option (option.key)}
-                  <option value={option.key}>{option.name} — {formatOrbs(option.cost)}</option>
-                {/each}
-              </select>
-            </label>
-            <button type="submit">Review investment</button>
-          </form>
+          {#if investmentOptions.length === 0}
+            <p class="aggregate-note">No predefined investments are available for this business.</p>
+          {:else}
+            <form onsubmit={(event) => { event.preventDefault(); reviewInvestment(selectedVenture); }}>
+              <h4>Predefined investment</h4>
+              <label>Investment
+                <select bind:value={investmentKey}>
+                  {#each investmentOptions as option (option.key)}
+                    <option value={option.key}>{option.name} — {formatOrbs(option.cost)}</option>
+                  {/each}
+                </select>
+              </label>
+              <button type="submit" disabled={operationBusy}>Review investment</button>
+            </form>
+          {/if}
         </div>
       {/if}
 

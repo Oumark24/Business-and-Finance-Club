@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte';
-  import { formatOrbs, sandboxFetch } from '../api-client.js';
+  import { errorMessage as friendlyErrorMessage, formatOrbs, sandboxFetch } from '../api-client.js';
   import PageHeading from '../components/PageHeading.svelte';
 
   let { identity, onSchoolChanged } = $props();
@@ -30,7 +30,7 @@
       onboarding_incomplete: 'Complete the required onboarding before investigating a resident.',
       forbidden: 'Your school membership does not authorize this resident request.'
     };
-    return messages[cause.code] ?? cause.message ?? 'The request could not be completed.';
+    return messages[cause.code] ?? friendlyErrorMessage(cause);
   }
 
   async function joinSchool(event) {
@@ -92,23 +92,6 @@
       residentError = errorMessage(cause);
     } finally {
       residentLoading = false;
-    }
-  }
-
-  async function assignResident() {
-    if (residentBusy) return;
-    residentBusy = true;
-    residentError = '';
-    residentNotice = '';
-    try {
-      const result = await sandboxFetch('/api/sandbox/residents/assignments', identity, { method: 'POST', body: {} });
-      assignment = result.assignment;
-      residentNotice = 'A new resident assignment is active. The previous resident remains in the economy.';
-      await loadResident();
-    } catch (cause) {
-      residentError = errorMessage(cause);
-    } finally {
-      residentBusy = false;
     }
   }
 
@@ -204,12 +187,13 @@
         <button type="submit" disabled={residentBusy || explanation.trim().length === 0}>Save reflection</button>
       </form>
     {:else}
-      <p>No active resident assignment yet. Assign one to begin investigating a persistent resident.</p>
+      <p>No active resident assignment yet. Your resident is assigned through onboarding and the school-session calendar.</p>
     {/if}
-    <button type="button" onclick={assignResident} disabled={residentBusy}>
-      {residentBusy ? 'Working…' : assignment ? 'Assign a different resident' : 'Assign resident'}
-    </button>
-    <button type="button" onclick={requestAssessment} disabled={residentBusy}>Save learning assessment</button>
+    {#if assignment}
+      <button type="button" onclick={requestAssessment} disabled={residentBusy}>Save learning assessment</button>
+    {:else}
+      <p class="aggregate-note">An active resident assignment is required before saving a learning assessment.</p>
+    {/if}
     {#if residentError}<p class="auth-error" role="alert">{residentError}</p>{/if}
     {#if residentNotice}<p role="status">{residentNotice}</p>{/if}
 
