@@ -67,3 +67,36 @@ test('background household migration preserves an existing population and activa
   assert.equal((await db.get("SELECT COUNT(*) AS n FROM background_households WHERE season_id = 'season-old'")).n, 1);
   assert.equal((await db.get("SELECT COUNT(*) AS n FROM residents WHERE season_id = 'season-old' AND population_tier = 'background'")).n, 1);
 });
+
+test('calendar academic-period migration preserves upgraded rows and nullable provenance', (t) => {
+  const migrations = readdirSync(new URL('../migrations/', import.meta.url))
+    .filter((file) => file.endsWith('.sql') && file < '0044_sandbox_calendar_academic_periods.sql')
+    .sort();
+  const db = createNodeSqliteDb({ migrations });
+  t.after(() => db.sqlite.close());
+  db.sqlite.exec(`
+    INSERT INTO seasons (id, name, status, opening_supply, created_at)
+      VALUES ('season-old', 'Existing Economy', 'active', 0, '2026-01-01T00:00:00.000Z');
+    INSERT INTO schools (id, name, status, active_economy_id, created_at)
+      VALUES ('school:season-old', 'Existing School', 'active', 'season-old', '2026-01-01T00:00:00.000Z');
+    UPDATE seasons SET school_id = 'school:season-old' WHERE id = 'season-old';
+    INSERT INTO members (id, alias, created_at) VALUES ('member-old', 'Old Member', '2026-01-01T00:00:00.000Z');
+    INSERT INTO school_calendar_imports
+      (id, season_id, actor_id, source, start_date, end_date, row_count, idempotency_key, payload_json, created_at, academic_year, time_zone)
+      VALUES ('import-old', 'season-old', 'member-old', 'Official source', '2026-09-10', '2026-09-11', 2,
+              'import-old-key', '{"days":[]}', '2026-01-01T00:00:00.000Z', '2026-27', 'America/New_York');
+    INSERT INTO school_calendar_days (season_id, date, is_session, label, is_exam)
+      VALUES ('season-old', '2026-09-10', 1, 'Existing session', 0);
+  `);
+  const beforeImport = db.get("SELECT * FROM school_calendar_imports WHERE id = 'import-old'");
+  const beforeDay = db.get("SELECT * FROM school_calendar_days WHERE season_id = 'season-old' AND date = '2026-09-10'");
+  db.sqlite.exec(loadMigration('0044_sandbox_calendar_academic_periods.sql'));
+  const afterImport = db.get("SELECT * FROM school_calendar_imports WHERE id = 'import-old'");
+  const afterDay = db.get("SELECT * FROM school_calendar_days WHERE season_id = 'season-old' AND date = '2026-09-10'");
+  assert.equal(afterImport.source, beforeImport.source);
+  assert.equal(afterImport.payload_json, beforeImport.payload_json);
+  assert.equal(afterImport.academic_period_id, null);
+  assert.equal(afterDay.label, beforeDay.label);
+  assert.equal(afterDay.is_session, beforeDay.is_session);
+  assert.equal(afterDay.academic_period_id, null);
+});

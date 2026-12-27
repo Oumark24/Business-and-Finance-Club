@@ -10,6 +10,7 @@ import { createSavingsGoal, contributeToSavingsGoal, listSavings, moveSavingsFun
 import { applyForLoan, reviewLoanApplication } from '../src/sandbox/server/loan-service.js';
 import { createVenture, isVentureOwner } from '../src/sandbox/server/venture-service.js';
 import { createNodeSqliteDb } from './sandbox-test-db.mjs';
+import { provisionDefaultAcademicPeriods } from './sandbox-academic-fixtures.mjs';
 
 const T0 = '2026-12-19T00:00:00.000Z';
 const T1 = '2026-12-19T07:00:00.000Z';
@@ -62,6 +63,7 @@ test('resident reassignment preserves every economic binding and scheduler conti
       ('binding-ada-membership', '${ADA}', 'season-1', 'member', 'active', 'school:season-1'),
       ('binding-steward-membership', '${STEWARD}', 'season-1', 'steward', 'active', 'school:season-1');
   `);
+  provisionDefaultAcademicPeriods(db);
   const actor = { id: ADA, seasonId: 'season-1' };
   const leader = { id: STEWARD, seasonId: 'season-1' };
 

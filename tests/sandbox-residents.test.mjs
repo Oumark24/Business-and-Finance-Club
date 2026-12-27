@@ -17,6 +17,7 @@ import {
   processResidentAssignments
 } from '../src/sandbox/server/resident-service.js';
 import { createNodeSqliteDb } from './sandbox-test-db.mjs';
+import { provisionDefaultAcademicPeriods } from './sandbox-academic-fixtures.mjs';
 
 const T0 = '2026-12-19T00:00:00.000Z';
 const ADA = 'test-member-ada';
@@ -40,6 +41,7 @@ async function fixture(t, { path = zeroPath, openingSupply = 10000, demand = fal
       ('resident-m-grace', '${GRACE}', 'season-1', 'member', 'active', 'school:season-1'),
       ('resident-m-steward', '${STEWARD}', 'season-1', 'steward', 'active', 'school:season-1');
   `);
+  provisionDefaultAcademicPeriods(db);
   const env = { DB: db, SANDBOX_SEASON_ID: 'season-1', SANDBOX_RUNTIME: 'test' };
   async function call(path, user, { method = 'GET', body } = {}) {
     const response = await handleSandboxApi(new Request(`https://sandbox.local${path}`, {
@@ -156,7 +158,7 @@ test('school-session assignment transitions are persistent, different-resident, 
   const actor = { id: ADA, seasonId: 'season-1' };
   const first = await assignResident({ db, actor, seasonId: 'season-1', occurredAt: T0 });
   db.sqlite.exec(`UPDATE resident_assignments SET school_session_days = 1 WHERE id = '${first.assignmentId}'`);
-  const nowUtc = '2026-12-21T12:00:00.000Z';
+  const nowUtc = '2026-12-22T12:00:00.000Z';
   const transitioned = await processResidentAssignments({ db, seasonId: 'season-1', nowUtc });
   assert.equal(transitioned.transitioned, 1, JSON.stringify(transitioned));
   assert.deepEqual(transitioned.errors, []);
@@ -262,14 +264,10 @@ test('resident expense shortfalls are resident arrears and recover after real fu
 
 test('academic periods cap assignments at three and complete without a fourth resident', async (t) => {
   const { db } = await fixture(t);
-  db.sqlite.exec(`
-    INSERT INTO academic_periods (id, school_id, season_id, name, starts_on, ends_on, created_at)
-    VALUES ('period-2026', 'school:season-1', 'season-1', '2026 school year', '2026-09-01', '2026-12-31', '${T0}');
-  `);
   const actor = { id: ADA, seasonId: 'season-1' };
-  let assignment = await assignResident({ db, actor, seasonId: 'season-1', occurredAt: T0 });
+  let assignment = await assignResident({ db, actor, seasonId: 'season-1', occurredAt: '2026-12-21T12:00:00.000Z' });
   assert.equal(assignment.academicPeriodId, 'period-2026');
-  for (const [index, date] of ['2026-12-21T12:00:00.000Z', '2026-12-22T12:00:00.000Z', '2026-12-23T12:00:00.000Z'].entries()) {
+  for (const [index, date] of ['2026-12-22T12:00:00.000Z', '2026-12-23T12:00:00.000Z', '2026-12-24T12:00:00.000Z'].entries()) {
     db.sqlite.exec(`UPDATE resident_assignments SET school_session_days = 1 WHERE id = '${assignment.assignmentId}'`);
     const result = await processResidentAssignments({ db, seasonId: 'season-1', nowUtc: date });
     if (index < 2) {
@@ -291,11 +289,6 @@ test('academic periods cap assignments at three and complete without a fourth re
 
 test('period rollover preserves the old resident and starts the next academic period', async (t) => {
   const { db } = await fixture(t);
-  db.sqlite.exec(`
-    INSERT INTO academic_periods (id, school_id, season_id, name, starts_on, ends_on, created_at) VALUES
-      ('period-2026', 'school:season-1', 'season-1', '2026 school year', '2026-09-01', '2026-12-31', '${T0}'),
-      ('period-2027', 'school:season-1', 'season-1', '2027 school year', '2027-01-01', '2027-06-30', '${T0}');
-  `);
   const actor = { id: ADA, seasonId: 'season-1' };
   const first = await assignResident({ db, actor, seasonId: 'season-1', occurredAt: T0 });
   const oldResident = first.resident.residentId;

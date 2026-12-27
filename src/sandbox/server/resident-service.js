@@ -175,51 +175,55 @@ function dateOnly(value) {
   return new Date(`${value}T00:00:00.000Z`);
 }
 
-async function ensurePlanningCalendar(db, seasonId, assignedAt, academicPeriod = null) {
-  const start = academicPeriod?.starts_on
-    ? new Date(Math.max(Date.parse(assignedAt), Date.parse(`${academicPeriod.starts_on}T00:00:00.000Z`)))
-    : dateOnly(assignedAt.slice(0, 10));
-  // A school year needs room for weekends and breaks as well as 180 actual
-  // session days. Explicit academic-period end dates still bound the horizon.
-  const end = academicPeriod?.ends_on ? Date.parse(`${academicPeriod.ends_on}T23:59:59.999Z`) : start.getTime() + 365 * 86400000;
-  const startDate = new Date(start).toISOString().slice(0, 10);
-  const endDate = new Date(end).toISOString().slice(0, 10);
-  const existingRows = await db.all(
-    'SELECT date, is_session FROM school_calendar_days WHERE season_id = ? AND date >= ? AND date <= ?',
-    [seasonId, startDate, endDate]
-  );
-  const existingByDate = new Map(existingRows.map((row) => [row.date, row]));
-  const statements = [];
-  let cursor = new Date(start);
-  let added = 0;
-  while (added < 180 && cursor.getTime() <= end) {
-    const date = cursor.toISOString().slice(0, 10);
-    const day = cursor.getUTCDay();
-    const existing = existingByDate.get(date);
-    // Imported non-session weekdays must not consume the 180-session planning
-    // budget. Existing session rows, including any exam-day weekend sessions,
-    // count without being rewritten; only missing weekdays get baseline rows.
-    const isSession = existing ? existing.is_session === 1 : day !== 0 && day !== 6;
-    if (isSession) {
-      if (!existing) {
-        statements.push({
-          sql: `INSERT INTO school_calendar_days (season_id, date, is_session, label)
-                VALUES (?, ?, 1, 'NYC school-session planning baseline')
-                ON CONFLICT(season_id, date) DO NOTHING`,
-          params: [seasonId, date]
-        });
-      }
-      added += 1;
-    }
-    cursor = new Date(cursor.getTime() + 86400000);
+async function ensurePlanningCalendar(db, seasonId, assignedAt, academicPeriod) {
+  if (!academicPeriod?.id) {
+    throw operationError('an academic period is required before resident assignment', 409, 'academic_period_required');
   }
-  if (statements.length > 0) await db.batch(statements);
+  if (!academicPeriod.starts_on || !academicPeriod.ends_on) {
+    throw operationError('academic period boundaries are required before resident assignment', 409, 'academic_period_bounds_required');
+  }
+  const assignedDate = assignedAt.slice(0, 10);
+  if (assignedDate < academicPeriod.starts_on || assignedDate > academicPeriod.ends_on) {
+    throw operationError('resident assignment date is outside the academic period', 409, 'academic_period_date_mismatch');
+  }
+  const hasPeriod = await hasColumn(db, 'school_calendar_days', 'academic_period_id');
+  const rows = await db.all(
+    `SELECT date, is_session${hasPeriod ? ', academic_period_id' : ''}
+       FROM school_calendar_days
+      WHERE season_id = ? AND date >= ? AND date <= ?
+      ORDER BY date`,
+    [seasonId, academicPeriod.starts_on, academicPeriod.ends_on]
+  );
+  if (rows.length === 0) {
+    throw operationError('an imported school calendar is required before resident assignment', 409, 'school_calendar_required');
+  }
+  const expectedDays = Math.round(
+    (Date.parse(`${academicPeriod.ends_on}T00:00:00.000Z`) - Date.parse(`${academicPeriod.starts_on}T00:00:00.000Z`)) / 86400000
+  ) + 1;
+  if (rows.length !== expectedDays) {
+    throw operationError('school calendar is incomplete for the academic period', 409, 'school_calendar_incomplete');
+  }
+  let previous = null;
+  for (const row of rows) {
+    if (previous && row.date !== new Date(Date.parse(`${previous}T00:00:00.000Z`) + 86400000).toISOString().slice(0, 10)) {
+      throw operationError('school calendar dates are not contiguous', 409, 'school_calendar_incomplete');
+    }
+    if (hasPeriod && row.academic_period_id && row.academic_period_id !== academicPeriod.id) {
+      throw operationError('school calendar belongs to a different academic period', 409, 'academic_period_conflict');
+    }
+    previous = row.date;
+  }
+  return rows;
 }
 
 async function resolveAcademicPeriod(db, seasonId, academicPeriodId, timestamp) {
   if (academicPeriodId) {
     const period = await db.get('SELECT * FROM academic_periods WHERE id = ? AND season_id = ?', [academicPeriodId, seasonId]);
     if (!period) throw operationError('Unknown academic period', 404, 'not_found');
+    const season = await db.get('SELECT school_id FROM seasons WHERE id = ?', [seasonId]);
+    if (!season?.school_id || period.school_id !== season.school_id) {
+      throw operationError('Unknown academic period', 404, 'not_found');
+    }
     return period;
   }
   const season = await db.get('SELECT school_id FROM seasons WHERE id = ?', [seasonId]);
@@ -227,25 +231,54 @@ async function resolveAcademicPeriod(db, seasonId, academicPeriodId, timestamp) 
   const date = timestamp.slice(0, 10);
   return db.get(
     `SELECT * FROM academic_periods
-      WHERE season_id = ? AND starts_on <= ?
+      WHERE season_id = ? AND school_id = ? AND starts_on <= ?
         AND (ends_on IS NULL OR ends_on >= ?)
       ORDER BY starts_on DESC, id DESC LIMIT 1`,
-    [seasonId, date, date]
+    [seasonId, season.school_id, date, date]
   ) ?? null;
 }
 
-async function assignmentCount(db, seasonId, memberId, period, timestamp) {
-  if (period?.id) {
-    return db.get(
-      'SELECT COUNT(*) AS n FROM resident_assignments WHERE season_id = ? AND member_id = ? AND academic_period_id = ?',
-      [seasonId, memberId, period.id]
-    )?.n ?? 0;
+async function assignmentCount(db, seasonId, memberId, period) {
+  if (!period?.id) {
+    throw operationError('an academic period is required to count resident assignments', 409, 'academic_period_required');
   }
-  const year = timestamp.slice(0, 4);
   return db.get(
-    "SELECT COUNT(*) AS n FROM resident_assignments WHERE season_id = ? AND member_id = ? AND strftime('%Y', assigned_at) = ?",
-    [seasonId, memberId, year]
+    'SELECT COUNT(*) AS n FROM resident_assignments WHERE season_id = ? AND member_id = ? AND academic_period_id = ?',
+    [seasonId, memberId, period.id]
   )?.n ?? 0;
+}
+
+async function allocationForAssignment(db, seasonId, memberId, period, assignedAt, priorAssignments) {
+  const hasPeriod = await hasColumn(db, 'school_calendar_days', 'academic_period_id');
+  const periodLink = hasPeriod ? 'AND (academic_period_id IS NULL OR academic_period_id = ?)' : '';
+  const periodParams = hasPeriod ? [seasonId, period.starts_on, period.ends_on, period.id] : [seasonId, period.starts_on, period.ends_on];
+  const total = await db.get(
+    `SELECT COUNT(*) AS n FROM school_calendar_days
+      WHERE season_id = ? AND is_session = 1 AND date >= ? AND date <= ? ${periodLink}`,
+    periodParams
+  )?.n ?? 0;
+  const allocated = await db.get(
+    'SELECT COALESCE(SUM(school_session_days), 0) AS n FROM resident_assignments WHERE season_id = ? AND member_id = ? AND academic_period_id = ?',
+    [seasonId, memberId, period.id]
+  )?.n ?? 0;
+  const remaining = Math.max(0, total - allocated);
+  const assignedDate = assignedAt.slice(0, 10);
+  const availableParams = hasPeriod
+    ? [seasonId, assignedDate, period.ends_on, period.id]
+    : [seasonId, assignedDate, period.ends_on];
+  const available = await db.get(
+    `SELECT COUNT(*) AS n FROM school_calendar_days
+      WHERE season_id = ? AND is_session = 1 AND date >= ? AND date <= ? ${periodLink}`,
+    availableParams
+  )?.n ?? 0;
+  const remainingAvailable = Math.min(remaining, available);
+  const target = priorAssignments >= 2
+    ? remainingAvailable
+    : Math.min(ASSIGNMENT_SESSION_DAYS, remainingAvailable);
+  if (target <= 0) {
+    throw operationError('no actual school-session days remain for another resident assignment', 409, 'academic_calendar_exhausted');
+  }
+  return target;
 }
 
 async function selectResident(db, seasonId, memberId) {
@@ -307,15 +340,19 @@ export async function assignResident({ db, actor, seasonId, academicPeriodId = n
   await requireTable(db, 'resident_assignments', '0023');
   await membershipFor(db, actor, seasonId);
   const timestamp = validTimestamp(occurredAt);
-  await ensureBackgroundPopulation({ db, seasonId, occurredAt: timestamp });
   const academicPeriod = await resolveAcademicPeriod(db, seasonId, academicPeriodId, timestamp);
-  const priorAssignments = await assignmentCount(db, seasonId, actor.id, academicPeriod, timestamp);
+  if (!academicPeriod) {
+    throw operationError('an academic period is required before resident assignment', 409, 'academic_period_required');
+  }
+  const priorAssignments = await assignmentCount(db, seasonId, actor.id, academicPeriod);
   if (priorAssignments >= MAX_ASSIGNMENTS_PER_PERIOD) {
     throw operationError('assignment_limit_reached', 409, 'assignment_limit_reached');
   }
   // Prepare everything that can fail before changing the current assignment.
   // The completion and replacement inserts then commit in one D1 batch.
   await ensurePlanningCalendar(db, seasonId, timestamp, academicPeriod);
+  const sessionDays = await allocationForAssignment(db, seasonId, actor.id, academicPeriod, timestamp, priorAssignments);
+  await ensureBackgroundPopulation({ db, seasonId, occurredAt: timestamp });
   let resident = forceNewResident ? null : await selectResident(db, seasonId, actor.id);
   if (!resident) {
     resident = await createResident({
@@ -349,7 +386,7 @@ export async function assignResident({ db, actor, seasonId, academicPeriodId = n
              school_session_days, status, assigned_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
     params: [assignmentId, seasonId, resident.id, actor.id, academicPeriod?.id ?? null, assignmentIndex + 1,
-      ASSIGNMENT_SESSION_DAYS, timestamp]
+      sessionDays, timestamp]
   });
   await db.batch(statements);
   return getResidentAssignment({ db, actor, seasonId, assignmentId });
@@ -390,31 +427,46 @@ export async function processResidentAssignments({ db, seasonId, nowUtc = nowIso
   const assignments = await db.all("SELECT * FROM resident_assignments WHERE season_id = ? AND status = 'active' ORDER BY assigned_at", [seasonId]);
   const timestamp = validTimestamp(nowUtc);
   const today = timestamp.slice(0, 10);
+  const hasPeriod = await hasColumn(db, 'school_calendar_days', 'academic_period_id');
+  const hasExam = await hasColumn(db, 'school_calendar_days', 'is_exam');
   let transitioned = 0;
   let completed = 0;
   const errors = [];
   for (const assignment of assignments) {
-    const sessionDays = await db.get(
-      `SELECT COUNT(*) AS n FROM school_calendar_days
-        WHERE season_id = ? AND is_session = 1 AND date > ? AND date <= ?`,
-      [seasonId, assignment.assigned_at.slice(0, 10), today]
-    )?.n ?? 0;
     const oldPeriod = assignment.academic_period_id
       ? await db.get('SELECT * FROM academic_periods WHERE id = ? AND season_id = ?', [assignment.academic_period_id, seasonId])
       : null;
-    const periodEnded = Boolean(oldPeriod?.ends_on && today > oldPeriod.ends_on);
-    if (!periodEnded && await hasColumn(db, 'school_calendar_days', 'is_exam')) {
-      const examDay = await db.get('SELECT is_exam FROM school_calendar_days WHERE season_id = ? AND date = ?', [seasonId, today]);
-      if (examDay?.is_exam === 1) continue;
+    if (!oldPeriod) {
+      errors.push({ assignmentId: assignment.id, error: 'academic_period_required' });
+      continue;
+    }
+    const periodLink = hasPeriod ? 'AND (academic_period_id IS NULL OR academic_period_id = ?)' : '';
+    const sessionParams = hasPeriod
+      ? [seasonId, assignment.assigned_at.slice(0, 10), today, oldPeriod.ends_on, oldPeriod.id]
+      : [seasonId, assignment.assigned_at.slice(0, 10), today, oldPeriod.ends_on];
+    const sessionDays = await db.get(
+      `SELECT COUNT(*) AS n FROM school_calendar_days
+        WHERE season_id = ? AND is_session = 1
+          AND date >= ? AND date < ? AND date <= ?
+          ${periodLink}`,
+      sessionParams
+    )?.n ?? 0;
+    const periodEnded = Boolean(oldPeriod.ends_on && today > oldPeriod.ends_on);
+    if (!periodEnded) {
+      const todayRow = await db.get(
+        `SELECT is_session${hasExam ? ', is_exam' : ', 0 AS is_exam'} FROM school_calendar_days WHERE season_id = ? AND date = ?`,
+        [seasonId, today]
+      );
+      // Transitions are coordinated around breaks and Regents/exam periods.
+      // The old assignment counts through yesterday; the new one starts today.
+      if (!todayRow || todayRow.is_session !== 1 || todayRow.is_exam === 1) continue;
     }
     if (!periodEnded && sessionDays < assignment.school_session_days) continue;
     try {
       const targetPeriod = periodEnded
         ? await resolveAcademicPeriod(db, seasonId, null, timestamp)
         : oldPeriod;
-      // If a period ended without a successor, finish the investigation rather
-      // than creating an assignment outside the school calendar.
-      if (periodEnded && oldPeriod && !targetPeriod) {
+      if (periodEnded && !targetPeriod) {
         await db.batch([{
           sql: "UPDATE resident_assignments SET status = 'completed', ended_at = ? WHERE id = ? AND status = 'active'",
           params: [timestamp, assignment.id]
@@ -422,7 +474,10 @@ export async function processResidentAssignments({ db, seasonId, nowUtc = nowIso
         completed += 1;
         continue;
       }
-      const count = await assignmentCount(db, seasonId, assignment.member_id, targetPeriod, timestamp);
+      if (!targetPeriod) {
+        throw operationError('an academic period is required for resident rotation', 409, 'academic_period_required');
+      }
+      const count = await assignmentCount(db, seasonId, assignment.member_id, targetPeriod);
       if (count >= MAX_ASSIGNMENTS_PER_PERIOD) {
         await db.batch([{
           sql: "UPDATE resident_assignments SET status = 'completed', ended_at = ? WHERE id = ? AND status = 'active'",
@@ -431,11 +486,9 @@ export async function processResidentAssignments({ db, seasonId, nowUtc = nowIso
         completed += 1;
         continue;
       }
-      // assignResident atomically completes this row and inserts its replacement.
-      // If any preparation or insertion fails, the prior assignment stays active.
       await assignResident({
         db, actor: { id: assignment.member_id, seasonId }, seasonId,
-        academicPeriodId: targetPeriod?.id ?? null, occurredAt: timestamp
+        academicPeriodId: targetPeriod.id, occurredAt: timestamp
       });
       transitioned += 1;
     } catch (error) {
@@ -530,17 +583,7 @@ export async function assessLearning({ db, actor, seasonId, academicPeriodId = n
       [seasonId, actor.id, period.id]
     )?.n ?? 0;
   } else {
-    const year = timestamp.slice(0, 4);
-    reflectionCount = await db.get(
-      `SELECT COUNT(*) AS n FROM learning_records lr
-        JOIN resident_assignments ra ON ra.id = lr.assignment_id
-       WHERE lr.season_id = ? AND lr.member_id = ? AND strftime('%Y', ra.assigned_at) = ?`,
-      [seasonId, actor.id, year]
-    )?.n ?? 0;
-    assignmentCount = await db.get(
-      "SELECT COUNT(*) AS n FROM resident_assignments WHERE season_id = ? AND member_id = ? AND strftime('%Y', assigned_at) = ?",
-      [seasonId, actor.id, year]
-    )?.n ?? 0;
+    throw operationError('an academic period is required for learning assessment', 409, 'academic_period_required');
   }
   const score = Math.min(100, reflectionCount * 10 + assignmentCount * 5);
   const assessmentId = `assessment:${crypto.randomUUID()}`;

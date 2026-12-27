@@ -53,6 +53,8 @@ async function main() {
     headers: { cookie, 'content-type': 'application/json' },
     body: JSON.stringify({
       source,
+      ...(dataset.sourceUrl ? { sourceUrl: dataset.sourceUrl } : {}),
+      ...(dataset.retrievedOn ? { retrievedOn: dataset.retrievedOn } : {}),
       academicYear,
       timeZone,
       allowHistorical: true,

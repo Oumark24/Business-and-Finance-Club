@@ -179,7 +179,10 @@ function ventureErrorResponse(error) {
     'borrowing_limit_exceeded', 'repayment_unaffordable', 'loan_not_open', 'application_already_rejected',
     'refinance_already_requested', 'refinance_terms_changed', 'adjustment_already_rejected',
     'deposit_limit_exceeded', 'cash_request_already_rejected', 'goal_target_exceeded', 'goal_funds_protected',
-    'insufficient_position', 'calendar_dates_must_be_future'].includes(error?.code)) {
+    'insufficient_position', 'calendar_dates_must_be_future',
+    'academic_period_required', 'academic_period_bounds_required', 'academic_period_date_mismatch',
+    'academic_period_conflict', 'academic_calendar_exhausted', 'school_calendar_required',
+    'school_calendar_incomplete', 'school_tenant_required', 'assignment_limit_reached'].includes(error?.code)) {
     return json({ error: error.code }, error.status ?? 409);
   }
   if (error?.code === 'insufficient_cash') return json({ error: 'insufficient_cash' }, 409);

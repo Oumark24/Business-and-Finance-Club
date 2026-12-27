@@ -54,6 +54,22 @@ const apiDays = [
   { date: '2099-01-04', isSession: true, label: 'School session' }
 ];
 
+// A complete authoritative fixture for the transition scenario. It includes
+// real session days after the imported winter break; no planner rows are needed.
+const transitionDays = [];
+for (let timestamp = Date.parse('2026-12-19T00:00:00.000Z');
+  timestamp <= Date.parse('2027-06-30T00:00:00.000Z'); timestamp += 86400000) {
+  const date = new Date(timestamp).toISOString().slice(0, 10);
+  const imported = winterDays.find((day) => day.date === date);
+  const weekday = new Date(`${date}T00:00:00.000Z`).getUTCDay();
+  const isSession = date === '2026-12-22' ? false : (imported ? imported.isSession : weekday !== 0 && weekday !== 6);
+  transitionDays.push({
+    date,
+    isSession,
+    label: imported?.label ?? (isSession ? 'School session' : 'Weekend or closure')
+  });
+}
+
 function importBody(overrides = {}) {
   return {
     source: 'NYC public schools winter calendar — test fixture',
@@ -108,16 +124,18 @@ test('calendar import is leadership-only, validated, replay-safe, and drives ses
   // fixture dates for a new import.
   await importSchoolCalendar({
     db, actor: { id: STEWARD, seasonId: 'season-1' }, seasonId: 'season-1',
-    input: { source: 'NYC public schools winter calendar — transition fixture', days: winterDays },
+    input: { source: 'NYC public schools winter calendar — transition fixture', academicYear: '2026-27', allowHistorical: true, days: transitionDays },
     idempotencyKey: 'calendar-transition-import', occurredAt: T0
   });
 
-  // Assign after import. The planner must preserve the imported break and
-  // generate 180 actual session days rather than counting that break as one.
+  // Assign after import. The complete imported calendar preserves the break
+  // and supplies actual session days without manufacturing planning rows.
   const assignment = await assignResident({ db, actor: { id: ADA, seasonId: 'season-1' }, seasonId: 'season-1', occurredAt: T0 });
   assert.equal(db.get("SELECT is_session FROM school_calendar_days WHERE season_id = ? AND date = '2026-12-22'", ['season-1']).is_session, 0);
-  assert.equal(db.get("SELECT COUNT(*) AS n FROM school_calendar_days WHERE season_id = ? AND is_session = 1 AND date < '2099-01-01'", ['season-1']).n, 180);
-  db.sqlite.prepare('UPDATE resident_assignments SET school_session_days = 2 WHERE id = ?').run(assignment.assignmentId);
+  assert.equal(db.get("SELECT COUNT(*) AS n FROM school_calendar_days WHERE season_id = ? AND is_session = 1 AND date < '2099-01-01'", ['season-1']).n, transitionDays.filter((day) => day.isSession).length);
+  assert.equal(db.get("SELECT COUNT(*) AS n FROM school_calendar_days WHERE season_id = ? AND label = 'NYC school-session planning baseline'", ['season-1']).n, 0);
+  assert.equal(db.get("SELECT MAX(date) AS date FROM school_calendar_days WHERE season_id = ? AND academic_period_id IS NOT NULL", ['season-1']).date, '2027-06-30');
+  db.sqlite.prepare('UPDATE resident_assignments SET school_session_days = 1 WHERE id = ?').run(assignment.assignmentId);
 
   const beforeBreakEnds = await processResidentAssignments({ db, seasonId: 'season-1', nowUtc: '2026-12-22T12:00:00.000Z' });
   assert.equal(beforeBreakEnds.transitioned, 0, JSON.stringify(beforeBreakEnds));

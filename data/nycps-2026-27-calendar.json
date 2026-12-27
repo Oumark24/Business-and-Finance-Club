@@ -7,7 +7,8 @@
   "notes": [
     "Dates and labels transcribed from the official NYCPS PDF.",
     "Regents Administration dates are session days with isExam=true; assignment transitions avoid those dates.",
-    "School-specific attendance notes are preserved in labels; weekends and listed closures are non-session days."
+    "School-specific attendance notes are preserved in labels; weekends and listed closures are non-session days.",
+    "MHS high-school interpretation: 2027-02-01 is a non-session day because the official note excludes high schools; 2027-06-08 remains a session day because the clerical closure lists other levels, not grades 9-12."
   ],
   "days": [
     {
@@ -736,8 +737,8 @@
     },
     {
       "date": "2027-02-01",
-      "isSession": true,
-      "label": "Professional Development Day; attendance varies by school"
+      "isSession": false,
+      "label": "Professional Development Day; MHS high-school students not in attendance"
     },
     {
       "date": "2027-02-02",
@@ -1371,8 +1372,8 @@
     },
     {
       "date": "2027-06-08",
-      "isSession": false,
-      "label": "Clerical Day; no classes for students"
+      "isSession": true,
+      "label": "Clerical Day; MHS high-school students attend"
     },
     {
       "date": "2027-06-09",

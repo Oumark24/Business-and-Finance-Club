@@ -8,6 +8,7 @@ import {
   loginAs,
   sessionCookieFrom
 } from './sandbox-auth-test-helpers.mjs';
+import { provisionAcademicPeriod } from './sandbox-academic-fixtures.mjs';
 
 const NEW_MEMBER = {
   username: 'financial-journey-member',
@@ -47,6 +48,7 @@ async function balance(db, residentId, code) {
 
 test('registered member completes resident onboarding and a persistent savings workflow', async (t) => {
   const { db, env } = await createAuthContext(t, { full: true });
+  provisionAcademicPeriod(db, { periodId: 'period-journey', startsOn: '2020-01-01', endsOn: '2099-12-31' });
   const { memberId, cookie } = await registerVerifyAndLogin(env);
   assert.equal((await db.get('SELECT COUNT(*) AS n FROM memberships WHERE member_id = ?', [memberId])).n, 0);
 
