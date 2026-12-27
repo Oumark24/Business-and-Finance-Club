@@ -44,7 +44,15 @@ or production deployment was created.
 | `RESEND_API_KEY` | API key for the Resend provider | required when `EMAIL_PROVIDER=resend` |
 | `EMAIL_FROM` | Sender address, e.g. `Club <no-reply@example.com>` | required for `resend` |
 | `APP_BASE_URL` | Public HTTP(S) application-root URL used in every email link (do not include the `/sandbox` suffix) | required; HTTPS in production |
+| `TURNSTILE_REQUIRED` | Require server-side Cloudflare Turnstile verification during registration | `true` in production; optional explicitly enabled development tests |
+| `TURNSTILE_SECRET_KEY` | Cloudflare Turnstile secret, stored only as a Worker secret | required when Turnstile is required |
+| `VITE_TURNSTILE_SITE_KEY` | Public Turnstile site key used by the browser build | required for the browser challenge; never the secret |
 | `ALLOW_CONSOLE_EMAIL` | Enables metadata-only console delivery in development | `true` required for `console` |
+| `AI_REFLECTION_PROVIDER` | `openai-compatible`, `responses`, or the backwards-compatible `generic` HTTP adapter | unset = rules fallback unless a handler/HTTP adapter is configured |
+| `AI_REFLECTION_BASE_URL` | Provider endpoint, such as `/v1/chat/completions` or `/v1/responses` | required for HTTP AI reflection |
+| `AI_REFLECTION_API_KEY` | Provider credential, stored only as a Worker secret | required for HTTP AI reflection |
+| `AI_REFLECTION_MODEL` | Provider model identifier | required for explicit provider modes |
+| `AI_REFLECTION_PROVIDER_NAME` | Human-readable provider label returned with feedback | optional |
 | `SESSION_TTL_DAYS` | Session lifetime in days (1–365) | `7` |
 | `PASSWORD_ITERATIONS` | PBKDF2 iterations (10000–2000000) | `100000`; see benchmark warning below |
 | `SANDBOX_RUNTIME` | `test` / `development` / `production` runtime marker | unset = synthetic disabled |
@@ -120,6 +128,24 @@ permanently. The sandbox HTML includes
 `<meta name="referrer" content="no-referrer">` so token-bearing pages do not
 leak tokens through referrers. Reset and verification tokens remain
 single-use and expiring.
+
+### Provider response contracts
+
+The Resend adapter posts to `https://api.resend.com/emails` with the documented
+JSON body and bearer credential. It treats a response as delivered only when
+the provider returns a successful JSON response containing a non-empty message
+`id`. HTTP 401/403/500, network failures, malformed JSON, and missing ids are
+reported as delivery failures without logging the response body, API key, or
+token-bearing message. Live delivery still requires a real Resend key and a
+verified sender; mocked adapter tests are not a claim of live delivery.
+
+Reflection supports explicit OpenAI-compatible chat-completions and Responses
+API request shapes. The request contains only the verified summary facts and
+the member's explanation; it does not include account IDs, raw ledger rows, or
+credentials. Empty/malformed provider responses and provider failures return a
+clearly labeled `verified-record-rules` fallback. The reflection service only
+writes a learning record and never executes a financial operation. See
+`docs/sandbox-browser-e2e.md` for the isolated browser verification boundary.
 
 ## Password-hashing performance
 

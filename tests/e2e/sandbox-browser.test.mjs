@@ -56,10 +56,21 @@ test('real browser member journey persists the assigned resident financial life'
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  context.setDefaultTimeout(10000);
   const page = await context.newPage();
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
+  page.on('request', (request) => {
+    if (request.url().includes('/api/sandbox/')) console.log(`E2E request ${request.method()} ${request.url()}`);
+  });
+  page.on('requestfailed', (request) => {
+    if (request.url().includes('/api/sandbox/')) console.log(`E2E request failed ${request.method()} ${request.url()} ${request.failure()?.errorText}`);
+  });
+  page.on('response', (response) => {
+    if (response.url().includes('/api/sandbox/')) console.log(`E2E response ${response.status()} ${response.url()}`);
+  });
   await installTurnstileBrowserDouble(page);
+  console.log('E2E step: open registration');
 
   const username = 'browsermember';
   const email = 'browsermember@example.test';
@@ -71,6 +82,7 @@ test('real browser member journey persists the assigned resident financial life'
   await page.locator('input[name="passwordConfirmation"]').fill(PASSWORD);
   await page.locator('form button[type="submit"]').click();
   await page.getByRole('heading', { name: 'Account created' }).waitFor();
+  console.log('E2E step: registration created');
 
   const messages = await readOutbox(harness.baseUrl, harness.outboxToken);
   const verificationMessage = messages.filter((message) => message.to === email).at(-1);
@@ -79,6 +91,7 @@ test('real browser member journey persists the assigned resident financial life'
   assert.ok(tokenMatch, 'verification email must contain a usable link');
   await page.goto(`${harness.baseUrl}/sandbox/verify-email?token=${tokenMatch[1]}`);
   await page.getByText('Your email address is verified. You can now sign in.').waitFor();
+  console.log('E2E step: email verified');
 
   await page.goto(`${harness.baseUrl}/sandbox/#/login`);
   await page.locator('input[name="identifier"]').fill(username);
@@ -90,6 +103,7 @@ test('real browser member journey persists the assigned resident financial life'
     return response.json();
   });
   assert.equal(memberBeforeJoin.member.membershipStatus, 'none', 'registration must not auto-enroll');
+  console.log('E2E step: signed in without school membership');
 
   await page.locator('input[name="schoolCode"]').fill(E2E_SCHOOL_CODE);
   const joinForm = page.locator('form').filter({ has: page.locator('input[name="schoolCode"]') });
@@ -101,11 +115,13 @@ test('real browser member journey persists the assigned resident financial life'
     pattern: form.querySelector('input[name="schoolCode"]')?.pattern
   }));
   assert.ok(joinFormState.valid && joinFormState.inputValid && !joinFormState.buttonDisabled, `Join form is not submittable: ${JSON.stringify(joinFormState)}`);
-  const joinResponsePromise = page.waitForResponse((response) => response.url().includes('/api/sandbox/auth/join-school'));
+  console.log(`E2E step: join form valid ${JSON.stringify(joinFormState)}`);
+  const joinResponsePromise = page.waitForResponse((response) => response.url().includes('/api/sandbox/auth/join-school'), { timeout: 10000 });
   await page.getByRole('button', { name: 'Join school', exact: true }).click();
   const joinResponse = await joinResponsePromise;
   const joinBody = await joinResponse.text();
   assert.equal(joinResponse.status(), 200, `school join failed: ${joinResponse.status()} ${joinBody}`);
+  console.log(`E2E step: join response ${joinResponse.status()} ${joinBody}`);
   await page.locator('input[autocomplete="nickname"]').waitFor({ timeout: 10000 }).catch(async (error) => {
     throw new Error(`Onboarding did not render after join: ${await page.locator('body').innerText()}; page errors: ${pageErrors.join('; ')}; ${error.message}`);
   });
@@ -115,6 +131,7 @@ test('real browser member journey persists the assigned resident financial life'
   await page.getByRole('button', { name: 'Receive starting Orbs' }).click();
   await page.getByRole('button', { name: 'Complete guided day review' }).click();
   await page.getByText('Onboarding complete — all sandbox destinations are now unlocked.').waitFor();
+  console.log('E2E step: onboarding complete');
 
   await clickDestination(page, 'overview');
   await page.getByText('Your cash', { exact: true }).waitFor();

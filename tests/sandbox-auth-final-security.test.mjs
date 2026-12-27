@@ -314,7 +314,7 @@ test('D1 resend lease prevents concurrent token invalidation across requests', a
     deliveredToken = message.text.match(/token=([A-Za-z0-9_-]+)/)?.[1];
     markFetchStarted();
     await fetchGate;
-    return { ok: true, status: 200 };
+    return { ok: true, status: 200, json: async () => ({ id: 'resend-lock-message' }) };
   };
 
   const firstRequest = callApi(env, '/api/sandbox/auth/resend-verification', {
