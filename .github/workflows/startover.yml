@@ -56,3 +56,35 @@ jobs:
       - name: Check sandbox artifact
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.checks == 'all' || inputs.checks == 'artifact-checks' }}
         run: npm run check:sandbox-artifact
+
+  browser:
+    runs-on: ubuntu-latest
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.checks == 'all' || inputs.checks == 'tests' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run real browser journey
+        run: npm run test:e2e
+
+      - name: Upload browser failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mhs-orbs-browser-artifacts
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: ignore
