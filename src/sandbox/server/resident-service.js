@@ -122,10 +122,10 @@ export async function ensureBackgroundPopulation({ db, seasonId, occurredAt = no
   // This is intentionally idempotent and also activates the aggregate model
   // for an existing background population after migration 0043.
   await ensureBackgroundHousehold({ db, seasonId, occurredAt: timestamp });
-  return db.get(
+  return (await db.get(
     "SELECT COUNT(*) AS n FROM residents WHERE season_id = ? AND population_tier = 'background'",
     [seasonId]
-  )?.n ?? 0;
+  ))?.n ?? 0;
 }
 
 async function residentSummary(db, residentId, seasonId) {
@@ -242,42 +242,42 @@ async function assignmentCount(db, seasonId, memberId, period) {
   if (!period?.id) {
     throw operationError('an academic period is required to count resident assignments', 409, 'academic_period_required');
   }
-  const unscoped = await db.get(
+  const unscoped = (await db.get(
     'SELECT COUNT(*) AS n FROM resident_assignments WHERE season_id = ? AND member_id = ? AND academic_period_id IS NULL',
     [seasonId, memberId]
-  )?.n ?? 0;
+  ))?.n ?? 0;
   if (unscoped > 0) {
     throw operationError('legacy resident assignments require academic period review', 409, 'academic_period_required');
   }
-  return db.get(
+  return (await db.get(
     'SELECT COUNT(*) AS n FROM resident_assignments WHERE season_id = ? AND member_id = ? AND academic_period_id = ?',
     [seasonId, memberId, period.id]
-  )?.n ?? 0;
+  ))?.n ?? 0;
 }
 
 async function allocationForAssignment(db, seasonId, memberId, period, assignedAt, priorAssignments) {
   const hasPeriod = await hasColumn(db, 'school_calendar_days', 'academic_period_id');
   const periodLink = hasPeriod ? 'AND (academic_period_id IS NULL OR academic_period_id = ?)' : '';
   const periodParams = hasPeriod ? [seasonId, period.starts_on, period.ends_on, period.id] : [seasonId, period.starts_on, period.ends_on];
-  const total = await db.get(
+  const total = (await db.get(
     `SELECT COUNT(*) AS n FROM school_calendar_days
       WHERE season_id = ? AND is_session = 1 AND date >= ? AND date <= ? ${periodLink}`,
     periodParams
-  )?.n ?? 0;
-  const allocated = await db.get(
+  ))?.n ?? 0;
+  const allocated = (await db.get(
     'SELECT COALESCE(SUM(school_session_days), 0) AS n FROM resident_assignments WHERE season_id = ? AND member_id = ? AND academic_period_id = ?',
     [seasonId, memberId, period.id]
-  )?.n ?? 0;
+  ))?.n ?? 0;
   const remaining = Math.max(0, total - allocated);
   const assignedDate = assignedAt.slice(0, 10);
   const availableParams = hasPeriod
     ? [seasonId, assignedDate, period.ends_on, period.id]
     : [seasonId, assignedDate, period.ends_on];
-  const available = await db.get(
+  const available = (await db.get(
     `SELECT COUNT(*) AS n FROM school_calendar_days
       WHERE season_id = ? AND is_session = 1 AND date >= ? AND date <= ? ${periodLink}`,
     availableParams
-  )?.n ?? 0;
+  ))?.n ?? 0;
   const remainingAvailable = Math.min(remaining, available);
   const target = priorAssignments >= 2
     ? remainingAvailable
@@ -394,10 +394,10 @@ export async function assignResident({ db, actor, seasonId, academicPeriodId = n
       provisionStartingCash
     });
   }
-  const assignmentIndex = await db.get(
+  const assignmentIndex = (await db.get(
     'SELECT COUNT(*) AS n FROM resident_assignments WHERE season_id = ? AND member_id = ?',
     [seasonId, actor.id]
-  )?.n ?? 0;
+  ))?.n ?? 0;
   if (assignmentIndex === 0) {
     await bindLegacyVenturesToResident(db, seasonId, actor.id, resident.id);
   }
@@ -447,10 +447,10 @@ export async function getResidentAssignment({ db, actor, seasonId, assignmentId 
       'SELECT id, resident_id, assignment_index, status, assigned_at, ended_at FROM resident_assignments WHERE season_id = ? AND member_id = ? ORDER BY assigned_at',
       [seasonId, actor.id]
     );
-    result.learningRecordCount = await db.get(
+    result.learningRecordCount = (await db.get(
       'SELECT COUNT(*) AS n FROM learning_records WHERE season_id = ? AND member_id = ?',
       [seasonId, actor.id]
-    )?.n ?? 0;
+    ))?.n ?? 0;
   }
   return result;
 }
@@ -477,13 +477,13 @@ export async function processResidentAssignments({ db, seasonId, nowUtc = nowIso
     const sessionParams = hasPeriod
       ? [seasonId, assignment.assigned_at.slice(0, 10), today, oldPeriod.ends_on, oldPeriod.id]
       : [seasonId, assignment.assigned_at.slice(0, 10), today, oldPeriod.ends_on];
-    const sessionDays = await db.get(
+    const sessionDays = (await db.get(
       `SELECT COUNT(*) AS n FROM school_calendar_days
         WHERE season_id = ? AND is_session = 1
           AND date >= ? AND date < ? AND date <= ?
           ${periodLink}`,
       sessionParams
-    )?.n ?? 0;
+    ))?.n ?? 0;
     const periodEnded = Boolean(oldPeriod.ends_on && today > oldPeriod.ends_on);
     if (!periodEnded) {
       const todayRow = await db.get(
@@ -605,16 +605,16 @@ export async function assessLearning({ db, actor, seasonId, academicPeriodId = n
   let reflectionCount;
   let assignmentCount;
   if (period?.id) {
-    reflectionCount = await db.get(
+    reflectionCount = (await db.get(
       `SELECT COUNT(*) AS n FROM learning_records lr
         JOIN resident_assignments ra ON ra.id = lr.assignment_id
        WHERE lr.season_id = ? AND lr.member_id = ? AND ra.academic_period_id = ?`,
       [seasonId, actor.id, period.id]
-    )?.n ?? 0;
-    assignmentCount = await db.get(
+    ))?.n ?? 0;
+    assignmentCount = (await db.get(
       'SELECT COUNT(*) AS n FROM resident_assignments WHERE season_id = ? AND member_id = ? AND academic_period_id = ?',
       [seasonId, actor.id, period.id]
-    )?.n ?? 0;
+    ))?.n ?? 0;
   } else {
     throw operationError('an academic period is required for learning assessment', 409, 'academic_period_required');
   }

@@ -659,10 +659,10 @@ export async function processBusinessDay({ db, seasonId, day, occurredAt, policy
   const marketBuyer = { type: 'market', cashAccountId: treasury.id, expenseAccountId: expense.id, label: 'shared market' };
   const config = policy?.config ?? JSON.parse(policy?.config_json ?? '{}');
   const backgroundWeight = await hasTable(db, 'residents')
-    ? await db.get(
+    ? (await db.get(
         "SELECT COALESCE(SUM(spending_weight), 0) AS weight FROM residents WHERE season_id = ? AND population_tier = 'background' AND status = 'active'",
         [seasonId]
-      )?.weight ?? 0
+      ))?.weight ?? 0
     : 0;
   const simulatedDemand = config.baselineDemandEnabled === true;
   const backgroundHousehold = await getBackgroundHousehold({ db, seasonId });

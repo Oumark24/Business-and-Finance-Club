@@ -121,7 +121,7 @@ async function advanceMarketToDay(db, seasonId, day) {
 }
 
 async function clockDay(db, seasonId) {
-  return await db.get('SELECT last_completed_day FROM simulation_clock WHERE season_id = ?', [seasonId])?.last_completed_day ?? 0;
+  return (await db.get('SELECT last_completed_day FROM simulation_clock WHERE season_id = ?', [seasonId]))?.last_completed_day ?? 0;
 }
 
 function tradeView(row) {

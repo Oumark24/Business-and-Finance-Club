@@ -354,7 +354,7 @@ async function listVentures(env, actor, seasonId) {
       purchases = await db.all('SELECT capacity_delta FROM venture_investment_purchases WHERE venture_id = ?', [venture.id]);
     }
     if (await apiTableExists(db, 'venture_employees')) {
-      employeeCount = await db.get('SELECT COUNT(*) AS n FROM venture_employees WHERE venture_id = ? AND active = 1', [venture.id])?.n ?? 0;
+      employeeCount = (await db.get('SELECT COUNT(*) AS n FROM venture_employees WHERE venture_id = ? AND active = 1', [venture.id]))?.n ?? 0;
     }
     venture.reputation = reputationFromEvents(reputationEvents);
     venture.employeeCount = employeeCount;

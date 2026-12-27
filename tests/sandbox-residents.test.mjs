@@ -372,3 +372,24 @@ test('background spending weight affects demand without exceeding recorded capac
   assert.equal(withBackground, 2);
   assert.equal(estimateDailyDemand({ venture, competitors, reputation: 50, capacity: 1, backgroundWeight: 100 }), 1);
 });
+
+test('resident assignment counts work through an async D1-shaped adapter', async (t) => {
+  const { db } = await fixture(t);
+  const asyncDb = {
+    async get(sql, params) { return db.get(sql, params); },
+    async all(sql, params) { return db.all(sql, params); },
+    async batch(statements) { return db.batch(statements); }
+  };
+  const actor = { id: ADA, seasonId: 'season-1' };
+  const first = await assignResident({
+    db: asyncDb, actor, seasonId: 'season-1', occurredAt: T0,
+    provisionStartingCash: false, forceNewResident: true
+  });
+  assert.ok(first.schoolSessionDays > 0, 'the async adapter must return real session counts');
+  const second = await assignResident({
+    db: asyncDb, actor, seasonId: 'season-1', occurredAt: '2026-12-20T00:00:00.000Z',
+    provisionStartingCash: false, forceNewResident: true
+  });
+  assert.equal(second.assignmentIndex, 2, 'assignment history must be counted through the async adapter');
+  assert.notEqual(second.resident.residentId, first.resident.residentId);
+});

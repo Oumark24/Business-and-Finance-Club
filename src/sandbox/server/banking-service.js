@@ -326,7 +326,7 @@ export async function reviewMemberCashRequest({
     }
   }
   const key = `member-cash-request:${request.id}`;
-  const day = await db.get('SELECT last_completed_day FROM simulation_clock WHERE season_id = ?', [seasonId])?.last_completed_day ?? 0;
+  const day = (await db.get('SELECT last_completed_day FROM simulation_clock WHERE season_id = ?', [seasonId]))?.last_completed_day ?? 0;
   const lines = isDeposit
     ? [
         { accountId: treasury.id, description: 'Simulated member deposit issuance', debit: request.amount, credit: 0 },
