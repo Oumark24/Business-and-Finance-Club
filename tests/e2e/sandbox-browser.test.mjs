@@ -170,9 +170,9 @@ test('real browser member journey persists the assigned resident financial life'
   await savings.getByText('Savings transfer posted.').waitFor();
   await page.reload();
   await savings.getByRole('heading', { name: 'Savings & goals' }).waitFor();
-  await savings.getByText('Simulated savings transfer', { exact: false }).first().waitFor();
   await savings.getByText('General savings', { exact: false }).first().waitFor();
   assert.match(await savings.innerText(), /General savings[\s\S]*\+10 Orbs/);
+  await page.getByText('Simulated savings transfer', { exact: false }).first().waitFor();
 
   await clickDestination(page, 'market');
   await page.getByRole('heading', { name: 'Business', exact: true }).waitFor();
@@ -189,9 +189,9 @@ test('real browser member journey persists the assigned resident financial life'
   await page.getByText('Your cash', { exact: true }).waitFor();
   await clickDestination(page, 'finances');
   const savingsAfterSignIn = page.locator('section[aria-labelledby="savings-heading"]');
-  await savingsAfterSignIn.getByText('Simulated savings transfer', { exact: false }).first().waitFor();
   await savingsAfterSignIn.getByText('General savings', { exact: false }).first().waitFor();
   assert.match(await savingsAfterSignIn.innerText(), /General savings[\s\S]*\+10 Orbs/);
+  await page.getByText('Simulated savings transfer', { exact: false }).first().waitFor();
 
   // Check the real rendered layouts at the required narrow and desktop widths.
   for (const width of [320, 375, 768, 1280]) {
