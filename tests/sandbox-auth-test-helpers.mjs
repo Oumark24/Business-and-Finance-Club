@@ -4,8 +4,10 @@
 // environment is non-production so the test provider is allowed; dedicated
 // production-runtime tests cover the fail-closed provider/Turnstile rules.
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
 
 import { handleSandboxApi } from '../src/sandbox/server/api.js';
+import { initializeEconomy } from '../src/sandbox/server/initialization.js';
 import { hashPassword } from '../src/sandbox/server/passwords.js';
 import { createNodeSqliteDb } from './sandbox-test-db.mjs';
 
@@ -23,8 +25,11 @@ export const MIGRATIONS = [
 
 export const SEED_NOW = '2026-12-19T00:00:00.000Z';
 
-export async function createAuthContext(t) {
-  const db = createNodeSqliteDb({ migrations: MIGRATIONS });
+export async function createAuthContext(t, { full = false } = {}) {
+  const migrations = full
+    ? readdirSync(new URL('../migrations/', import.meta.url)).filter((file) => file.endsWith('.sql')).sort()
+    : MIGRATIONS;
+  const db = createNodeSqliteDb({ migrations });
   t.after(() => db.sqlite.close());
   const env = {
     // Development without synthetic opt-in disables header identities while
@@ -41,10 +46,22 @@ export async function createAuthContext(t) {
     DB: db
   };
 
-  db.sqlite.exec(`
-    INSERT INTO seasons (id, name, status, opening_supply, created_at)
-      VALUES ('season-1', 'Test Season', 'active', 1000, '${SEED_NOW}');
-  `);
+  if (full) {
+    await initializeEconomy({
+      db,
+      seasonId: 'season-1',
+      name: 'Test Season',
+      openingSupply: 10000,
+      accessCode: '123456',
+      baselineDemandEnabled: false,
+      nowUtc: SEED_NOW
+    });
+  } else {
+    db.sqlite.exec(`
+      INSERT INTO seasons (id, name, status, opening_supply, created_at)
+        VALUES ('season-1', 'Test Season', 'active', 1000, '${SEED_NOW}');
+    `);
+  }
 
   const iterations = { PASSWORD_ITERATIONS: '10000' };
   const adminHash = await hashPassword('AdminPassword123!', iterations);
@@ -65,6 +82,9 @@ export async function createAuthContext(t) {
   insertMembership.run('mship-admin', 'member-admin', 'admin');
   insertMembership.run('mship-alice', 'member-alice', 'member');
   insertMembership.run('mship-bob', 'member-bob', 'member');
+  if (full) {
+    db.sqlite.exec("UPDATE memberships SET school_id = 'school:season-1' WHERE season_id = 'season-1'");
+  }
 
   return { db, env };
 }
