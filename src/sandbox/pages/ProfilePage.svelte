@@ -244,7 +244,7 @@
             name="schoolCode"
             bind:value={schoolCode}
             inputmode="numeric"
-            pattern="[0-9]{6,7}"
+            pattern="[0-9]+"
             minlength="6"
             maxlength="7"
             autocomplete="off"

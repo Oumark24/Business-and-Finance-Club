@@ -114,6 +114,7 @@ test('real browser member journey persists the assigned resident financial life'
     inputValid: form.querySelector('input[name="schoolCode"]')?.checkValidity(),
     pattern: form.querySelector('input[name="schoolCode"]')?.pattern
   }));
+  assert.equal(joinFormState.pattern, '[0-9]+', 'the compiled school-code pattern must preserve digit validation');
   assert.ok(joinFormState.valid && joinFormState.inputValid && !joinFormState.buttonDisabled, `Join form is not submittable: ${JSON.stringify(joinFormState)}`);
   console.log(`E2E step: join form valid ${JSON.stringify(joinFormState)}`);
   const joinResponsePromise = page.waitForResponse((response) => response.url().includes('/api/sandbox/auth/join-school'), { timeout: 10000 });
