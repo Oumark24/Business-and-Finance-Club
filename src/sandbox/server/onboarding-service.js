@@ -175,6 +175,12 @@ export async function completeStartingAllocation({ db, env, actor, occurredAt = 
   const policy = await activePolicy(db, seasonId);
   const preview = previewFor(policy, progress.path);
   const amount = assertOrbAmount(preview.startingCash, { allowZero: false });
+  // Check the funding source before provisioning a resident, household, or
+  // member accounts. A failed allocation must not leave a partial onboarding
+  // economic identity behind.
+  const treasury = await db.get("SELECT * FROM accounts WHERE season_id = ? AND owner_type = 'city' AND code = 'treasury-cash'", [seasonId]);
+  if (!treasury) throw new Error('treasury_account_missing');
+  if ((await assetBalance(db, treasury.id)) < amount) throw new Error('insufficient_treasury_funds');
   let accounts;
   let economicSubject = null;
   if (await hasTable(db, 'residents')) {
@@ -194,9 +200,6 @@ export async function completeStartingAllocation({ db, env, actor, occurredAt = 
   } else {
     accounts = await ensureMemberAccounts(db, seasonId, actor.id);
   }
-  const treasury = await db.get("SELECT * FROM accounts WHERE season_id = ? AND owner_type = 'city' AND code = 'treasury-cash'", [seasonId]);
-  if (!treasury) throw new Error('treasury_account_missing');
-  if ((await assetBalance(db, treasury.id)) < amount) throw new Error('insufficient_treasury_funds');
   const allocationExpense = await ensureAccount(db, {
     seasonId, ownerType: 'city', ownerId: treasury.owner_id, code: 'allocation-expenses',
     name: 'Starting Allocation Expenses', category: 'expense', statementGroup: 'operating'

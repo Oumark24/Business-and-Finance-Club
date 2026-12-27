@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
 import test from 'node:test';
 
 import { initializeEconomy } from '../src/sandbox/server/initialization.js';
@@ -149,4 +150,30 @@ test('onboarding fails closed when Treasury cannot fund the configured allocatio
   const progress = db.all('SELECT * FROM onboarding_progress')[0];
   assert.equal(progress.starting_allocation_completed_at, null);
   assert.equal(db.all("SELECT COUNT(*) AS n FROM journal_entries WHERE idempotency_key LIKE 'onboarding-start:%'")[0].n, 0);
+});
+
+test('failed full-schema allocation does not provision resident or household identities', async (t) => {
+  const migrations = readdirSync(new URL('../migrations/', import.meta.url))
+    .filter((file) => file.endsWith('.sql'))
+    .sort();
+  const db = createNodeSqliteDb({ migrations });
+  t.after(() => db.sqlite.close());
+  await initializeEconomy({
+    db, seasonId: 'season-1', openingSupply: 0, baselineDemandEnabled: false, nowUtc: T0
+  });
+  db.sqlite.exec(`
+    INSERT INTO members (id, alias, created_at) VALUES ('member-1', 'Old alias', '${T0}');
+    INSERT INTO memberships (id, member_id, season_id, role, status, school_id)
+      VALUES ('m-1', 'member-1', 'season-1', 'member', 'active', 'school:season-1');
+  `);
+  const env = { SANDBOX_SEASON_ID: 'season-1', DB: db };
+  await completeAliasPath({ db, env, actor: ACTOR, alias: 'Ada', path: 'earner', occurredAt: T0 });
+  await assert.rejects(() => completeStartingAllocation({ db, env, actor: ACTOR, occurredAt: T0 }), /insufficient_treasury_funds/);
+  for (const table of ['residents', 'resident_assignments', 'background_households']) {
+    assert.equal((await db.get(`SELECT COUNT(*) AS n FROM ${table}`)).n, 0, `${table} must remain untouched`);
+  }
+  assert.equal((await db.get("SELECT COUNT(*) AS n FROM accounts WHERE owner_type = 'member'")).n, 0);
+  assert.equal((await db.get("SELECT COUNT(*) AS n FROM journal_entries WHERE idempotency_key LIKE 'onboarding-start:%'")).n, 0);
+  const progress = await db.get('SELECT * FROM onboarding_progress');
+  assert.equal(progress.starting_allocation_completed_at, null);
 });
