@@ -57,6 +57,23 @@ jobs:
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.checks == 'all' || inputs.checks == 'artifact-checks' }}
         run: npm run check:sandbox-artifact
 
+      - name: Build Cloudflare staging sandbox
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.checks == 'all' || inputs.checks == 'builds' || inputs.checks == 'artifact-checks' }}
+        run: npm run build:cloudflare:staging
+        env:
+          SANDBOX_STAGING_ACCOUNT_ID: 00000000000000000000000000000000
+          SANDBOX_STAGING_DATABASE_ID: 00000000-0000-0000-0000-000000000000
+          SANDBOX_STAGING_DATABASE_NAME: ci-staging-db
+          SANDBOX_STAGING_WORKER_NAME: ci-staging-worker
+          SANDBOX_STAGING_SEASON_ID: ci-staging-season
+          SANDBOX_STAGING_APP_BASE_URL: https://staging.example.test
+          SANDBOX_STAGING_EMAIL_FROM: no-reply@example.test
+          SANDBOX_STAGING_TURNSTILE_SITE_KEY: ci-site-key
+
+      - name: Check staging sandbox artifact
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.checks == 'all' || inputs.checks == 'artifact-checks' }}
+        run: npm run check:sandbox-artifact
+
   browser:
     runs-on: ubuntu-latest
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.checks == 'all' || inputs.checks == 'tests' }}

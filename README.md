@@ -63,9 +63,9 @@ GitHub Pages is the host, with `/Business-and-Finance-Club/` as the Vite base pa
 - [`blocker.md`](blocker.md) — known limits and operating constraints.
 - [`QA_CHECKLIST.md`](QA_CHECKLIST.md) — current verification evidence.
 
-## NYC Economy Sandbox companion (Startover branch only)
+## NYC Economy Sandbox companion (PR #3 integration branch)
 
-The `Startover` branch adds an isolated companion app at `/sandbox/` (entry
+The `vibe/mhs-orbs-unified` integration branch adds an isolated companion app at `/sandbox/` (entry
 `sandbox/index.html`, sources in `src/sandbox/`): a shared fictional NYC
 economy using simulated Orbs with an immutable double-entry ledger, financial
 statements, ventures, research notes, and a server-run economy clock. It is a
@@ -78,10 +78,13 @@ product above.
   `npm run verify:build` still validate only the Pages app).
 - A separate Cloudflare build (`npm run build:cloudflare`, verified with
   `npm run check:sandbox-artifact`) targets Cloudflare Workers + D1 with
-  SQLite semantics, using the official `@cloudflare/vite-plugin`.
+  SQLite semantics, using the official `@cloudflare/vite-plugin`. Explicit
+  `npm run build:cloudflare:staging` and `npm run build:cloudflare:production`
+  commands select the corresponding isolated configuration modes; no build
+  command deploys or migrates a remote resource.
 - Synthetic local test identities are restricted to tests and explicitly
-  enabled local development; production requests fail closed. No real
-  members, emails, Cloudflare resources, or deployment without explicit
+  enabled local development; production and staging requests fail closed. No
+  real members, emails, Cloudflare resources, or deployment without explicit
   owner approval.
 - The sandbox includes persistent three-stage onboarding with a recorded
   Treasury allocation and write-once day-review snapshot; atomic ledger
@@ -92,9 +95,11 @@ product above.
 - First-season path defaults are configurable in
   `src/sandbox/server/initialization.js` (`DEFAULT_PATH_CONFIG`), not browser
   balances. They require season review before live use.
-- Local tests and builds do not prove deployed Worker/D1/Cron behavior.
-  Hosted Phase 4 run `50573217397` remains unresolved and was not manually
-  rerun during this work.
+- Local tests and builds do not prove deployed Worker/D1/Cron behavior. Current
+  hosted and isolated browser evidence, migration boundaries, and external
+  blockers are recorded in PR #3 and `docs/sandbox-development.md`.
 
-See [`docs/sandbox-implementation-notes.md`](docs/sandbox-implementation-notes.md)
-and [`NYC_Economy_Sandbox_Blueprint.md`](NYC_Economy_Sandbox_Blueprint.md).
+See [`docs/sandbox-implementation-notes.md`](docs/sandbox-implementation-notes.md),
+[`docs/sandbox-development.md`](docs/sandbox-development.md),
+[`docs/sandbox-auth-setup.md`](docs/sandbox-auth-setup.md), and
+[`NYC_Economy_Sandbox_Blueprint.md`](NYC_Economy_Sandbox_Blueprint.md).

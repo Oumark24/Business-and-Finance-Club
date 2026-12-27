@@ -27,11 +27,8 @@ export function deploymentConfigurationIssues(env = {}) {
   if (env.EMAIL_PROVIDER !== 'resend') issues.push('email_provider');
   if (typeof env.EMAIL_FROM !== 'string' || env.EMAIL_FROM.trim().length === 0) issues.push('email_from');
   if (typeof env.RESEND_API_KEY !== 'string' || env.RESEND_API_KEY.trim().length === 0) issues.push('resend_api_key');
-  if (typeof env.TURNSTILE_SECRET_KEY !== 'string' && typeof env.TURNSTILE_SECRET !== 'string') {
-    issues.push('turnstile_secret_key');
-  } else if (!String(env.TURNSTILE_SECRET_KEY ?? env.TURNSTILE_SECRET ?? '').trim()) {
-    issues.push('turnstile_secret_key');
-  }
+  const turnstileSecret = String(env.TURNSTILE_SECRET_KEY ?? env.TURNSTILE_SECRET ?? '').trim();
+  if (!turnstileSecret) issues.push('turnstile_secret_key');
   if (typeof env.TURNSTILE_SITE_KEY !== 'string' || env.TURNSTILE_SITE_KEY.trim().length === 0) {
     issues.push('turnstile_site_key');
   }
