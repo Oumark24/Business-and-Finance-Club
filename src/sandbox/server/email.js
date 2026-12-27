@@ -98,16 +98,38 @@ export async function sendEmail(env, { to, subject, text }) {
   if (provider === 'resend') {
     if (isProductionRuntime(env) && !env.RESEND_API_KEY) throw new EmailNotConfiguredError();
     if (!env.RESEND_API_KEY || !env.EMAIL_FROM) throw new EmailNotConfiguredError();
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${env.RESEND_API_KEY}`,
-        'content-type': 'application/json'
-      },
-      body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, text })
-    });
-    if (!response.ok) throw new Error(`email_delivery_failed:${response.status}`);
-    return { delivery: 'resend' };
+    // EMAIL_FETCH is a test-only injection point. Production uses the
+    // Worker's global fetch and always calls Resend's documented HTTPS API.
+    const fetcher = env?.EMAIL_FETCH ?? globalThis.fetch;
+    if (typeof fetcher !== 'function') throw new Error('email_delivery_failed:unavailable');
+    let response;
+    try {
+      response = await fetcher('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${env.RESEND_API_KEY}`,
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({ from: env.EMAIL_FROM, to: [to], subject, text })
+      });
+    } catch {
+      // Do not include response bodies or message text in errors: both can
+      // contain verification/recovery tokens.
+      throw new Error('email_delivery_failed:network');
+    }
+    if (!response?.ok) throw new Error(`email_delivery_failed:${response?.status ?? 'unknown'}`);
+    let payload;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new Error('email_delivery_failed:invalid_response');
+    }
+    // Resend's successful POST /emails response is a JSON object with a
+    // provider message id. A bare HTTP 200 is not evidence of acceptance.
+    if (!payload || typeof payload.id !== 'string' || payload.id.length === 0) {
+      throw new Error('email_delivery_failed:invalid_response');
+    }
+    return { delivery: 'resend', providerId: payload.id };
   }
 
   throw new EmailNotConfiguredError();

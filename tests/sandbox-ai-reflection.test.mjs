@@ -71,3 +71,73 @@ test('provider failure returns a labeled rules fallback rather than claiming AI'
   assert.equal(result.provider, 'verified-record-rules');
   assert.equal(result.providerStatus, 'provider_unavailable_rules_fallback');
 });
+
+test('OpenAI-compatible provider uses chat completions and preserves grounded input', async () => {
+  let request;
+  const result = await generateReflectionFeedback({
+    env: {
+      AI_REFLECTION_PROVIDER: 'openai-compatible',
+      AI_REFLECTION_BASE_URL: 'https://api.openai.com/v1/chat/completions',
+      AI_REFLECTION_API_KEY: 'secret-test-key',
+      AI_REFLECTION_MODEL: 'gpt-test-model',
+      AI_REFLECTION_FETCH: async (url, options) => {
+        request = { url, options };
+        return { ok: true, json: async () => ({ choices: [{ message: { content: 'Grounded chat feedback.' } }] }) };
+      }
+    },
+    facts,
+    explanation
+  });
+  assert.equal(request.url, 'https://api.openai.com/v1/chat/completions');
+  const body = JSON.parse(request.options.body);
+  assert.equal(body.model, 'gpt-test-model');
+  assert.equal(body.temperature, 0);
+  assert.equal(body.messages[0].role, 'system');
+  assert.equal(body.messages[1].role, 'user');
+  const input = JSON.parse(body.messages[1].content);
+  assert.deepEqual(input.verifiedFacts, facts);
+  assert.equal(input.memberExplanation, explanation);
+  assert.equal(result.provider, 'openai-compatible');
+  assert.equal(result.providerStatus, 'configured');
+  assert.equal(result.text, 'Grounded chat feedback.');
+  assert.ok(!JSON.stringify(result).includes('secret-test-key'));
+});
+
+test('Responses provider parses output_text and malformed provider output falls back honestly', async () => {
+  let request;
+  const configured = await generateReflectionFeedback({
+    env: {
+      AI_REFLECTION_PROVIDER: 'responses',
+      AI_REFLECTION_BASE_URL: 'https://api.openai.com/v1/responses',
+      AI_REFLECTION_API_KEY: 'secret-test-key',
+      AI_REFLECTION_MODEL: 'gpt-test-model',
+      AI_REFLECTION_FETCH: async (url, options) => {
+        request = { url, options };
+        return { ok: true, json: async () => ({ output_text: 'Grounded Responses feedback.' }) };
+      }
+    },
+    facts,
+    explanation
+  });
+  assert.equal(request.url, 'https://api.openai.com/v1/responses');
+  const body = JSON.parse(request.options.body);
+  assert.equal(body.model, 'gpt-test-model');
+  assert.ok(Array.isArray(body.input));
+  assert.equal(configured.text, 'Grounded Responses feedback.');
+  assert.equal(configured.provider, 'responses');
+
+  const fallback = await generateReflectionFeedback({
+    env: {
+      AI_REFLECTION_PROVIDER: 'openai-compatible',
+      AI_REFLECTION_BASE_URL: 'https://api.openai.com/v1/chat/completions',
+      AI_REFLECTION_API_KEY: 'secret-test-key',
+      AI_REFLECTION_MODEL: 'gpt-test-model',
+      AI_REFLECTION_FETCH: async () => ({ ok: true, json: async () => ({ choices: [] }) })
+    },
+    facts,
+    explanation
+  });
+  assert.equal(fallback.provider, 'verified-record-rules');
+  assert.equal(fallback.providerStatus, 'provider_unavailable_rules_fallback');
+  assert.match(fallback.text, /I think wages and rent/);
+});

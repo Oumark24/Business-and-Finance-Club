@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 import { callApi, createAuthContext, loginAs } from './sandbox-auth-test-helpers.mjs';
+import { sendEmail } from '../src/sandbox/server/email.js';
 
 const ALICE = { identifier: 'alice', password: 'AlicePassword123!' };
 
@@ -116,4 +117,76 @@ test('real email providers require HTTPS even when ENVIRONMENT is unset', async 
   assert.equal(result.status, 503);
   assert.equal(result.body.error, 'email_not_configured');
   assert.equal(db.get('SELECT COUNT(*) AS n FROM password_resets').n, 0);
+});
+
+test('Resend adapter uses the documented request and requires a provider message id', async () => {
+  let request;
+  const result = await sendEmail({
+    EMAIL_PROVIDER: 'resend',
+    RESEND_API_KEY: 'test-resend-secret',
+    EMAIL_FROM: 'Club <no-reply@example.test>',
+    APP_BASE_URL: 'https://sandbox.example.test',
+    EMAIL_FETCH: async (url, options) => {
+      request = { url, options };
+      return { ok: true, status: 200, json: async () => ({ id: 'resend-message-123' }) };
+    }
+  }, {
+    to: 'member@example.test',
+    subject: 'Verify your account',
+    text: 'Verify: https://sandbox.example.test/sandbox/verify-email?token=test-token'
+  });
+  assert.equal(request.url, 'https://api.resend.com/emails');
+  assert.equal(request.options.headers.authorization, 'Bearer test-resend-secret');
+  const body = JSON.parse(request.options.body);
+  assert.deepEqual(body.to, ['member@example.test']);
+  assert.equal(body.from, 'Club <no-reply@example.test>');
+  assert.match(body.text, /verify-email\?token=test-token/);
+  assert.equal(result.delivery, 'resend');
+  assert.equal(result.providerId, 'resend-message-123');
+  assert.ok(!JSON.stringify(result).includes('test-resend-secret'));
+});
+
+test('Resend failures do not expose credentials or token-bearing response bodies', async () => {
+  const base = {
+    EMAIL_PROVIDER: 'resend',
+    RESEND_API_KEY: 'test-resend-secret',
+    EMAIL_FROM: 'no-reply@example.test',
+    APP_BASE_URL: 'https://sandbox.example.test'
+  };
+  for (const status of [401, 403, 500]) {
+    await assert.rejects(
+      sendEmail({
+        ...base,
+        EMAIL_FETCH: async () => ({
+          ok: false,
+          status,
+          json: async () => ({ message: 'token=test-token must not be logged' })
+        })
+      }, { to: 'member@example.test', subject: 'Verify', text: 'token=test-token' }),
+      (error) => {
+        assert.match(error.message, new RegExp(`email_delivery_failed:${status}`));
+        assert.ok(!error.message.includes('test-token'));
+        assert.ok(!error.message.includes('test-resend-secret'));
+        return true;
+      }
+    );
+  }
+  await assert.rejects(
+    sendEmail({
+      ...base,
+      EMAIL_FETCH: async () => { throw new Error('network secret=test-resend-secret token=test-token'); }
+    }, { to: 'member@example.test', subject: 'Verify', text: 'token=test-token' }),
+    (error) => {
+      assert.equal(error.message, 'email_delivery_failed:network');
+      assert.ok(!error.message.includes('test-token'));
+      return true;
+    }
+  );
+  await assert.rejects(
+    sendEmail({
+      ...base,
+      EMAIL_FETCH: async () => ({ ok: true, status: 200, json: async () => ({ unexpected: true }) })
+    }, { to: 'member@example.test', subject: 'Verify', text: 'token=test-token' }),
+    /email_delivery_failed:invalid_response/
+  );
 });
