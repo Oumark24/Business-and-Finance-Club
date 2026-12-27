@@ -44,10 +44,12 @@ migrations applied):
 `npm test` (`node --test --test-concurrency=1 tests/*.test.mjs`) and the
 isolated real-browser journey `npm run test:e2e`
 (`tests/e2e/*.test.mjs`, requires Playwright Chromium) are the authoritative
-test entry points. Their current pass/fail counts are recorded in CI runs and
-in [`blocker.md`](blocker.md); a passing local test suite is not proof of a
-deployed environment. See [`docs/development/testing.md`](docs/development/testing.md)
-for commands, harness details, and CI triggers.
+test entry points. This documentation audit changed no test or application
+code and makes no current full-suite pass-count claim; see hosted CI runs for
+suite counts, [`docs/development/testing.md`](docs/development/testing.md)
+for commands, harness details, and CI triggers, and [`blocker.md`](blocker.md)
+for verification boundaries. A passing local test suite is not proof of a
+deployed environment.
 
 ## Standing limits
 
