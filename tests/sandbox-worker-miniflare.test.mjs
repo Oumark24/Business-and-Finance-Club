@@ -262,3 +262,20 @@ test('actual D1 applies engine migrations and completes a scheduled tick', async
   assert.equal(supply.reconciled, true);
   assert.equal(supply.outstandingOrbs, 100);
 });
+
+test('health endpoint verifies required tables without authentication or member data', async (t) => {
+  const mf = await createLocalWorker(t);
+  const d1 = await mf.getD1Database('DB');
+  for (const table of ['journal_entries', 'sessions', 'seasons']) {
+    await d1.prepare(`CREATE TABLE ${table} (id TEXT PRIMARY KEY)`).run();
+  }
+  const healthy = await mf.dispatchFetch('https://sandbox.local/api/sandbox/health');
+  assert.equal(healthy.status, 200);
+  assert.equal(healthy.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await healthy.json(), { status: 'ok', database: 'connected', ledger: 'available' });
+
+  await d1.prepare('DROP TABLE journal_entries').run();
+  const degraded = await mf.dispatchFetch('https://sandbox.local/api/sandbox/health');
+  assert.equal(degraded.status, 503);
+  assert.deepEqual(await degraded.json(), { status: 'degraded', error: 'database_not_ready' });
+});

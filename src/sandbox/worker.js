@@ -8,9 +8,37 @@ import { handleSandboxApi } from './server/api.js';
 import { createD1Db } from './server/d1.js';
 import { runScheduledTick } from './server/scheduled.js';
 
+const HEALTH_TABLES = ['journal_entries', 'sessions', 'seasons'];
+
+function healthJson(body, status) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }
+  });
+}
+
+async function healthCheck(env) {
+  if (!env.DB) return healthJson({ status: 'unavailable', error: 'database_unavailable' }, 503);
+  try {
+    const db = createD1Db(env.DB);
+    const rows = await db.all(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('journal_entries', 'sessions', 'seasons')"
+    );
+    const tables = new Set(rows.map((row) => row.name));
+    const missing = HEALTH_TABLES.filter((table) => !tables.has(table));
+    if (missing.length > 0) {
+      return healthJson({ status: 'degraded', error: 'database_not_ready' }, 503);
+    }
+    return healthJson({ status: 'ok', database: 'connected', ledger: 'available' }, 200);
+  } catch {
+    return healthJson({ status: 'unavailable', error: 'database_unavailable' }, 503);
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === '/api/sandbox/health') return healthCheck(env);
     if (url.pathname.startsWith('/api/sandbox/')) {
       if (!env.DB) {
         return new Response(JSON.stringify({ error: 'database_unavailable' }), {
