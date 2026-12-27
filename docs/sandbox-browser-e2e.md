@@ -18,8 +18,9 @@ The harness in `tests/e2e/sandbox-browser-harness.mjs`:
    exercised.
 6. Launches headless Chromium through `@playwright/test`.
 
-The test-only Worker wrapper has a random-token-guarded `/__e2e/outbox` route
-for reading verification email. It also supplies the test email outbox. The
+The test-only Worker wrapper has random-token-guarded `/__e2e/outbox` and
+`/__e2e/context` routes for reading verification email and the Worker clock. It
+also supplies the test email outbox. The
 browser Turnstile script and the Worker's outbound Turnstile verifier are
 doubles, while registration still performs the real server-side verification
 request and fail-closed response handling. Neither test double is present in
@@ -27,7 +28,7 @@ the production Worker or production HTML entry.
 
 ## Journey and layout coverage
 
-The browser test covers:
+The main browser journey covers:
 
 - public registration and the test verification-link flow;
 - sign-in and confirmation that registration did not auto-enroll the member;
@@ -37,8 +38,16 @@ The browser test covers:
 - a real savings transfer, refresh persistence, sign-out, and sign-in again;
 - horizontal overflow checks at 320px, 375px, 768px, and 1280px.
 
-The test uses authoritative API data; it does not inject a demo balance or a
-mock transaction.
+`tests/e2e/sandbox-browser-authorization.test.mjs` adds a second real-session
+journey for an ordinary member, business owner, employee, steward, teacher, and
+a member of another school. It verifies backend denial of cross-member finance
+reads, role escalation, unauthorized venture management, and cross-school
+access, while allowing owner management and aggregate steward/teacher oversight.
+It also opens Home with the ordinary member's real HttpOnly session.
+
+Both tests use authoritative API data; they do not inject a demo balance or a
+mock transaction. Savings and ledger assertions wait for their respective
+panels independently so a refresh cannot produce a false loading-state failure.
 
 ## Commands
 

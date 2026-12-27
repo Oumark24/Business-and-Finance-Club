@@ -4,6 +4,7 @@
 
 import { normalizeSchoolCode } from '../domain/schools.js';
 import { requireActiveMembership } from './authorization.js';
+import { isDeployedRuntime } from './runtime.js';
 import { setSessionSeason } from './sessions.js';
 import { schoolColumnAvailable } from './tenant-service.js';
 import {
@@ -27,7 +28,7 @@ function invalidCode() {
 function requestIp(request, env) {
   const cloudflareIp = request.headers.get('cf-connecting-ip')?.trim();
   if (cloudflareIp) return cloudflareIp;
-  if (env?.ENVIRONMENT === 'production' || env?.SANDBOX_RUNTIME === 'production') return 'unknown';
+  if (isDeployedRuntime(env)) return 'unknown';
   return request.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'unknown';
 }
 

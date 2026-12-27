@@ -6,6 +6,7 @@
 
 import { handleSandboxApi } from './server/api.js';
 import { createD1Db } from './server/d1.js';
+import { deploymentConfigurationIssues } from './server/environment.js';
 import { runScheduledTick } from './server/scheduled.js';
 
 const HEALTH_TABLES = ['journal_entries', 'sessions', 'seasons'];
@@ -28,6 +29,10 @@ async function healthCheck(env) {
     const missing = HEALTH_TABLES.filter((table) => !tables.has(table));
     if (missing.length > 0) {
       return healthJson({ status: 'degraded', error: 'database_not_ready' }, 503);
+    }
+    const configurationIssues = deploymentConfigurationIssues(env);
+    if (configurationIssues.length > 0) {
+      return healthJson({ status: 'degraded', error: 'environment_not_ready', missing: configurationIssues }, 503);
     }
     return healthJson({ status: 'ok', database: 'connected', ledger: 'available' }, 200);
   } catch {

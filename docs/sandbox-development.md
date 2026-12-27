@@ -1,9 +1,23 @@
 # NYC Economy Sandbox — development environment
 
-Status: **non-production development only**, on branch `Startover`.
-This guide covers the dedicated Cloudflare development resources and the local
-Worker. It does not authorize a production deployment, a production migration,
-a DNS change, real email delivery, or real member data.
+Status: **non-production development and isolated verification only**, on branch
+`vibe/mhs-orbs-unified` (PR #3).
+This guide covers the dedicated Cloudflare development resources, an explicit
+staging configuration contract, and the local Worker. It does not authorize a
+production deployment, a production migration, a DNS change, real email
+delivery, or real member data.
+
+## Current verification boundary
+
+The checked-in application has hosted unit/build checks and isolated
+Miniflare/Chromium browser verification. Resource identifiers below are
+configuration, not proof that a remote database was migrated or a Worker was
+deployed. This work does not perform remote migrations or deployments
+automatically. No production or staging deployment, live Cron execution, live
+Cloudflare Turnstile verification, live Resend delivery, or live external AI
+provider response has been verified. Confirm the actual state with the
+Cloudflare CLI before using a shared development resource; never use these
+commands against production without separate reviewed authorization.
 
 ## Resources and safety boundaries
 
@@ -18,14 +32,16 @@ a DNS change, real email delivery, or real member data.
 | Development season | `season-dev-1` |
 | Scheduled trigger in the development config | hourly, `0 * * * *` |
 
-The pre-existing Worker `mh-orbs-club` was not changed. No development Worker
-has been deployed and there is no public development URL. The root GitHub
-Pages application and `main` are separate and untouched.
+The pre-existing Worker `mh-orbs-club` was not changed by this work. No
+public development URL is created by this guide; confirm any existing deployment
+with the Cloudflare CLI rather than assuming its state. The root GitHub Pages
+application and `main`/`Startover` branches remain separate and untouched.
 
-`cloudflare.config.ts` contains non-secret resource identifiers and development
-variables. Do not put OAuth tokens, API keys, passwords, or other secrets in
-that file, in source control, or in chat. `.dev.vars*` and generated
-`.cloudflare/` state are ignored by git.
+`cloudflare.config.ts` contains non-secret development, staging, and production
+configuration. Staging uses `SANDBOX_STAGING_*` resource variables and does not
+fall back to development or production resources. Do not put OAuth tokens, API
+keys, passwords, or other secrets in that file, in source control, or in chat.
+`.dev.vars*` and generated `.cloudflare/` state are ignored by git.
 
 ## Prerequisites
 
@@ -40,6 +56,31 @@ Set the account explicitly for D1 commands:
 export CLOUDFLARE_ACCOUNT_ID=f25150f3dcbb3d8d5507672e8f0694e1
 ```
 
+## Staging and production contract
+
+`cloudflare.config.ts` has three intentional modes:
+
+| Mode | Resource selection | Identity/provider behavior |
+|---|---|---|
+| `development` | Existing dedicated development account/D1 | Synthetic identities only with explicit local opt-in |
+| `staging` | `SANDBOX_STAGING_ACCOUNT_ID`, `SANDBOX_STAGING_DATABASE_ID`, and related staging variables | No synthetic identities; mandatory Turnstile; Resend adapter |
+| `production` | `SANDBOX_PRODUCTION_*` variables; no development fallback | No synthetic identities; mandatory Turnstile; Resend adapter |
+
+Staging requires its own `SANDBOX_STAGING_APP_BASE_URL` (HTTPS),
+`SANDBOX_STAGING_EMAIL_FROM`, and `SANDBOX_STAGING_TURNSTILE_SITE_KEY`, plus
+secret bindings for `TURNSTILE_SECRET_KEY`, `RESEND_API_KEY`, and optionally
+`AI_REFLECTION_API_KEY`. Optional reflection settings use the corresponding
+`SANDBOX_STAGING_AI_REFLECTION_*` variables. Production uses the existing
+`SANDBOX_PRODUCTION_*` and common provider variables. The Worker health endpoint
+returns `environment_not_ready` with only missing variable names when a deployed
+runtime lacks required authentication/email configuration; it never returns
+secret values.
+
+No staging or production deployment is performed by this repository guide.
+Select a mode only with the Cloudflare CLI's supported deployment workflow after
+reviewing `cf deploy --help`, and obtain separate authorization before deploying
+or applying migrations.
+
 ## Mode 1: local Worker + remote development D1 (default)
 
 This is the mode used for the shared development economy in this checkout.
@@ -47,10 +88,12 @@ The browser and Worker run locally, while API reads and writes use the
 dedicated remote development D1. It is not a multi-device deployment.
 
 ```sh
-cd /home/home/Business-and-Finance-Club-Startover
+cd /path/to/Business-and-Finance-Club
 npm ci
 
-# Apply pending migrations; an already-applied chain is a no-op.
+# Example only for an explicitly authorized development D1. Inspect first;
+# do not run this against production or an unapproved shared database.
+cf d1 migrations list db10f037-4ee4-4c5d-ab01-18fea657e3a5
 cf d1 migrations apply db10f037-4ee4-4c5d-ab01-18fea657e3a5 --dir ./migrations
 cf d1 migrations list db10f037-4ee4-4c5d-ab01-18fea657e3a5
 
@@ -77,7 +120,7 @@ the remote development D1.
 Stop any server using that local state first. Then:
 
 ```sh
-cd /home/home/Business-and-Finance-Club-Startover
+cd /path/to/Business-and-Finance-Club
 export CLOUDFLARE_ACCOUNT_ID=f25150f3dcbb3d8d5507672e8f0694e1
 
 cf d1 migrations apply db10f037-4ee4-4c5d-ab01-18fea657e3a5 --local --dir ./migrations
@@ -141,7 +184,11 @@ remote D1 import has been performed by this documentation.
 
 The Worker also exposes an unauthenticated, no-store health check at
 `/api/sandbox/health`. It returns `200` only when the required database and
-ledger tables are present; otherwise it returns a non-sensitive `503` response.
+ledger tables are present and deployed-runtime configuration is complete;
+otherwise it returns a non-sensitive `503` response. A deployed configuration
+failure is reported as `environment_not_ready` with missing variable names
+only, never secret values. Local test/development health retains its original
+`{status:"ok",database:"connected",ledger:"available"}` shape.
 
 School administrators can rotate a tenant's join code through
 `POST /api/sandbox/steward/schools/rotate-code` with an optional `schoolId` in
@@ -162,20 +209,25 @@ activates the aggregate household; repeating that call is idempotent.
 
 The household has `household-cash`, `household-income`, and
 `household-purchases` accounts in the existing ledger namespace. It starts
-with zero cash. Background labor weights are deterministically distributed
-across the five existing venture sectors. As a transparent initial simulation
-assumption, one weighted background worker generates one Orb of daily wage
-attempts, capped by the venture's actual ledger cash after reserving its
-routine operating expense. Wages debit venture cash and credit household cash;
-they never create Orbs.
+with zero cash. Background labor weights are allocated across all active
+ventures in each sector with deterministic capacity-proportional largest-
+remainder allocation; the total allocated weight never exceeds the sector's
+background workforce. As a transparent initial simulation assumption, one
+weighted background worker generates one Orb of daily wage attempts, capped by
+each venture's actual ledger cash after reserving its routine operating
+expense. Wages debit venture cash and credit household cash; they never create
+Orbs, and an unpayable share creates no purchasing power.
 
 Household purchases use the existing `recordSale` service, including inventory
 cost basis, COGS, balance updates, and idempotency keys. Household spending is
 considered before baseline market demand and shares the same recorded daily
-capacity. Current-day wages fund later spending, not a same-day circular sale.
-An explicit `baselineDemandEnabled: false` policy disables both simulated
-channels. Economies that have not initialized the background population keep
-the legacy behavior until that initialization occurs.
+capacity. The scheduler posts the day's wages only after that day's purchases
+and operating processing; new wages become spending power on the following
+simulated day, never later in the same business loop. Replay does not duplicate
+sales, wages, journal entries, or expenses. An explicit
+`baselineDemandEnabled: false` policy disables both simulated channels. Existing
+economies receive the funded-demand upgrade through the effective-dated policy
+migration rather than having historical policy rows rewritten.
 
 This is an aggregate economic model, not a claim that each background person
 has a separate bank account. Migration `0043` has been tested on fresh and
@@ -184,18 +236,23 @@ has been performed by this documentation.
 
 ## Migrations and scheduled processing
 
-Migrations `0001` through `0013` were applied to the dedicated remote
-development D1 in order. `cf d1 migrations list` should return no pending
-files; applying the chain again is safe. Local-only migrations use the explicit
-`--local` flag above.
+All checked-in migrations are applied by the fresh-database test harness and
+by the upgraded-database regression tests. That is local evidence, not proof
+of remote state. For an explicitly authorized development D1, inspect
+`cf d1 migrations list <database-id>` before applying anything; applying an
+already-applied chain is a no-op, but migration `0016` and later require the
+separate authorization described in the project instructions. Local-only
+migrations use the explicit `--local` flag above. No production or staging
+migration has been performed by this work.
 
-The scheduled handler is configured for an hourly trigger in the development
-Worker config, but **no deployed Cron has been verified**. The local
-`/cdn-cgi/local/scheduled` trigger follows the local wall clock. The development
-verification also called `runScheduledTick` with an explicit future timestamp
-against only the dedicated D1: day 1 posted once, a repeated tick posted zero
-new events, all journal entries balanced, and supply reconciliation remained
-true. Do not describe that as a deployed Cloudflare Cron test.
+The scheduled handler is configured for an hourly trigger in the development,
+staging, and production Worker configs, but **no deployed Cron has been
+verified**. The local `/cdn-cgi/local/scheduled` trigger follows the local wall
+clock. Scheduled tests call `runScheduledTick` with explicit timestamps and
+verify idempotent processing, balanced journal entries, and supply
+reconciliation. A failed scheduled tick is logged and rethrown through
+`waitUntil`; it is not reported as a successful no-op. Do not describe local
+scheduler tests as a deployed Cloudflare Cron test.
 
 ## Monetary observations
 
@@ -217,7 +274,7 @@ other local D1 that you need, and move the local D1 persistence directory to a
 backup outside source control:
 
 ```sh
-cd /home/home/Business-and-Finance-Club-Startover
+cd /path/to/Business-and-Finance-Club
 mv .cloudflare/state/v3/d1 \
   "/tmp/nyc-economy-sandbox-d1-backup-$(date +%Y%m%d-%H%M%S)"
 ```
@@ -256,14 +313,16 @@ development database, then update the development configuration explicitly.
 ## Multi-device and real-account limitation
 
 Two local browser profiles can use the same remote development D1, but this is
-not a public multi-device service. Real registration and recovery require an
-email provider and a valid `APP_BASE_URL`; no real email provider is configured
-and no real email has been sent. A remote development Worker must not be made
-publicly usable until real authentication (or an explicitly owner-approved
-development identity policy) is configured and authentication, active season
-membership, suspension, cross-season isolation, and private-record boundaries
-have been verified. Public deployment and any DNS change require the separate
-approval described in the mission.
+not a public multi-device service. The Resend adapter and server-side Turnstile
+verification are implemented and unit-tested, but live delivery and live
+challenge verification remain blocked until real provider credentials and a
+verified sender are configured. No real email has been sent by this work. A
+remote development Worker must not be made publicly usable until real
+authentication (or an explicitly owner-approved development identity policy) is
+configured and authentication, active season membership, suspension,
+cross-season isolation, and private-record boundaries have been verified.
+Public deployment and any DNS change require the separate approval described in
+the mission.
 
 ## Verification commands
 
@@ -277,10 +336,13 @@ node --test --test-concurrency=1 \
   tests/sandbox-worker-miniflare.test.mjs
 npm run build:cloudflare
 npm run check:sandbox-artifact
+npm run test:e2e
 git diff --check
 ```
 
-The full `npm test` and root `npm run verify:build` belong to the existing
-`Startover` GitHub Actions workflow after an authorized push; browser checks
-are reported separately. A local build or a green hosted run is not production
-verification, and the historical Phase 4 run `50573217397` remains unresolved.
+The full `npm test`, root `npm run verify:build`, Cloudflare build, artifact
+check, and browser suite belong to the existing GitHub Actions workflow after
+an authorized push. Browser tests use GitHub-hosted runners because they build
+the real app and launch Chromium. A local build or a green hosted run is not
+production verification; current evidence and external blockers are recorded
+in PR #3 rather than inferred from an older Actions run.

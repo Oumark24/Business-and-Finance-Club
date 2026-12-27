@@ -19,7 +19,7 @@
 import { hashPassword, verifyPassword, getDummyPasswordHash } from './passwords.js';
 import { randomToken, hashToken, newId } from './tokens.js';
 import { sendEmail, EmailNotConfiguredError, emailSetupInstructions, requireAppBaseUrl, assertEmailDeliveryConfigured } from './email.js';
-import { isProductionRuntime } from './identity.js';
+import { isDeployedRuntime } from './runtime.js';
 import {
   RATE_LIMIT_POLICIES,
   checkRateLimitBuckets,
@@ -156,7 +156,7 @@ function turnstileSecret(env) {
 }
 
 function turnstileRequired(env) {
-  return isProductionRuntime(env) || env?.TURNSTILE_REQUIRED === 'true';
+  return isDeployedRuntime(env) || env?.TURNSTILE_REQUIRED === 'true';
 }
 
 function turnstileToken(body, request) {
@@ -176,8 +176,8 @@ function turnstileFailure(status, error) {
 }
 
 // Returns null when registration may continue, otherwise an API response.
-// Production never treats a missing secret, missing token, provider error, or
-// malformed response as a successful challenge. Development can opt in with
+// Deployed runtimes never treat a missing secret, missing token, provider error,
+// or malformed response as a successful challenge. Development can opt in with
 // TURNSTILE_REQUIRED=true; when no secret is configured it remains optional.
 async function verifyRegistrationTurnstile({ body, env, request }) {
   const required = turnstileRequired(env);
@@ -319,7 +319,7 @@ function requestIp(request, env) {
   if (cloudflareIp) return cloudflareIp;
   // Forwarding headers are caller-controlled outside Cloudflare. Never trust
   // them for a production runtime; use a shared fail-closed bucket instead.
-  if (isProductionRuntime(env)) return 'unknown';
+  if (isDeployedRuntime(env)) return 'unknown';
   const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0].trim();
   return forwarded || 'unknown';
 }

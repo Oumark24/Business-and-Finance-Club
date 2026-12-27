@@ -91,12 +91,67 @@ function productionConfig() {
         TURNSTILE_REQUIRED: text('true'),
         // These are external secret bindings, not source-controlled values.
         TURNSTILE_SECRET_KEY: secret(),
-        RESEND_API_KEY: secret()
+        RESEND_API_KEY: secret(),
+        // Optional reflection provider. The rules-based fallback remains
+        // active when these bindings are not configured.
+        AI_REFLECTION_API_KEY: secret(),
+        AI_REFLECTION_PROVIDER: text(process.env.AI_REFLECTION_PROVIDER),
+        AI_REFLECTION_BASE_URL: text(process.env.AI_REFLECTION_BASE_URL),
+        AI_REFLECTION_MODEL: text(process.env.AI_REFLECTION_MODEL),
+        AI_REFLECTION_PROVIDER_NAME: text(process.env.AI_REFLECTION_PROVIDER_NAME)
       }
     }
   };
 }
 
-export default ({ mode }) => mode === 'production'
-  ? productionConfig()
-  : developmentConfig(mode);
+function stagingConfig() {
+  const databaseId = String(process.env.SANDBOX_STAGING_DATABASE_ID ?? '').trim();
+  const databaseName = String(process.env.SANDBOX_STAGING_DATABASE_NAME ?? 'nyc-economy-sandbox-staging').trim();
+  const seasonId = String(process.env.SANDBOX_STAGING_SEASON_ID ?? '').trim();
+
+  // Staging has its own resource identifiers and never falls back to the
+  // development or production account/database. Synthetic identities are
+  // omitted, Turnstile is mandatory, and email uses the real Resend adapter.
+  return {
+    accountId: String(process.env.SANDBOX_STAGING_ACCOUNT_ID ?? '').trim(),
+    worker: {
+      name: String(process.env.SANDBOX_STAGING_WORKER_NAME ?? 'nyc-economy-sandbox-staging').trim(),
+      compatibilityDate: String(process.env.SANDBOX_STAGING_COMPATIBILITY_DATE ?? '2026-12-16').trim(),
+      entrypoint: './src/sandbox/worker.js',
+      assets: {
+        notFoundHandling: 'single-page-application',
+        runWorkerFirst: ['/api/sandbox/*']
+      },
+      triggers: [
+        { type: 'scheduled', schedule: String(process.env.SANDBOX_STAGING_CRON_SCHEDULE ?? '0 * * * *').trim() }
+      ],
+      env: {
+        ...(databaseId
+          ? { DB: { type: 'd1', id: databaseId, name: databaseName } }
+          : {}),
+        ENVIRONMENT: text('staging'),
+        SANDBOX_RUNTIME: text('staging'),
+        ...(seasonId ? { SANDBOX_SEASON_ID: text(seasonId) } : {}),
+        SANDBOX_MAX_CATCH_UP_DAYS: text(process.env.SANDBOX_STAGING_MAX_CATCH_UP_DAYS ?? '30'),
+        APP_BASE_URL: text(process.env.SANDBOX_STAGING_APP_BASE_URL),
+        EMAIL_PROVIDER: text('resend'),
+        EMAIL_FROM: text(process.env.SANDBOX_STAGING_EMAIL_FROM),
+        TURNSTILE_SITE_KEY: text(process.env.SANDBOX_STAGING_TURNSTILE_SITE_KEY),
+        TURNSTILE_REQUIRED: text('true'),
+        TURNSTILE_SECRET_KEY: secret(),
+        RESEND_API_KEY: secret(),
+        AI_REFLECTION_API_KEY: secret(),
+        AI_REFLECTION_PROVIDER: text(process.env.SANDBOX_STAGING_AI_REFLECTION_PROVIDER),
+        AI_REFLECTION_BASE_URL: text(process.env.SANDBOX_STAGING_AI_REFLECTION_BASE_URL),
+        AI_REFLECTION_MODEL: text(process.env.SANDBOX_STAGING_AI_REFLECTION_MODEL),
+        AI_REFLECTION_PROVIDER_NAME: text(process.env.SANDBOX_STAGING_AI_REFLECTION_PROVIDER_NAME)
+      }
+    }
+  };
+}
+
+export default ({ mode }) => {
+  if (mode === 'production') return productionConfig();
+  if (mode === 'staging') return stagingConfig();
+  return developmentConfig(mode);
+};

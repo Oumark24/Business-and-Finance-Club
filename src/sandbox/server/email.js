@@ -2,10 +2,10 @@
 //
 // Providers (selected with env.EMAIL_PROVIDER):
 //   test      - test-only: appends messages to env.EMAIL_OUTBOX (an array).
-//               Never usable in either production runtime.
+//               Never usable in a deployed runtime.
 //   console   - development only: logs metadata, never the message body or
 //               token-bearing link. Requires ALLOW_CONSOLE_EMAIL=true and is
-//               hard-disabled in either production runtime.
+//               hard-disabled in deployed runtimes.
 //   resend    - production provider via the Resend HTTPS API using fetch.
 //               Requires env.RESEND_API_KEY and env.EMAIL_FROM.
 //
@@ -13,18 +13,18 @@
 // APP_BASE_URL is therefore required before any provider accepts the message;
 // otherwise delivery fails closed rather than sending a nonfunctional link.
 // Raw tokens are never written to server logs (the test outbox is test data,
-// not a log). Both production markers disable test/console delivery and HTTP
+// not a log). Deployed runtime markers disable test/console delivery and HTTP
 // application URLs through the shared runtime predicate.
 //
-// Required environment variables for production email delivery:
+// Required environment variables for deployed email delivery:
 //   EMAIL_PROVIDER=resend
 //   RESEND_API_KEY=<provider API key, stored as a Cloudflare secret>
 //   EMAIL_FROM=<verified sender, e.g. sandbox@example.club>
 //   APP_BASE_URL=<public base URL used to build verification/recovery links>
 
-import { isProductionRuntime } from './identity.js';
+import { isDeployedRuntime } from './runtime.js';
 
-export { isProductionRuntime } from './identity.js';
+export { isDeployedRuntime, isProductionRuntime } from './runtime.js';
 
 export class EmailNotConfiguredError extends Error {
   constructor() {
@@ -41,7 +41,7 @@ export function requireAppBaseUrl(env) {
   } catch {
     throw new EmailNotConfiguredError();
   }
-  const requireHttps = isProductionRuntime(env) || env?.EMAIL_PROVIDER === 'resend';
+  const requireHttps = isDeployedRuntime(env) || env?.EMAIL_PROVIDER === 'resend';
   const allowedProtocol = requireHttps ? url.protocol === 'https:' : url.protocol === 'https:' || url.protocol === 'http:';
   if (
     !allowedProtocol ||
@@ -61,11 +61,11 @@ export function assertEmailDeliveryConfigured(env) {
   requireAppBaseUrl(env);
   const provider = env?.EMAIL_PROVIDER;
   if (provider === 'test') {
-    if (isProductionRuntime(env) || !Array.isArray(env.EMAIL_OUTBOX)) throw new EmailNotConfiguredError();
+    if (isDeployedRuntime(env) || !Array.isArray(env.EMAIL_OUTBOX)) throw new EmailNotConfiguredError();
     return;
   }
   if (provider === 'console') {
-    if (isProductionRuntime(env) || env.ALLOW_CONSOLE_EMAIL !== 'true') throw new EmailNotConfiguredError();
+    if (isDeployedRuntime(env) || env.ALLOW_CONSOLE_EMAIL !== 'true') throw new EmailNotConfiguredError();
     return;
   }
   if (provider === 'resend') {
@@ -82,21 +82,21 @@ export async function sendEmail(env, { to, subject, text }) {
   const provider = env?.EMAIL_PROVIDER;
 
   if (provider === 'test') {
-    if (isProductionRuntime(env)) throw new EmailNotConfiguredError();
+    if (isDeployedRuntime(env)) throw new EmailNotConfiguredError();
     if (!Array.isArray(env.EMAIL_OUTBOX)) throw new EmailNotConfiguredError();
     env.EMAIL_OUTBOX.push({ to, subject, text });
     return { delivery: 'test-outbox' };
   }
 
   if (provider === 'console') {
-    if (isProductionRuntime(env) || env.ALLOW_CONSOLE_EMAIL !== 'true') throw new EmailNotConfiguredError();
+    if (isDeployedRuntime(env) || env.ALLOW_CONSOLE_EMAIL !== 'true') throw new EmailNotConfiguredError();
     // Do not print `text`: it contains the raw verification/reset token.
     console.info(`[sandbox-email] development message to ${to}; subject: ${subject}; body omitted from logs`);
     return { delivery: 'console-log' };
   }
 
   if (provider === 'resend') {
-    if (isProductionRuntime(env) && !env.RESEND_API_KEY) throw new EmailNotConfiguredError();
+    if (isDeployedRuntime(env) && !env.RESEND_API_KEY) throw new EmailNotConfiguredError();
     if (!env.RESEND_API_KEY || !env.EMAIL_FROM) throw new EmailNotConfiguredError();
     // EMAIL_FETCH is a test-only injection point. Production uses the
     // Worker's global fetch and always calls Resend's documented HTTPS API.

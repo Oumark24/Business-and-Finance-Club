@@ -1,11 +1,12 @@
 # Sandbox authentication & account management — setup and configuration
 
-This document describes the authentication system on the `Startover` branch
-(migrations `0005_sandbox_identity.sql`,
-`0006_sandbox_auth_redemption.sql`, and `0007_sandbox_verification_lock.sql`).
-A dedicated non-production development D1 has since been provisioned; see
-`docs/sandbox-development.md`. No secrets, real email delivery, public Worker,
-or production deployment was created.
+This document describes the authentication system on branch
+`vibe/mhs-orbs-unified` (PR #3), including migrations
+`0005_sandbox_identity.sql`, `0006_sandbox_auth_redemption.sql`, and
+`0007_sandbox_verification_lock.sql`. See `docs/sandbox-development.md` for the
+development/staging resource contract. No secrets, real email delivery, public
+Worker, staging deployment, or production deployment was created or verified by
+this work.
 
 ## Architecture summary
 
@@ -29,8 +30,8 @@ or production deployment was created.
   role. Steward Room = steward + teacher. Account management = admin.
 - **Synthetic test identities** (`x-sandbox-test-user`) are isolated to
   `SANDBOX_RUNTIME=test`, or `SANDBOX_RUNTIME=development` with
-  `SANDBOX_ALLOW_SYNTHETIC=true`, and are hard-disabled when
-  `ENVIRONMENT=production`.
+  `SANDBOX_ALLOW_SYNTHETIC=true`. They are hard-disabled for production and
+  staging runtimes; the staging configuration omits the opt-in.
 - **Worker database boundary**: `src/sandbox/worker.js` adapts a raw D1
   binding once for fetch and scheduled requests. `createD1Db` returns an
   existing application db port unchanged, so test adapters are not wrapped
@@ -55,11 +56,16 @@ or production deployment was created.
 | `AI_REFLECTION_PROVIDER_NAME` | Human-readable provider label returned with feedback | optional |
 | `SESSION_TTL_DAYS` | Session lifetime in days (1–365) | `7` |
 | `PASSWORD_ITERATIONS` | PBKDF2 iterations (10000–2000000) | `100000`; see benchmark warning below |
-| `SANDBOX_RUNTIME` | `test` / `development` / `production` runtime marker | unset = synthetic disabled |
-| `SANDBOX_ALLOW_SYNTHETIC` | Dev-only synthetic identities opt-in (`true`) | unset = disabled |
+| `SANDBOX_RUNTIME` | `test` / `development` / `staging` / `production` runtime marker | unset = synthetic disabled |
+| `SANDBOX_ALLOW_SYNTHETIC` | Dev-only synthetic identities opt-in (`true`) | unset = disabled; omitted in staging/production |
 | `SANDBOX_ALLOWED_ORIGINS` | Comma-separated additional trusted browser origins | optional; no wildcard |
-| `ENVIRONMENT` | Set to `production` to hard-disable synthetic identities and require HTTPS email links | — |
+| `ENVIRONMENT` | `production` or `staging` enables deployed configuration checks and hard-disables synthetic identities | — |
 | `SANDBOX_SEASON_ID` | Pin the active season (otherwise the active season is looked up) | optional |
+| `SANDBOX_STAGING_*` | Separate staging account, D1, season, app URL, sender, Turnstile site key, cron, and optional AI settings | required for the staging contract; no development/production fallback |
+
+`TURNSTILE_SITE_KEY` is the Worker-side public site-key variable used by the
+staging/production configuration. The browser build's `VITE_TURNSTILE_SITE_KEY`
+must be supplied at build time as well; neither value is a secret.
 
 ## Rate limiting
 
@@ -203,7 +209,14 @@ Admin (role `admin`): `GET /api/sandbox/admin/members`,
   Deployed Cloudflare production compatibility has NOT been verified.
 - Real Worker CPU viability of PBKDF2 is unverified; use the benchmark and a
   target-runtime measurement before deployment.
-- Actual email delivery has not been tested without a configured provider.
-- The dedicated development D1 is provisioned and migrated, but no Worker is
-  deployed. Real multi-device authentication and any public endpoint still
-  require separate owner approval; see `docs/sandbox-development.md`.
+- The Resend adapter is tested against mocked provider responses, including
+  invalid credentials, malformed responses, and network failures. Live delivery
+  remains unverified without a real API key and verified sender.
+- Live Cloudflare Turnstile and external AI provider responses likewise remain
+  unverified without their credentials. The rules-based AI fallback is labeled
+  and cannot modify financial records.
+- Development/staging resource identifiers are configuration, not proof of a
+  current remote migration or deployment. No production or staging Worker,
+  D1 migration, or Cron execution was performed by this work; real
+  multi-device authentication and any public endpoint still require separate
+  owner approval; see `docs/sandbox-development.md`.

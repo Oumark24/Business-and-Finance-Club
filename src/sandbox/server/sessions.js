@@ -5,6 +5,7 @@
 // Authentication tokens are never stored in localStorage.
 
 import { randomToken, hashToken, newId } from './tokens.js';
+import { isDeployedRuntime } from './runtime.js';
 import { resolveSeasonId } from './authorization.js';
 import { getMoneyScale } from './money-scale.js';
 import { schoolColumnAvailable } from './tenant-service.js';
@@ -36,7 +37,7 @@ export function parseCookies(request) {
 }
 
 function cookieOptions(env, request, maxAgeSeconds) {
-  const secure = env?.ENVIRONMENT === 'production' || new URL(request.url).protocol === 'https:';
+  const secure = isDeployedRuntime(env) || new URL(request.url).protocol === 'https:';
   return `Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure ? '; Secure' : ''}`;
 }
 
