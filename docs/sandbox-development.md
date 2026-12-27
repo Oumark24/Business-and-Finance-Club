@@ -151,6 +151,37 @@ updates the school and economy atomically, and records an audit event without
 storing either code. The new code is returned only to the authorized caller;
 the previous code stops working immediately.
 
+## Background population model
+
+Migration `0043_sandbox_background_households.sql` adds one aggregate
+`background_households` row per economy and immutable `background_wages`
+audit records. The existing 30 lightweight background residents remain
+non-login identities and do not receive personal ledger accounts. The first
+detailed resident assignment calls `ensureBackgroundPopulation`, which also
+activates the aggregate household; repeating that call is idempotent.
+
+The household has `household-cash`, `household-income`, and
+`household-purchases` accounts in the existing ledger namespace. It starts
+with zero cash. Background labor weights are deterministically distributed
+across the five existing venture sectors. As a transparent initial simulation
+assumption, one weighted background worker generates one Orb of daily wage
+attempts, capped by the venture's actual ledger cash after reserving its
+routine operating expense. Wages debit venture cash and credit household cash;
+they never create Orbs.
+
+Household purchases use the existing `recordSale` service, including inventory
+cost basis, COGS, balance updates, and idempotency keys. Household spending is
+considered before baseline market demand and shares the same recorded daily
+capacity. Current-day wages fund later spending, not a same-day circular sale.
+An explicit `baselineDemandEnabled: false` policy disables both simulated
+channels. Economies that have not initialized the background population keep
+the legacy behavior until that initialization occurs.
+
+This is an aggregate economic model, not a claim that each background person
+has a separate bank account. Migration `0043` has been tested on fresh and
+upgraded local SQLite schemas; no remote development or production D1 migration
+has been performed by this documentation.
+
 ## Migrations and scheduled processing
 
 Migrations `0001` through `0013` were applied to the dedicated remote
@@ -231,6 +262,7 @@ Useful focused checks are:
 ```sh
 node --test --test-concurrency=1 \
   tests/sandbox-entry.test.mjs tests/sandbox-migrations.test.mjs \
+  tests/sandbox-background-population.test.mjs \
   tests/sandbox-onboarding-service.test.mjs tests/sandbox-economy-clock.test.mjs \
   tests/sandbox-worker-miniflare.test.mjs
 npm run build:cloudflare

@@ -277,6 +277,21 @@ test('real D1 applies the loan affordability migration without rewriting existin
   assert.equal(row.repayment_assessed_at, null);
 });
 
+test('real D1 applies the background household migration', async (t) => {
+  const mf = await createLocalWorker(t);
+  const d1 = await mf.getD1Database('DB');
+  for (const table of ['seasons', 'ventures', 'journal_entries']) {
+    await d1.prepare(`CREATE TABLE ${table} (id TEXT PRIMARY KEY)`).run();
+  }
+  await d1.prepare("INSERT INTO seasons (id) VALUES ('season-1')").run();
+  const migration = readFileSync(path.join(projectRoot, 'migrations', '0043_sandbox_background_households.sql'), 'utf8');
+  for (const statement of splitSqlStatements(migration)) await d1.prepare(statement).run();
+  const householdTable = await d1.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'background_households'").first();
+  const wageTable = await d1.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'background_wages'").first();
+  assert.equal(householdTable.name, 'background_households');
+  assert.equal(wageTable.name, 'background_wages');
+});
+
 test('health endpoint verifies required tables without authentication or member data', async (t) => {
   const mf = await createLocalWorker(t);
   const d1 = await mf.getD1Database('DB');

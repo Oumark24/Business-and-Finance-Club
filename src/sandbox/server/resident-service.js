@@ -11,6 +11,7 @@ import { getMoneyScale } from './money-scale.js';
 import { postJournalEntry } from './ledger-service.js';
 import { hasColumn } from './economic-subject-service.js';
 import { generateReflectionFeedback } from './ai-reflection-service.js';
+import { ensureBackgroundHousehold } from './background-population-service.js';
 import {
   hasTable,
   operationError,
@@ -87,35 +88,40 @@ async function createResident({ db, seasonId, alias, background = '', population
 }
 
 // Background residents are deliberately lightweight economic identities. They
-// have no login credentials, memberships, or personal ledger accounts; their
+// have no login credentials, memberships, or personal ledger accounts. Their
 // integer spending weights participate in shared demand through the existing
-// market buyer. The first detailed assignment provisions this bounded population.
+// market buyer, while one aggregate household receives wage-funded spending
+// power through the ledger. The first detailed assignment provisions both.
 export async function ensureBackgroundPopulation({ db, seasonId, occurredAt = nowIso() }) {
+  const timestamp = validTimestamp(occurredAt);
   const existing = await db.get(
     "SELECT COUNT(*) AS n FROM residents WHERE season_id = ? AND population_tier = 'background'",
     [seasonId]
   );
-  if (existing?.n > 0) return existing.n;
-  const timestamp = validTimestamp(occurredAt);
-  const statements = [];
-  for (let index = 0; index < 30; index += 1) {
-    statements.push({
-      sql: `INSERT INTO residents
-              (id, season_id, alias, background, population_tier, path, spending_weight, status, created_at)
-            VALUES (?, ?, ?, ?, 'background', ?, ?, 'active', ?)
-            ON CONFLICT(id) DO NOTHING`,
-      params: [
-        `background:${seasonId}:${index + 1}`,
-        seasonId,
-        `Background Resident ${index + 1}`,
-        'Background household influencing shared demand',
-        ['earner', 'operator', 'investor'][index % 3],
-        index % 5 === 0 ? 2 : 1,
-        timestamp
-      ]
-    });
+  if (!(existing?.n > 0)) {
+    const statements = [];
+    for (let index = 0; index < 30; index += 1) {
+      statements.push({
+        sql: `INSERT INTO residents
+                (id, season_id, alias, background, population_tier, path, spending_weight, status, created_at)
+              VALUES (?, ?, ?, ?, 'background', ?, ?, 'active', ?)
+              ON CONFLICT(id) DO NOTHING`,
+        params: [
+          `background:${seasonId}:${index + 1}`,
+          seasonId,
+          `Background Resident ${index + 1}`,
+          'Background household influencing shared demand',
+          ['earner', 'operator', 'investor'][index % 3],
+          index % 5 === 0 ? 2 : 1,
+          timestamp
+        ]
+      });
+    }
+    await db.batch(statements);
   }
-  await db.batch(statements);
+  // This is intentionally idempotent and also activates the aggregate model
+  // for an existing background population after migration 0043.
+  await ensureBackgroundHousehold({ db, seasonId, occurredAt: timestamp });
   return db.get(
     "SELECT COUNT(*) AS n FROM residents WHERE season_id = ? AND population_tier = 'background'",
     [seasonId]

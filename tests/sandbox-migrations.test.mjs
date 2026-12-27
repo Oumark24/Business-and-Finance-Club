@@ -3,6 +3,7 @@ import { readdirSync } from 'node:fs';
 import test from 'node:test';
 
 import { createNodeSqliteDb, loadMigration } from './sandbox-test-db.mjs';
+import { ensureBackgroundPopulation } from '../src/sandbox/server/resident-service.js';
 
 test('all sandbox migrations apply in order on a fresh SQLite database', (t) => {
   const migrations = readdirSync(new URL('../migrations/', import.meta.url))
@@ -43,4 +44,26 @@ test('loan affordability migration preserves existing loan rows', (t) => {
   assert.equal(loan.repayment_eligible, null);
   assert.equal(loan.repayment_assessment_json, null);
   assert.equal(loan.repayment_assessed_at, null);
+});
+
+test('background household migration preserves an existing population and activates once', async (t) => {
+  const migrations = readdirSync(new URL('../migrations/', import.meta.url))
+    .filter((file) => file.endsWith('.sql') && file < '0043_sandbox_background_households.sql')
+    .sort();
+  const db = createNodeSqliteDb({ migrations });
+  t.after(() => db.sqlite.close());
+  db.sqlite.exec(`
+    INSERT INTO seasons (id, name, status, opening_supply, created_at)
+      VALUES ('season-old', 'Existing Economy', 'active', 0, '2026-01-01T00:00:00.000Z');
+    INSERT INTO residents
+      (id, season_id, alias, background, population_tier, path, spending_weight, status, created_at)
+      VALUES ('background:season-old:1', 'season-old', 'Existing Background', '', 'background',
+              'earner', 2, 'active', '2026-01-01T00:00:00.000Z');
+  `);
+  const before = db.get("SELECT * FROM residents WHERE id = 'background:season-old:1'");
+  db.sqlite.exec(loadMigration('0043_sandbox_background_households.sql'));
+  assert.deepEqual(db.get("SELECT * FROM residents WHERE id = 'background:season-old:1'"), before);
+  assert.equal(await ensureBackgroundPopulation({ db, seasonId: 'season-old', occurredAt: '2026-01-02T00:00:00.000Z' }), 1);
+  assert.equal((await db.get("SELECT COUNT(*) AS n FROM background_households WHERE season_id = 'season-old'")).n, 1);
+  assert.equal((await db.get("SELECT COUNT(*) AS n FROM residents WHERE season_id = 'season-old' AND population_tier = 'background'")).n, 1);
 });

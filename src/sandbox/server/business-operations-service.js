@@ -7,6 +7,11 @@ import { orbAmountToStorage, orbInputToStorage } from '../domain/money-conversio
 import { estimateDailyDemand, reputationFromEvents, ventureCapacity } from '../domain/business-demand.js';
 import { investmentByKey, VENTURE_INVESTMENT_CATALOG } from '../domain/business-investments.js';
 import { ensureAccount } from './accounts.js';
+import {
+  backgroundLaborWeights,
+  getBackgroundHousehold,
+  recordBackgroundWage
+} from './background-population-service.js';
 import { requireActiveMembership } from './authorization.js';
 import { getMoneyScale } from './money-scale.js';
 import { postJournalEntry } from './ledger-service.js';
@@ -638,6 +643,11 @@ export async function processBusinessDay({ db, seasonId, day, occurredAt, policy
         [seasonId]
       )?.weight ?? 0
     : 0;
+  const backgroundHousehold = await getBackgroundHousehold({ db, seasonId });
+  const backgroundLabor = backgroundHousehold
+    ? await backgroundLaborWeights({ db, seasonId })
+    : {};
+  const simulatedDemand = config.baselineDemandEnabled === true;
   let posted = 0;
   let shortfalls = 0;
   let skipped = 0;
@@ -648,14 +658,55 @@ export async function processBusinessDay({ db, seasonId, day, occurredAt, policy
     const reputation = reputationFromEvents(reputationEvents);
     const capacity = ventureCapacity(purchases);
     const demandInput = { venture, competitors: allVentures, reputation, capacity, backgroundWeight };
-    const projectedQuantity = config.baselineDemandEnabled === true
-      ? estimateDailyDemand(demandInput)
+    // The aggregate household spends only cash it received from earlier wage
+    // postings. It is considered first so funded household demand can use the
+    // recorded capacity; baseline demand receives the remaining capacity.
+    const householdFunds = simulatedDemand && backgroundHousehold
+      ? await availableCashFromLedger(db, backgroundHousehold.accounts.cash.id)
+      : 0;
+    const householdQuantity = simulatedDemand && backgroundHousehold && capacity > 0 && householdFunds > 0
+      ? estimateDailyDemand({ ...demandInput, customerFunds: householdFunds })
+      : 0;
+    let householdCapacityUsed = 0;
+    if (householdQuantity > 0) {
+      const key = `background-sale:${seasonId}:day:${day}:venture:${venture.id}`;
+      try {
+        const result = await recordSale({
+          db, actor: { id: 'system', seasonId }, ventureId: venture.id, quantity: householdQuantity,
+          idempotencyKey: key, seasonId, occurredAt: timestamp, internal: true,
+          buyer: {
+            type: 'market',
+            cashAccountId: backgroundHousehold.accounts.cash.id,
+            expenseAccountId: backgroundHousehold.accounts.purchases.id,
+            label: 'background households'
+          },
+          day
+        });
+        if (result.status === 'posted') posted += 1;
+        householdCapacityUsed = householdQuantity;
+        await resolveDistress(db, key, result.entryId ?? `entry:${key}`, timestamp);
+      } catch (error) {
+        if (/Insufficient venture inventory/.test(error?.message ?? '')) {
+          // Unfulfilled optional demand is a counted shortfall, not a new
+          // distress obligation or a request to create more inventory/cash.
+          shortfalls += 1;
+        } else if (/Insufficient market cash|not active|venture_not_active/.test(error?.message ?? '') || error?.code === 'venture_not_active') {
+          skipped += 1;
+        } else {
+          throw error;
+        }
+      }
+    }
+
+    const remainingCapacity = Math.max(0, capacity - householdCapacityUsed);
+    const projectedQuantity = simulatedDemand
+      ? estimateDailyDemand({ ...demandInput, capacity: remainingCapacity })
       : 0;
     const customerFunds = projectedQuantity > 0
       ? await availableCashFromLedger(db, treasury.id)
       : 0;
     const quantity = projectedQuantity > 0
-      ? estimateDailyDemand({ ...demandInput, customerFunds })
+      ? estimateDailyDemand({ ...demandInput, capacity: remainingCapacity, customerFunds })
       : 0;
     if (projectedQuantity > 0 && quantity === 0) skipped += 1;
     if (quantity > 0) {
@@ -721,6 +772,29 @@ export async function processBusinessDay({ db, seasonId, day, occurredAt, policy
           shortfalls += 1;
         } else {
           throw error;
+        }
+      }
+    }
+
+    if (simulatedDemand && backgroundHousehold) {
+      const laborWeight = backgroundLabor[venture.sector] ?? 0;
+      if (laborWeight > 0) {
+        try {
+          const result = await recordBackgroundWage({
+            db, venture, seasonId, day, household: backgroundHousehold,
+            industry: venture.sector, laborWeight, occurredAt: timestamp,
+            policyVersionId: policy?.id
+          });
+          if (result.status === 'posted') posted += 1;
+        } catch (error) {
+          // Optional aggregate wages are skipped safely if a concurrent sale,
+          // closure, or cash movement makes them unaffordable. Required member
+          // payroll above retains its existing distress handling.
+          if (/Insufficient|not active|venture_not_active/.test(error?.message ?? '') || error?.code === 'venture_not_active') {
+            skipped += 1;
+          } else {
+            throw error;
+          }
         }
       }
     }
