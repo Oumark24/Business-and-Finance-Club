@@ -131,6 +131,13 @@ svg.lucide {
 }
 
 @media (max-width: 480px) {
+  html,
+  body {
+    /* A fixed 320px minimum plus a classic vertical scrollbar creates
+       horizontal overflow at the smallest supported viewport. Let the
+       layout use the actual client width instead. */
+    min-width: 0;
+  }
   html {
     scrollbar-gutter: auto;
   }
