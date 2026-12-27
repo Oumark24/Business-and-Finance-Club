@@ -3,6 +3,7 @@
 // supplies a role or membership status.
 
 import { normalizeSchoolCode } from '../domain/schools.js';
+import { requireActiveMembership } from './authorization.js';
 import { setSessionSeason } from './sessions.js';
 import { schoolColumnAvailable } from './tenant-service.js';
 import {
@@ -32,6 +33,26 @@ function requestIp(request, env) {
 
 async function hasTable(db, table) {
   return Boolean(await db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", [table]));
+}
+
+const SCHOOL_LEADERSHIP_ROLES = new Set(['steward', 'teacher', 'admin']);
+
+function randomSchoolCode() {
+  // Rejection sampling avoids modulo bias while producing a six-digit code.
+  const values = new Uint32Array(1);
+  const range = 900000;
+  const limit = Math.floor(0x100000000 / range) * range;
+  do {
+    crypto.getRandomValues(values);
+  } while (values[0] >= limit);
+  return String(100000 + (values[0] % range));
+}
+
+async function schoolCodeInUse(db, code, schoolId, seasonId) {
+  const school = await db.get('SELECT id FROM schools WHERE access_code = ? AND id <> ?', [code, schoolId]);
+  if (school) return true;
+  const season = await db.get('SELECT id FROM seasons WHERE access_code = ? AND id <> ?', [code, seasonId]);
+  return Boolean(season);
 }
 
 async function enforceSchoolRateLimit({ db, request, env, actor, action, now }) {
@@ -223,4 +244,64 @@ export async function selectSchool({ db, actor, body, request, env, now = new Da
     seasonId: season.id
   });
   return { selected: true, ...membershipView(season, membership) };
+}
+
+export async function rotateSchoolCode({ db, actor, seasonId, schoolId = null, occurredAt = new Date().toISOString() }) {
+  if (!await hasTable(db, 'schools') || !await hasTable(db, 'steward_actions')) {
+    throw schoolError('school code rotation requires the current schema', 503, 'schema_not_available');
+  }
+  const membership = await requireActiveMembership(db, actor, seasonId);
+  if (!membership || !SCHOOL_LEADERSHIP_ROLES.has(membership.role)) {
+    throw schoolError('forbidden: school leadership required', 403, 'forbidden');
+  }
+  const school = schoolId
+    ? await db.get('SELECT * FROM schools WHERE id = ? AND active_economy_id = ?', [schoolId, seasonId])
+    : await db.get('SELECT * FROM schools WHERE active_economy_id = ?', [seasonId]);
+  if (!school || school.status !== 'active' || (membership.school_id && membership.school_id !== school.id)) {
+    throw schoolError('forbidden: school not found in the active tenant', 403, 'forbidden');
+  }
+  const season = await db.get('SELECT * FROM seasons WHERE id = ?', [seasonId]);
+  if (!season || (season.school_id && season.school_id !== school.id)) {
+    throw schoolError('forbidden: economy tenant mismatch', 403, 'forbidden');
+  }
+  let timestamp;
+  try {
+    timestamp = new Date(occurredAt).toISOString();
+  } catch {
+    throw new RangeError('occurredAt must be a valid timestamp');
+  }
+
+  let code = null;
+  for (let attempt = 0; attempt < 32; attempt += 1) {
+    const candidate = randomSchoolCode();
+    if (candidate === school.access_code || candidate === season.access_code) continue;
+    if (!await schoolCodeInUse(db, candidate, school.id, seasonId)) {
+      code = candidate;
+      break;
+    }
+  }
+  if (!code) throw schoolError('school code generation failed; retry', 503, 'school_code_generation_failed');
+
+  await db.batch([
+    {
+      sql: 'UPDATE schools SET access_code = ? WHERE id = ? AND active_economy_id = ?',
+      params: [code, school.id, seasonId]
+    },
+    {
+      sql: 'UPDATE seasons SET access_code = ? WHERE id = ?',
+      params: [code, seasonId]
+    },
+    {
+      sql: `INSERT INTO steward_actions (id, season_id, actor_id, action, detail_json, created_at)
+            VALUES (?, ?, ?, 'school_code_rotated', ?, ?)`,
+      params: [
+        `audit:${crypto.randomUUID()}`,
+        seasonId,
+        membership.member_id,
+        JSON.stringify({ schoolId: school.id, rotation: 'six-digit-numeric-code' }),
+        timestamp
+      ]
+    }
+  ]);
+  return { schoolId: school.id, seasonId, schoolCode: code, rotated: true };
 }

@@ -143,6 +143,14 @@ The Worker also exposes an unauthenticated, no-store health check at
 `/api/sandbox/health`. It returns `200` only when the required database and
 ledger tables are present; otherwise it returns a non-sensitive `503` response.
 
+School administrators can rotate a tenant's join code through
+`POST /api/sandbox/steward/schools/rotate-code` with an optional `schoolId` in
+the JSON body. The route requires an active steward, teacher, or admin
+membership in the resolved school. It generates a unique six-digit code,
+updates the school and economy atomically, and records an audit event without
+storing either code. The new code is returned only to the authorized caller;
+the previous code stops working immediately.
+
 ## Migrations and scheduled processing
 
 Migrations `0001` through `0013` were applied to the dedicated remote

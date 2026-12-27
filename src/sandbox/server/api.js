@@ -67,7 +67,7 @@ import {
 import { importSchoolCalendar, listSchoolCalendar } from './calendar-service.js';
 import { resolveActor } from './identity.js';
 import { resolveEconomicSubject } from './economic-subject-service.js';
-import { joinSchool, selectSchool, resolveRequestedSchool } from './school-service.js';
+import { joinSchool, rotateSchoolCode, selectSchool, resolveRequestedSchool } from './school-service.js';
 import { validateStateChangingRequest } from './request-security.js';
 import { getEconomyPulse, getEconomyStatus } from './pulse.js';
 import { getMoneyScale } from './money-scale.js';
@@ -1516,6 +1516,21 @@ async function handleSandboxApiRoutes(request, env, ctx) {
       });
       return json(result, 201);
     } catch (error) {
+      return ventureErrorResponse(error);
+    }
+  }
+
+  if (path === '/api/sandbox/steward/schools/rotate-code' && request.method === 'POST') {
+    if (!canAccessStewardRoom(authActor) && !canAdminister(authActor)) return json(FORBIDDEN, 403);
+    try {
+      const body = await readJsonBody(request);
+      const result = await rotateSchoolCode({
+        db, actor: authActor, seasonId, schoolId: body.schoolId ?? null,
+        occurredAt: new Date().toISOString()
+      });
+      return json({ ...result, moneyScale }, 201);
+    } catch (error) {
+      if (error?.status && error?.code) return json({ error: error.code }, error.status);
       return ventureErrorResponse(error);
     }
   }
