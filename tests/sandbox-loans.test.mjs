@@ -41,7 +41,7 @@ async function fundMember(db, memberId, amount, key) {
   return `entry:${key}`;
 }
 
-async function fundMemberIncome(db, memberId, amount, key) {
+async function fundMemberIncome(db, memberId, amount, key, occurredAt = T0) {
   const treasury = await db.get("SELECT * FROM accounts WHERE season_id = 'season-1' AND owner_type = 'city' AND code = 'treasury-cash'");
   const base = { seasonId: 'season-1', ownerType: 'member', ownerId: memberId };
   const cash = await ensureAccount(db, {
@@ -55,7 +55,7 @@ async function fundMemberIncome(db, memberId, amount, key) {
     name: 'City Operating Expenses', category: 'expense', statementGroup: 'operating'
   });
   await postJournalEntry(db, {
-    id: `entry:${key}`, seasonId: 'season-1', idempotencyKey: key, memo: `Temporary income for ${memberId}`, occurredAt: T0,
+    id: `entry:${key}`, seasonId: 'season-1', idempotencyKey: key, memo: `Temporary income for ${memberId}`, occurredAt,
     lines: [
       { accountId: cash.id, description: 'Income receipt', debit: amount, credit: 0 },
       { accountId: income.id, description: 'Income earned', debit: 0, credit: amount },
@@ -64,6 +64,14 @@ async function fundMemberIncome(db, memberId, amount, key) {
     ]
   });
   return `entry:${key}`;
+}
+
+async function fundRecurringMemberIncome(db, memberId, amount, key) {
+  const first = await fundMemberIncome(db, memberId, amount, `${key}:first`, T0);
+  const second = await fundMemberIncome(
+    db, memberId, amount, `${key}:second`, new Date(Date.parse(T0) + 86400000).toISOString()
+  );
+  return [first, second];
 }
 
 async function reverseJournalEntry(db, entryId, key) {
@@ -164,7 +172,7 @@ async function applyAndApprove(call, { principal = 100, key = 'loan-1', db = nul
   // These legacy member-scoped fixtures intentionally use a zero-income path
   // for scheduler assertions. Temporarily record income for application and
   // approval, then reverse that exact journal entry before scheduled events.
-  const incomeEntryId = db ? await fundMemberIncome(db, ADA, 50000, `${key}:capacity`) : null;
+  const incomeEntryIds = db ? await fundRecurringMemberIncome(db, ADA, 25000, `${key}:capacity`) : [];
   try {
     const applied = await call('/api/sandbox/loans/applications', ADA, {
       method: 'POST', body: { borrowerType: 'resident', principal, rateType: 'fixed', termDays: 90, idempotencyKey: key }
@@ -177,7 +185,7 @@ async function applyAndApprove(call, { principal = 100, key = 'loan-1', db = nul
     assert.equal(approved.status, 200, JSON.stringify(approved.body));
     return { applied, approved };
   } finally {
-    if (incomeEntryId) await reverseJournalEntry(db, incomeEntryId, `${key}:capacity`);
+    for (const entryId of incomeEntryIds) await reverseJournalEntry(db, entryId, entryId.slice(6));
   }
 }
 
@@ -389,7 +397,7 @@ test('refinancing atomically replaces principal, preserves history, and reconcil
   });
   assert.equal(denied.status, 403);
 
-  const incomeEntryId = await fundMemberIncome(db, ADA, 50000, 'refi-capacity');
+  const incomeEntryIds = await fundRecurringMemberIncome(db, ADA, 25000, 'refi-capacity');
   const journalCount = db.get('SELECT COUNT(*) AS n FROM journal_entries').n;
   const approved = await call(`/api/sandbox/loans/applications/${newLoanId}/review`, STEWARD, {
     method: 'POST', body: { decision: 'approve' }
@@ -404,7 +412,7 @@ test('refinancing atomically replaces principal, preserves history, and reconcil
   assert.equal(payoff.principal_amount, 100000);
   assert.equal(payoff.interest_amount, 13);
   assert.equal(payoff.amount, 100013);
-  await reverseJournalEntry(db, incomeEntryId, 'refi-capacity');
+  for (const entryId of incomeEntryIds) await reverseJournalEntry(db, entryId, entryId.slice(6));
   const settledJournalCount = db.get('SELECT COUNT(*) AS n FROM journal_entries').n;
   assert.equal(balance(db, 'member', ADA, 'member-cash'), 99987);
   assert.equal(balance(db, 'member', ADA, 'loan-liability'), 100000);
@@ -501,7 +509,7 @@ test('refinancing fails closed when accrued interest cannot be funded', async (t
     method: 'POST', body: { rateType: 'fixed', termDays: 180, idempotencyKey: 'refi-insufficient-request' }
   });
   assert.equal(requested.status, 201, JSON.stringify(requested.body));
-  await fundMemberIncome(db, ADA, 50000, 'refi-insufficient-capacity');
+  await fundRecurringMemberIncome(db, ADA, 25000, 'refi-insufficient-capacity');
   await moveCashToSavings(db, ADA, 50000, 'refi-insufficient-savings');
   const journalCount = db.get('SELECT COUNT(*) AS n FROM journal_entries').n;
   const approved = await call(`/api/sandbox/loans/applications/${requested.body.loanId}/review`, STEWARD, {

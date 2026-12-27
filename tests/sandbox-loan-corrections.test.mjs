@@ -128,6 +128,31 @@ async function fundMember(db, memberId, amount, key, cashCode = 'member-cash') {
   });
 }
 
+async function recordReceivableIncome(db, memberId, amount, key) {
+  const treasury = await db.get("SELECT * FROM accounts WHERE season_id = ? AND owner_type = 'city' AND code = 'treasury-cash'", [SEASON]);
+  const base = { seasonId: SEASON, ownerType: 'member', ownerId: memberId };
+  const receivable = await ensureAccount(db, {
+    ...base, code: 'receivables', name: 'Receivables', category: 'asset', statementGroup: 'investment'
+  });
+  const income = await ensureAccount(db, {
+    ...base, code: 'income', name: 'Member Income', category: 'revenue', statementGroup: 'revenue'
+  });
+  const cityExpense = await ensureAccount(db, {
+    seasonId: SEASON, ownerType: 'city', ownerId: treasury.owner_id, code: 'operating-expenses',
+    name: 'City Operating Expenses', category: 'expense', statementGroup: 'operating'
+  });
+  await postJournalEntry(db, {
+    id: `entry:${key}`, seasonId: SEASON, idempotencyKey: key,
+    memo: 'One-time receivable income', occurredAt: T0,
+    lines: [
+      { accountId: receivable.id, description: 'Receivable income', debit: amount, credit: 0 },
+      { accountId: income.id, description: 'Income earned', debit: 0, credit: amount },
+      { accountId: cityExpense.id, description: 'City income funding', debit: amount, credit: 0 },
+      { accountId: treasury.id, description: 'Treasury income payment', debit: 0, credit: amount }
+    ]
+  });
+}
+
 async function drainMemberCash(db, memberId, key, cashCode = 'member-cash') {
   const cash = await db.get(
     'SELECT * FROM accounts WHERE season_id = ? AND owner_type = ? AND owner_id = ? AND code = ?',
@@ -382,4 +407,15 @@ test('affordability rejects unsafe aggregate math instead of rounding it', async
     }),
     /safe integer range/
   );
+});
+
+test('a one-time income receipt does not establish recurring repayment ability', async (t) => {
+  const { db, actor, leader } = await fixture(t, { wage: 0 });
+  await recordReceivableIncome(db, ADA, 1000000, 'one-time-income');
+  const application = await apply(db, actor, 'one-time-income-loan');
+  assert.equal(application.repaymentAssessment.observedIncomeDays, 1);
+  assert.equal(application.repaymentAssessment.monthlyIncome, 0);
+  assert.equal(application.repaymentEligible, false);
+  await rejectsCode(review(db, leader, application.loanId), 'repayment_unaffordable');
+  assert.equal(originationCount(db, application.loanId), 0);
 });

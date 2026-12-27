@@ -179,11 +179,11 @@ async function observedBorrowerFlows(db, seasonId, ownerType, ownerId, asOf) {
         AND category IN ('revenue', 'expense')`,
     [seasonId, ownerType, ownerId]
   );
-  if (accounts.length === 0) return { income: 0, expenses: 0 };
+  if (accounts.length === 0) return { income: 0, expenses: 0, incomeDays: 0 };
   const threshold = new Date(Date.parse(asOf) - 30 * 86400000).toISOString();
   const placeholders = accounts.map(() => '?').join(', ');
   const lines = await db.all(
-    `SELECT a.category, jl.debit, jl.credit
+    `SELECT a.category, jl.debit, jl.credit, je.occurred_at
        FROM journal_lines jl
        JOIN journal_entries je ON je.id = jl.entry_id
        JOIN accounts a ON a.id = jl.account_id
@@ -193,8 +193,12 @@ async function observedBorrowerFlows(db, seasonId, ownerType, ownerId, asOf) {
   );
   let income = 0n;
   let expenses = 0n;
+  const incomeDates = new Set();
   for (const line of lines) {
-    if (line.category === 'revenue') income += BigInt(line.credit) - BigInt(line.debit);
+    if (line.category === 'revenue') {
+      income += BigInt(line.credit) - BigInt(line.debit);
+      if (line.credit > line.debit) incomeDates.add(line.occurred_at.slice(0, 10));
+    }
     if (line.category === 'expense') expenses += BigInt(line.debit) - BigInt(line.credit);
   }
   const toSafeNumber = (value) => {
@@ -205,7 +209,8 @@ async function observedBorrowerFlows(db, seasonId, ownerType, ownerId, asOf) {
   };
   return {
     income: toSafeNumber(income > 0n ? income : 0n),
-    expenses: toSafeNumber(expenses > 0n ? expenses : 0n)
+    expenses: toSafeNumber(expenses > 0n ? expenses : 0n),
+    incomeDays: incomeDates.size
   };
 }
 
@@ -248,13 +253,18 @@ async function residentRepaymentCapacity(db, seasonId, borrowerId, residentId, p
   const wage = configured.wage ?? 0;
   const essentialDaily = addAssessmentAmounts(configured.livingCost ?? 0, configured.rent ?? 0, configured.tax ?? 0);
   const observed = await observedBorrowerFlows(db, seasonId, 'member', borrowerId, asOf);
-  const monthlyIncome = Math.max(multiplyAssessmentAmounts(wage, ASSESSMENT_MONTH_DAYS), observed.income);
+  const configuredMonthlyIncome = multiplyAssessmentAmounts(wage, ASSESSMENT_MONTH_DAYS);
+  const monthlyIncome = configuredMonthlyIncome > 0
+    ? (observed.incomeDays >= 2 ? Math.min(configuredMonthlyIncome, observed.income) : configuredMonthlyIncome)
+    : (observed.incomeDays >= 2 ? observed.income : 0);
   const monthlyEssentialExpenses = Math.max(multiplyAssessmentAmounts(essentialDaily, ASSESSMENT_MONTH_DAYS), observed.expenses);
   return {
     monthlyIncome,
     monthlyEssentialExpenses,
     projectedRevenue: monthlyIncome,
     projectedExpenses: monthlyEssentialExpenses,
+    observedIncome: observed.income,
+    observedIncomeDays: observed.incomeDays,
     basis: 'resident-policy-and-ledger-flows'
   };
 }
@@ -301,13 +311,17 @@ async function businessRepaymentCapacity(db, seasonId, ventureId, policy, asOf) 
   );
   const expenses = multiplyAssessmentAmounts(dailyExpenses, ASSESSMENT_MONTH_DAYS);
   const observed = await observedBorrowerFlows(db, seasonId, 'venture', ventureId, asOf);
-  const monthlyIncome = Math.max(revenue, observed.income);
+  const monthlyIncome = revenue > 0
+    ? (observed.incomeDays >= 2 ? Math.min(revenue, observed.income) : revenue)
+    : (observed.incomeDays >= 2 ? observed.income : 0);
   const monthlyEssentialExpenses = Math.max(expenses, observed.expenses);
   return {
     monthlyIncome,
     monthlyEssentialExpenses,
     projectedRevenue: monthlyIncome,
     projectedExpenses: monthlyEssentialExpenses,
+    observedIncome: observed.income,
+    observedIncomeDays: observed.incomeDays,
     basis: policy.config.baselineDemandEnabled === true
       ? 'venture-terms-demand-and-ledger-flows'
       : 'venture-terms-and-ledger-flows'
@@ -362,6 +376,8 @@ export async function assessLoanRepayment({
     monthlyEssentialExpenses: capacity.monthlyEssentialExpenses,
     projectedRevenue: capacity.projectedRevenue,
     projectedExpenses: capacity.projectedExpenses,
+    observedIncome: capacity.observedIncome,
+    observedIncomeDays: capacity.observedIncomeDays,
     availableCash,
     existingDebtPrincipal: existing.principal,
     existingScheduledPayments: existing.payments,
