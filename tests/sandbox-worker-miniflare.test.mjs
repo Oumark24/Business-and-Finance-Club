@@ -263,6 +263,20 @@ test('actual D1 applies engine migrations and completes a scheduled tick', async
   assert.equal(supply.outstandingOrbs, 100);
 });
 
+test('real D1 applies the loan affordability migration without rewriting existing rows', async (t) => {
+  const mf = await createLocalWorker(t);
+  const d1 = await mf.getD1Database('DB');
+  await d1.prepare('CREATE TABLE loans (id TEXT PRIMARY KEY, principal INTEGER NOT NULL)').run();
+  await d1.prepare("INSERT INTO loans (id, principal) VALUES ('loan-old', 100)").run();
+  const migration = readFileSync(path.join(projectRoot, 'migrations', '0042_sandbox_loan_affordability.sql'), 'utf8');
+  for (const statement of splitSqlStatements(migration)) await d1.prepare(statement).run();
+  const row = await d1.prepare('SELECT * FROM loans WHERE id = ?').bind('loan-old').first();
+  assert.equal(row.principal, 100);
+  assert.equal(row.repayment_eligible, null);
+  assert.equal(row.repayment_assessment_json, null);
+  assert.equal(row.repayment_assessed_at, null);
+});
+
 test('health endpoint verifies required tables without authentication or member data', async (t) => {
   const mf = await createLocalWorker(t);
   const d1 = await mf.getD1Database('DB');
