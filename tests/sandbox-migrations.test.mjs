@@ -179,3 +179,33 @@ test('resident assignment migration backfills only unambiguous periods and enfor
     VALUES ('active-duplicate', 'season-old', 'resident-one', 'member-two', 'period-old-two', 2, 1, 'active', '2027-01-03T00:00:00.000Z')
   `).run(), /UNIQUE constraint failed/);
 });
+
+test('closure customer metric migration preserves legacy closure rows', (t) => {
+  const migrations = readdirSync(new URL('../migrations/', import.meta.url))
+    .filter((file) => file.endsWith('.sql') && file < '0047_sandbox_closure_customer_metrics.sql')
+    .sort();
+  const db = createNodeSqliteDb({ migrations });
+  t.after(() => db.sqlite.close());
+  db.sqlite.exec(`
+    INSERT INTO seasons (id, name, status, opening_supply, created_at)
+      VALUES ('season-old', 'Existing Economy', 'active', 0, '2026-01-01T00:00:00.000Z');
+    INSERT INTO members (id, alias, created_at) VALUES ('member-old', 'Old Member', '2026-01-01T00:00:00.000Z');
+    INSERT INTO ventures
+      (id, season_id, name, sector, borough, offer, price, unit_cost, operating_costs, status, created_at)
+      VALUES ('venture-old', 'season-old', 'Old Cafe', 'food', 'queens', 'Coffee', 100, 20, 10, 'closed', '2026-01-01T00:00:00.000Z');
+    INSERT INTO venture_closures
+      (id, venture_id, season_id, requested_by, revenue, employee_count, customer_count,
+       market_share_bps, impact_level, approval_required, status, idempotency_key, created_at, closed_at)
+      VALUES ('closure-old', 'venture-old', 'season-old', 'member-old', 0, 0, 100,
+              10000, 'low', 0, 'closed', 'closure-old-key', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z');
+  `);
+  const before = db.get("SELECT * FROM venture_closures WHERE id = 'closure-old'");
+  db.sqlite.exec(loadMigration('0047_sandbox_closure_customer_metrics.sql'));
+  const after = db.get("SELECT * FROM venture_closures WHERE id = 'closure-old'");
+  assert.equal(after.customer_count, before.customer_count);
+  assert.equal(after.revenue, before.revenue);
+  assert.equal(after.units_sold, null);
+  assert.equal(after.sales_transactions, null);
+  assert.equal(after.verified_customer_count, null);
+  assert.equal(after.customer_measurement, null);
+});

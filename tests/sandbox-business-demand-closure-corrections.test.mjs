@@ -161,6 +161,57 @@ async function marketSale(db, ventureId, quantity, key) {
   });
 }
 
+async function fundMember(db, memberId, amount, key) {
+  const base = { seasonId: SEASON, ownerType: 'member', ownerId: memberId };
+  const cash = await ensureAccount(db, {
+    ...base, code: 'member-cash', name: 'Member Cash', category: 'asset', statementGroup: 'cash'
+  });
+  const capital = await ensureAccount(db, {
+    ...base, code: 'contributed-capital', name: 'Contributed Capital', category: 'equity', statementGroup: 'contribution'
+  });
+  const treasury = await account(db, 'city', `city:${SEASON}:treasury`, 'treasury-cash');
+  const allocation = await ensureAccount(db, {
+    seasonId: SEASON, ownerType: 'city', ownerId: treasury.owner_id,
+    code: 'allocation-expenses', name: 'Starting Allocation Expenses', category: 'expense', statementGroup: 'operating'
+  });
+  await postJournalEntry(db, {
+    id: `entry:${key}`, seasonId: SEASON, idempotencyKey: key, memo: 'Member purchase funding', occurredAt: T0,
+    lines: [
+      { accountId: cash.id, description: 'Member funding', debit: amount, credit: 0 },
+      { accountId: capital.id, description: 'Member capital', debit: 0, credit: amount },
+      { accountId: allocation.id, description: 'Treasury allocation', debit: amount, credit: 0 },
+      { accountId: treasury.id, description: 'Treasury payment', debit: 0, credit: amount }
+    ]
+  });
+}
+
+async function memberSale(db, actor, ventureId, quantity, key) {
+  return recordSale({
+    db, actor, ventureId, quantity, idempotencyKey: key, seasonId: SEASON, occurredAt: T0
+  });
+}
+
+async function reverseEntry(db, entryId, key) {
+  const row = await db.get('SELECT * FROM journal_entries WHERE id = ?', [entryId]);
+  const lines = await db.all(
+    'SELECT account_id AS accountId, description, debit, credit FROM journal_lines WHERE entry_id = ? ORDER BY id',
+    [entryId]
+  );
+  const reversal = createReversalEntry({
+    id: row.id, seasonId: row.season_id, policyVersionId: row.policy_version_id,
+    idempotencyKey: row.idempotency_key, memo: row.memo, occurredAt: row.occurred_at,
+    reversesEntryId: row.reverses_entry_id, createdAt: row.created_at, lines
+  }, { id: `entry:${key}`, idempotencyKey: key, occurredAt: '2026-12-20T00:00:00.000Z' });
+  await postJournalEntry(db, reversal);
+}
+
+async function reverseSale(db, saleKey) {
+  const sale = await db.get('SELECT journal_entry_id FROM venture_sales WHERE idempotency_key = ?', [saleKey]);
+  await reverseEntry(db, sale.journal_entry_id, `reversal:${saleKey}`);
+  const cogs = await db.get('SELECT id FROM journal_entries WHERE idempotency_key = ?', [`${saleKey}:cogs`]);
+  if (cogs) await reverseEntry(db, cogs.id, `reversal:${saleKey}:cogs`);
+}
+
 async function activePolicy(db) {
   return db.get('SELECT * FROM policy_versions WHERE season_id = ? ORDER BY version DESC LIMIT 1', [SEASON]);
 }
@@ -256,9 +307,12 @@ test('a small sole business at 100 percent revenue share remains low impact', as
 });
 
 test('a large employer remains high impact and requires reviewed closure', async (t) => {
-  const { db, owner, steward } = await fixture(t);
+  const { db, owner, steward } = await fixture(t, { openingSupply: 100000 });
   const ventureId = await createBusiness(db, owner, { name: 'Large Employer', key: 'large-employer-venture' });
   await addEmployees(db, ventureId, 5, 'large-employer-employee');
+  await fundVenture(db, ventureId);
+  await restock(db, owner, ventureId, 200, 'large-employer-restock');
+  await marketSale(db, ventureId, 100, 'large-employer-sale');
   const impact = await assessVentureImpact(db, ventureId, SEASON);
   assert.equal(impact.employeeCount, 5);
   assert.equal(impact.impactLevel, 'high');
@@ -275,9 +329,24 @@ test('a large employer remains high impact and requires reviewed closure', async
   assert.equal(db.get('SELECT status FROM ventures WHERE id = ?', [ventureId]).status, 'closed');
 });
 
+test('a small team with moderate revenue is not high impact from one threshold', async (t) => {
+  const { db, owner } = await fixture(t);
+  const ventureId = await createBusiness(db, owner, { name: 'Neighborhood Retailer', key: 'neighborhood-retailer' });
+  await addEmployees(db, ventureId, 5, 'neighborhood-employee');
+  await fundVenture(db, ventureId);
+  await restock(db, owner, ventureId, 2, 'neighborhood-restock');
+  await marketSale(db, ventureId, 1, 'neighborhood-sale');
+  const impact = await assessVentureImpact(db, ventureId, SEASON);
+  assert.equal(impact.employeeCount, 5);
+  assert.equal(impact.absoluteIndicatorCount, 1);
+  assert.equal(impact.impactLevel, 'low');
+  assert.equal(impact.approvalRequired, 0);
+});
+
 test('temporary revenue is netted through immutable reversal entries', async (t) => {
   const { db, owner } = await fixture(t);
   const ventureId = await createBusiness(db, owner, { name: 'Temporary Revenue', key: 'temporary-revenue-venture' });
+  await addEmployees(db, ventureId, 5, 'temporary-revenue-employee');
   const cash = await account(db, 'venture', ventureId, 'cash');
   const revenue = await account(db, 'venture', ventureId, 'revenue');
   const treasury = await account(db, 'city', `city:${SEASON}:treasury`, 'treasury-cash');
@@ -394,4 +463,72 @@ test('an obligation appearing before the closure batch prevents both writes', as
   assert.equal(injected, true);
   assert.equal(db.get('SELECT COUNT(*) AS n FROM venture_closures').n, 0);
   assert.equal(db.get('SELECT status FROM ventures WHERE id = ?', [ventureId]).status, 'active');
+});
+
+test('customer metrics distinguish units, transactions, verified identities, and reversals', async (t) => {
+  const { db, owner, grace, steward } = await fixture(t, { openingSupply: 100000 });
+  const ventureId = await createBusiness(db, owner, { name: 'Customer Metrics Cafe', key: 'customer-metrics-venture' });
+  await fundVenture(db, ventureId);
+  await restock(db, owner, ventureId, 300, 'customer-metrics-restock');
+  await fundMember(db, GRACE, 200000, 'customer-metrics-grace-fund');
+  await fundMember(db, STEWARD, 200000, 'customer-metrics-steward-fund');
+  await memberSale(db, grace, ventureId, 100, 'customer-metrics-grace-sale');
+  await memberSale(db, steward, ventureId, 1, 'customer-metrics-steward-sale');
+
+  let impact = await assessVentureImpact(db, ventureId, SEASON);
+  assert.equal(impact.unitsSold, 101);
+  assert.equal(impact.salesTransactions, 2);
+  assert.equal(impact.uniqueCustomers, 2);
+  assert.equal(impact.verifiedCustomerCount, 2);
+  assert.equal(impact.aggregateCustomerCount, 0);
+  assert.equal(impact.customerMeasurement, 'verified');
+
+  await reverseSale(db, 'customer-metrics-grace-sale');
+  impact = await assessVentureImpact(db, ventureId, SEASON);
+  assert.equal(impact.unitsSold, 1);
+  assert.equal(impact.salesTransactions, 1);
+  assert.equal(impact.uniqueCustomers, 1);
+  assert.equal(impact.verifiedCustomerCount, 1);
+  assert.equal(impact.customerCount, 1);
+
+  const closure = await requestVentureClosure({
+    db, actor: owner, ventureId, seasonId: SEASON, idempotencyKey: 'customer-metrics-close', occurredAt: T0
+  });
+  assert.equal(closure.unitsSold, 1);
+  assert.equal(closure.salesTransactions, 1);
+  assert.equal(closure.verifiedCustomerCount, 1);
+  assert.equal(closure.customerMeasurement, 'verified');
+  const stored = await db.get('SELECT * FROM venture_closures WHERE venture_id = ?', [ventureId]);
+  assert.equal(stored.units_sold, 1);
+  assert.equal(stored.sales_transactions, 1);
+  assert.equal(stored.verified_customer_count, 1);
+});
+
+test('aggregate and unidentified buyers are not verified unique customers', async (t) => {
+  const { db, owner } = await fixture(t, { openingSupply: 100000 });
+  const ventureId = await createBusiness(db, owner, { name: 'Aggregate Buyer Cafe', key: 'aggregate-buyer-venture' });
+  await fundVenture(db, ventureId);
+  await restock(db, owner, ventureId, 200, 'aggregate-buyer-restock');
+  await marketSale(db, ventureId, 100, 'aggregate-buyer-sale');
+  let impact = await assessVentureImpact(db, ventureId, SEASON);
+  assert.equal(impact.unitsSold, 100);
+  assert.equal(impact.salesTransactions, 1);
+  assert.equal(impact.verifiedCustomerCount, 0);
+  assert.equal(impact.aggregateCustomerCount, 1);
+  assert.equal(impact.uniqueCustomers, 1);
+  assert.equal(impact.customerMeasurement, 'aggregate');
+
+  db.sqlite.prepare(`
+    INSERT INTO venture_sales
+      (id, venture_id, season_id, buyer_id, buyer_type, buyer_account_id, quantity, total_amount, idempotency_key, journal_entry_id, created_at)
+    VALUES ('unidentified-sale', ?, ?, NULL, 'market', NULL, 5, 50, 'unidentified-sale-key', NULL, ?)
+  `).run(ventureId, SEASON, T0);
+  impact = await assessVentureImpact(db, ventureId, SEASON);
+  assert.equal(impact.unitsSold, 105);
+  assert.equal(impact.salesTransactions, 2);
+  assert.equal(impact.verifiedCustomerCount, 0);
+  assert.equal(impact.uniqueCustomers, 1);
+  assert.equal(impact.unidentifiedRecords, 1);
+  assert.equal(impact.customerMeasurement, 'incomplete');
+  assert.equal(impact.impactLevel, 'low');
 });

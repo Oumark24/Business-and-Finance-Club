@@ -57,13 +57,13 @@ async function fundMember(db, memberId, amount, key) {
   return fundFromTreasury(db, { accountId: cash, equityAccountId: capital.id, amount, key });
 }
 
-async function fixture(t, { demand = true, operatingCosts = 1, fund = true } = {}) {
+async function fixture(t, { demand = true, operatingCosts = 1, fund = true, openingSupply = 1000 } = {}) {
   const db = createNodeSqliteDb({ migrations });
   t.after(() => db.sqlite.close());
   await initializeEconomy({
     db,
     seasonId: 'season-1',
-    openingSupply: 1000,
+    openingSupply,
     paths: { earner: zeroPath },
     baselineDemandEnabled: demand,
     nowUtc: T0
@@ -344,7 +344,7 @@ test('low-impact closure is voluntary and preserves the closed business history'
 });
 
 test('high-impact closure requires leadership and open obligations block closure', async (t) => {
-  const { db, call, ventureId } = await fixture(t, { demand: false, operatingCosts: 0 });
+  const { db, call, ventureId, owner } = await fixture(t, { demand: false, operatingCosts: 0, openingSupply: 10000 });
   const statements = [];
   for (let index = 1; index <= 5; index += 1) {
     const memberId = `closure-employee-${index}`;
@@ -355,6 +355,15 @@ test('high-impact closure requires leadership and open obligations block closure
     );
   }
   await db.batch(statements);
+  await recordRestock({
+    db, actor: owner, ventureId, amount: 200, inputMoneyScale: 'orbs',
+    idempotencyKey: 'closure-high-restock', seasonId: 'season-1', occurredAt: T0
+  });
+  await fundMember(db, GRACE, 200000, 'closure-high-buyer-fund');
+  await recordSale({
+    db, actor: { id: GRACE, role: 'member', seasonId: 'season-1' }, ventureId,
+    quantity: 100, idempotencyKey: 'closure-high-sale', seasonId: 'season-1', occurredAt: T0
+  });
   const requested = await call(`/api/sandbox/ventures/${ventureId}/closure`, ADA, {
     method: 'POST', body: { idempotencyKey: 'close-high' }
   });

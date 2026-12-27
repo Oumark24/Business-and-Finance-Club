@@ -717,7 +717,20 @@
         <section aria-labelledby="closure-heading">
           <h4 id="closure-heading">Voluntary closure</h4>
           {#if closure}
-            <p>Impact: {closure.impactLevel} · revenue {formatOrbs(closure.revenue)} · {closure.employeeCount} employees · {closure.customerCount} customers · status {closure.status}</p>
+            <p>
+              Impact: {closure.impactLevel} · revenue {formatOrbs(closure.revenue)} · {closure.employeeCount} employees ·
+              {#if closure.customerMeasurement === 'verified'}
+                {closure.verifiedCustomerCount ?? closure.customerCount} verified customers
+              {:else if closure.customerMeasurement === 'aggregate'}
+                {closure.aggregateCustomerCount ?? 0} aggregate buyer identities; unique customers unavailable
+              {:else}
+                customer measurement unavailable or incomplete
+              {/if}
+              · status {closure.status}
+            </p>
+            {#if closure.unitsSold !== null && closure.salesTransactions !== null}
+              <p>{closure.unitsSold} units sold across {closure.salesTransactions} sale transactions.</p>
+            {/if}
             {#if closure.status === 'pending' && ['steward', 'teacher', 'admin'].includes(identity.role)}
               <button type="button" disabled={operationBusy} onclick={() => reviewClosure('approve')}>Approve closure</button>
               <button type="button" disabled={operationBusy} onclick={() => reviewClosure('reject')}>Reject closure</button>

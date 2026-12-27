@@ -6,6 +6,7 @@ import { orbAmountToStorage } from '../domain/money-conversion.js';
 import { getMoneyScale } from './money-scale.js';
 import { requireActiveMembership } from './authorization.js';
 import { ensureAccount } from './accounts.js';
+import { hasColumn } from './economic-subject-service.js';
 import { postJournalEntry } from './ledger-service.js';
 import {
   availableCash,
@@ -39,7 +40,10 @@ export const CLOSURE_IMPACT_THRESHOLDS = Object.freeze({
   // not high impact merely because it has 100% of a small market.
   relativeRevenueOrbs: 1000,
   relativeVentureRevenueOrbs: 0,
-  relativeMinVentures: 2
+  relativeMinVentures: 2,
+  // A single indicator must be twice its normal threshold before it can
+  // independently classify a venture as high impact.
+  extremeFactor: 2
 });
 
 const LEADERSHIP_ROLES = new Set(['steward', 'teacher', 'admin']);
@@ -83,6 +87,16 @@ function closureView(row) {
     revenue: row.revenue,
     employeeCount: row.employee_count,
     customerCount: row.customer_count,
+    uniqueCustomers: row.customer_measurement ? row.customer_count : null,
+    unitsSold: row.units_sold ?? null,
+    salesTransactions: row.sales_transactions ?? null,
+    verifiedCustomerCount: row.verified_customer_count ?? null,
+    aggregateCustomerCount: row.aggregate_customer_count ?? null,
+    unidentifiedRecords: row.unidentified_records ?? null,
+    customerMeasurement: row.customer_measurement ?? 'legacy-unverified',
+    customerCountEstimated: row.customer_count_estimated === null || row.customer_count_estimated === undefined
+      ? true
+      : Boolean(row.customer_count_estimated),
     marketShareBps: row.market_share_bps,
     impactLevel: row.impact_level,
     approvalRequired: row.approval_required === 1,
@@ -441,6 +455,10 @@ export function resolveClosureImpactThresholds(config = {}) {
       ['relativeMinVentures', 'marketShareMinVentures', 'closureRelativeMinVentures'],
       CLOSURE_IMPACT_THRESHOLDS.relativeMinVentures,
       { min: 1 }
+    ),
+    extremeFactor: closureThreshold(
+      source, ['extremeFactor', 'closureExtremeFactor'], CLOSURE_IMPACT_THRESHOLDS.extremeFactor,
+      { min: 2, max: 10 }
     )
   };
 }
@@ -460,22 +478,32 @@ async function immutableRevenueRows(db, seasonId) {
   );
 }
 
-// Sale quantities come from the sale/ledger link. When canonical payloads are
-// available they are authoritative; reversed sale entries subtract their units.
-// This preserves the legacy units-sold meaning of customerCount while avoiding
-// a mutable balance-cache input.
-async function immutableCustomerUnits(db, ventureId, seasonId) {
-  const hasPayloads = await hasTable(db, 'journal_request_payloads');
+// Read immutable sale and reversal records without treating units as people.
+// Member buyer ids are verified customer identities. A market/household buyer
+// account is at most one aggregate identity; legacy rows without either identity
+// are marked incomplete rather than being assigned fabricated customers.
+async function immutableCustomerMetrics(db, ventureId, seasonId) {
+  const [hasPayloads, hasBuyerType, hasBuyerAccount] = await Promise.all([
+    hasTable(db, 'journal_request_payloads'),
+    hasColumn(db, 'venture_sales', 'buyer_type'),
+    hasColumn(db, 'venture_sales', 'buyer_account_id')
+  ]);
   const rows = await db.all(
-    `SELECT vs.quantity, vs.journal_entry_id,
-            je.reverses_entry_id AS reversed_entry, reversal.id AS reversal_id
+    `SELECT vs.quantity, vs.journal_entry_id, vs.buyer_id,
+            ${hasBuyerType ? 'vs.buyer_type' : "'member' AS buyer_type"},
+            ${hasBuyerAccount ? 'vs.buyer_account_id' : 'NULL AS buyer_account_id'},
+            EXISTS(
+              SELECT 1 FROM journal_entries reversal
+              WHERE reversal.reverses_entry_id = vs.journal_entry_id
+            ) AS reversed
        FROM venture_sales vs
-       LEFT JOIN journal_entries je ON je.id = vs.journal_entry_id
-       LEFT JOIN journal_entries reversal ON reversal.reverses_entry_id = je.id
       WHERE vs.venture_id = ? AND vs.season_id = ?`,
     [ventureId, seasonId]
   );
-  let total = 0;
+  const customerUnits = new Map();
+  let unitsSold = 0;
+  let salesTransactions = 0;
+  let unidentifiedRecords = 0;
   for (const row of rows) {
     let quantity = row.quantity;
     if (hasPayloads && row.journal_entry_id) {
@@ -493,9 +521,49 @@ async function immutableCustomerUnits(db, ventureId, seasonId) {
         }
       }
     }
-    total += row.reversal_id || row.reversed_entry ? -quantity : quantity;
+    // A reversed sale and its reversal cancel the original operation. The
+    // operational sale row is the original, so a reversed row contributes zero
+    // rather than subtracting a second copy of its units.
+    const sign = row.reversed ? 0 : 1;
+    unitsSold += sign * quantity;
+    salesTransactions += sign;
+    const verifiedMember = row.buyer_id && row.buyer_type !== 'market';
+    const identity = verifiedMember
+      ? `member:${row.buyer_id}`
+      : row.buyer_account_id
+        ? `account:${row.buyer_account_id}`
+        : null;
+    if (!identity) {
+      unidentifiedRecords += 1;
+      continue;
+    }
+    const current = customerUnits.get(identity) ?? {
+      kind: verifiedMember ? 'member' : 'aggregate', units: 0
+    };
+    current.units += sign * quantity;
+    customerUnits.set(identity, current);
   }
-  return Math.max(0, total);
+  const verifiedCustomers = new Set();
+  const aggregateCustomers = new Set();
+  for (const [identity, value] of customerUnits) {
+    if (value.units <= 0) continue;
+    if (value.kind === 'member') verifiedCustomers.add(identity);
+    else aggregateCustomers.add(identity);
+  }
+  const uniqueCustomers = verifiedCustomers.size + aggregateCustomers.size;
+  return {
+    unitsSold: Math.max(0, unitsSold),
+    salesTransactions: Math.max(0, salesTransactions),
+    uniqueCustomers,
+    customerCount: uniqueCustomers,
+    verifiedCustomerCount: verifiedCustomers.size,
+    aggregateCustomerCount: aggregateCustomers.size,
+    unidentifiedRecords,
+    customerMeasurement: unidentifiedRecords > 0
+      ? 'incomplete'
+      : aggregateCustomers.size > 0 ? 'aggregate' : 'verified',
+    customerCountEstimated: aggregateCustomers.size > 0 || unidentifiedRecords > 0
+  };
 }
 
 export async function assessVentureImpact(db, ventureId, seasonId, options = {}) {
@@ -505,10 +573,10 @@ export async function assessVentureImpact(db, ventureId, seasonId, options = {})
     ? options.config_json
     : options?.config ?? options?.thresholds ?? options;
   const thresholds = resolveClosureImpactThresholds(config);
-  const [revenueRows, employeeRow, customerCount, activeVentureRow] = await Promise.all([
+  const [revenueRows, employeeRow, customerMetrics, activeVentureRow] = await Promise.all([
     immutableRevenueRows(db, seasonId),
     db.get('SELECT COUNT(*) AS n FROM venture_employees WHERE venture_id = ? AND season_id = ? AND active = 1', [ventureId, seasonId]),
-    immutableCustomerUnits(db, ventureId, seasonId),
+    immutableCustomerMetrics(db, ventureId, seasonId),
     db.get("SELECT COUNT(*) AS n FROM ventures WHERE season_id = ? AND status = 'active'", [seasonId])
   ]);
   const revenue = Math.max(0, revenueRows.find((row) => row.owner_id === ventureId)?.revenue ?? 0);
@@ -522,10 +590,17 @@ export async function assessVentureImpact(db, ventureId, seasonId, options = {})
   const revenueThreshold = orbAmountToStorage(thresholds.revenueOrbs, moneyScale, { inputMoneyScale: 'orbs', allowZero: true });
   const relativeEconomyRevenueThreshold = orbAmountToStorage(thresholds.relativeRevenueOrbs, moneyScale, { inputMoneyScale: 'orbs', allowZero: true });
   const relativeVentureRevenueThreshold = orbAmountToStorage(thresholds.relativeVentureRevenueOrbs, moneyScale, { inputMoneyScale: 'orbs', allowZero: true });
-  const absoluteHigh =
-    (thresholds.revenueOrbs > 0 && revenue >= revenueThreshold) ||
-    (thresholds.employees > 0 && employeeCount >= thresholds.employees) ||
-    (thresholds.customers > 0 && customerCount >= thresholds.customers);
+  const revenueHigh = thresholds.revenueOrbs > 0 && revenueThreshold > 0 && revenue >= revenueThreshold;
+  const employeesHigh = thresholds.employees > 0 && employeeCount >= thresholds.employees;
+  const customersHigh = thresholds.customers > 0 && customerMetrics.verifiedCustomerCount >= thresholds.customers;
+  const absoluteIndicatorCount = [revenueHigh, employeesHigh, customersHigh].filter(Boolean).length;
+  const extremeRevenue = revenueHigh && BigInt(revenue) >= BigInt(revenueThreshold) * BigInt(thresholds.extremeFactor);
+  const extremeEmployees = employeesHigh && BigInt(employeeCount) >= BigInt(thresholds.employees) * BigInt(thresholds.extremeFactor);
+  const extremeCustomers = customersHigh && BigInt(customerMetrics.verifiedCustomerCount) >= BigInt(thresholds.customers) * BigInt(thresholds.extremeFactor);
+  // Ordinary high impact requires at least two independent scale indicators.
+  // A single extreme outlier is allowed, but a small team or a single revenue
+  // threshold alone is not enough to require leadership review.
+  const absoluteHigh = absoluteIndicatorCount >= 2 || extremeRevenue || extremeEmployees || extremeCustomers;
   // Market share is a relative indicator, not a stand-alone absolute trigger.
   // It requires a multi-venture economy and either multiple revenue-generating
   // ventures or the configured economy-wide floor. Positive net revenue and
@@ -541,8 +616,20 @@ export async function assessVentureImpact(db, ventureId, seasonId, options = {})
     ventureId,
     revenue,
     employeeCount,
-    customerCount,
+    ...customerMetrics,
     marketShareBps,
+    impactIndicators: {
+      revenue: revenueHigh,
+      employees: employeesHigh,
+      verifiedCustomers: customersHigh,
+      relativeMarket: relativeHigh
+    },
+    extremeIndicators: {
+      revenue: extremeRevenue,
+      employees: extremeEmployees,
+      verifiedCustomers: extremeCustomers
+    },
+    absoluteIndicatorCount,
     impactLevel: high ? 'high' : 'low',
     approvalRequired: high ? 1 : 0
   };
@@ -602,11 +689,33 @@ export async function requestVentureClosure({
   const closureId = `closure:${crypto.randomUUID()}`;
   const status = impact.approvalRequired ? 'pending' : 'closed';
   const guard = await closureObligationGuard(db, ventureId, seasonId);
+  const closureColumns = [
+    'id', 'venture_id', 'season_id', 'requested_by', 'revenue', 'employee_count', 'customer_count',
+    'market_share_bps', 'impact_level', 'approval_required', 'status', 'idempotency_key', 'created_at', 'closed_at'
+  ];
+  const closureValues = [
+    closureId, ventureId, seasonId, actor.id, impact.revenue, impact.employeeCount,
+    impact.customerCount, impact.marketShareBps, impact.impactLevel, impact.approvalRequired,
+    status, scoped, timestamp, status === 'closed' ? timestamp : null
+  ];
+  const metricColumns = [
+    ['units_sold', impact.unitsSold],
+    ['sales_transactions', impact.salesTransactions],
+    ['verified_customer_count', impact.verifiedCustomerCount],
+    ['aggregate_customer_count', impact.aggregateCustomerCount],
+    ['unidentified_records', impact.unidentifiedRecords],
+    ['customer_measurement', impact.customerMeasurement],
+    ['customer_count_estimated', impact.customerCountEstimated ? 1 : 0]
+  ];
+  for (const [column, value] of metricColumns) {
+    if (await hasColumn(db, 'venture_closures', column)) {
+      closureColumns.push(column);
+      closureValues.push(value);
+    }
+  }
   const statements = [{
-    sql: `INSERT INTO venture_closures
-            (id, venture_id, season_id, requested_by, revenue, employee_count, customer_count,
-             market_share_bps, impact_level, approval_required, status, idempotency_key, created_at, closed_at)
-          SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    sql: `INSERT INTO venture_closures (${closureColumns.join(', ')})
+          SELECT ${closureColumns.map(() => '?').join(', ')}
            WHERE EXISTS (
                    SELECT 1 FROM ventures v
                     WHERE v.id = ? AND v.season_id = ? AND v.status = 'active'
@@ -614,9 +723,7 @@ export async function requestVentureClosure({
              AND NOT EXISTS (SELECT 1 FROM venture_closures pc WHERE pc.venture_id = ?)
              AND ${guard.sql}`,
     params: [
-      closureId, ventureId, seasonId, actor.id, impact.revenue, impact.employeeCount,
-      impact.customerCount, impact.marketShareBps, impact.impactLevel, impact.approvalRequired,
-      status, scoped, timestamp, status === 'closed' ? timestamp : null,
+      ...closureValues,
       ventureId, seasonId, ventureId, ...guard.params
     ]
   }];
