@@ -1,5 +1,12 @@
 # MH Orbs Design Rulebook
 
+> **Legacy design reference (retained, not product authority).** Written for
+> the preserved browser-local MH Orbs application. Retained for shared visual
+> tokens and styling context only; it does not describe or govern the unified
+> MHS ORBS product. See [`PRODUCT.md`](PRODUCT.md),
+> [`docs/architecture/application.md`](docs/architecture/application.md), and
+> [`docs/history/README.md`](docs/history/README.md).
+
 **Status:** Owner-approved design authority for MH Orbs interface work.
 **Related documents:** `DESIGN.md` translates this rulebook into implementation guidance; `src/styles/tokens.css` supplies the shared token API.
 

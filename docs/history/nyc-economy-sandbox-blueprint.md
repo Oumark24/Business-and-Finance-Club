@@ -1,5 +1,11 @@
 # Business & Finance Club — NYC Economy Sandbox
 
+> **Historical record (archived).** Original Startover-era build specification
+> for the NYC Economy companion project. Preserved as history; it is **not**
+> the current product or technical authority for unified MHS ORBS. See
+> [`../README.md`](../README.md), [`../../PRODUCT.md`](../../PRODUCT.md), and
+> [`../../SCOPE.md`](../../SCOPE.md).
+
 Product, architecture, data model, economy loop, and screen map
 
 **Purpose:** This document is the build specification for a companion financial-literacy simulation, not the club's administrative dashboard. It keeps the original product idea, adapts it to the current repository, and replaces the earlier Supabase/PostgreSQL suggestion with a Cloudflare-first architecture.

@@ -1,5 +1,12 @@
 # MH Orbs implementation design specification
 
+> **Legacy design reference (retained, not product authority).** Written for
+> the preserved browser-local MH Orbs application. Retained for shared visual
+> tokens and styling context only; it does not describe or govern the unified
+> MHS ORBS product. See [`PRODUCT.md`](PRODUCT.md),
+> [`docs/architecture/application.md`](docs/architecture/application.md), and
+> [`docs/history/README.md`](docs/history/README.md).
+
 **Authority:** Implement the rules in [`DESIGN_RULEBOOK.md`](DESIGN_RULEBOOK.md). This document explains how those rules fit the app and its CSS architecture.
 
 ## Product identity and design intent
