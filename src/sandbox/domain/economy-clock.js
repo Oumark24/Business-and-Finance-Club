@@ -136,6 +136,46 @@ function dueDaysAtPeriod({ nowMs, anchorMs, period, startDay, maxDays }) {
 // skipped. `daysPerRealDay` is the continuous-rate policy; when it is absent,
 // an explicit legacy `dayLengthHours` policy retains its fixed real duration.
 // With neither option, the approved continuous default is used.
+export function simulationDayPeriod({ dayLengthHours, daysPerRealDay } = {}) {
+  const hasContinuousRate = daysPerRealDay !== undefined && daysPerRealDay !== null;
+  const hasLegacyDayLength = dayLengthHours !== undefined && dayLengthHours !== null;
+  if (!hasContinuousRate && hasLegacyDayLength) {
+    const hours = rationalFromNumber(dayLengthHours, 'dayLengthHours');
+    return makePeriod(BigInt(HOUR_MS) * hours.numerator, hours.denominator);
+  }
+  return periodForDaysPerRealDay(hasContinuousRate ? daysPerRealDay : DEFAULT_DAYS_PER_REAL_DAY);
+}
+
+export function realMillisecondsForSimulationDays({ days, dayLengthHours, daysPerRealDay } = {}) {
+  if (!Number.isSafeInteger(days) || days < 0) throw new RangeError('days must be a nonnegative safe integer');
+  const period = simulationDayPeriod({ dayLengthHours, daysPerRealDay });
+  const numerator = BigInt(days) * period.numerator;
+  return (numerator + period.denominator - 1n) / period.denominator;
+}
+
+function floorDiv(numerator, denominator) {
+  let quotient = numerator / denominator;
+  if (numerator < 0n && numerator % denominator !== 0n) quotient -= 1n;
+  return quotient;
+}
+
+export function simulationDayAtTimestamp({
+  timestamp,
+  lastCompletedAt,
+  lastCompletedDay = 0,
+  dayLengthHours,
+  daysPerRealDay
+} = {}) {
+  if (lastCompletedAt === null || lastCompletedAt === undefined) return null;
+  if (!Number.isSafeInteger(lastCompletedDay) || lastCompletedDay < 0) return null;
+  const elapsed = toWholeMs(timestamp, 'timestamp') - toWholeMs(lastCompletedAt, 'lastCompletedAt');
+  const period = simulationDayPeriod({ dayLengthHours, daysPerRealDay });
+  const offset = floorDiv(elapsed * period.denominator, period.numerator);
+  const day = BigInt(lastCompletedDay) + offset;
+  if (day < 0n || day > BigInt(Number.MAX_SAFE_INTEGER)) return null;
+  return Number(day);
+}
+
 export function dueSimulationDays({
   nowUtc,
   lastCompletedAt,

@@ -3,6 +3,7 @@
 // post balanced entries through the existing journal, supply, and audit model.
 
 import { orbAmountToStorage } from '../domain/money-conversion.js';
+import { realMillisecondsForSimulationDays, simulationDayAtTimestamp } from '../domain/economy-clock.js';
 import { stewardDetailToOrbs } from '../domain/evidence-money.js';
 import {
   estimateDailyDemand,
@@ -13,7 +14,7 @@ import { requireActiveMembership } from './authorization.js';
 import { ensureAccount } from './accounts.js';
 import { getMoneyScale } from './money-scale.js';
 import { postJournalEntry } from './ledger-service.js';
-import { getVenture, isVentureOwner } from './venture-service.js';
+import { availableCashFromLedger, getVenture, isVentureOwner } from './venture-service.js';
 import {
   activeResidentAssignment,
   hasColumn,
@@ -34,7 +35,9 @@ const DEFAULT_PAYMENT_INTERVAL_DAYS = 30;
 const DEFAULT_TERM_DAYS = [30, 90, 180, 360];
 const DEFAULT_RESIDENT_LIMIT_ORBS = 1000;
 const DEFAULT_BUSINESS_LIMIT_ORBS = 5000;
-const AFFORDABILITY_BUFFER_BPS = 1250;
+// Minimum debt-service coverage: monthly eligible income must be at least
+// 125% of required monthly obligations (10000 / 12500 = 0.8 maximum DTI).
+const AFFORDABILITY_BUFFER_BPS = 12500;
 const ASSESSMENT_MONTH_DAYS = 30;
 
 function safeAssessmentNumber(value, label = 'amount') {
@@ -76,7 +79,8 @@ async function currentPolicy(db, seasonId) {
 }
 
 async function clockDay(db, seasonId) {
-  return await db.get('SELECT last_completed_day FROM simulation_clock WHERE season_id = ?', [seasonId])?.last_completed_day ?? 0;
+  const row = await db.get('SELECT last_completed_day FROM simulation_clock WHERE season_id = ?', [seasonId]);
+  return row?.last_completed_day ?? 0;
 }
 
 async function requireActiveSeason(db, seasonId) {
@@ -153,53 +157,235 @@ async function borrowerCashBalance(db, seasonId, borrowerType, borrowerId) {
   return row ? row.debit - row.credit : 0;
 }
 
-function totalScheduledPayments(loan, outstanding, rateAprBps, termDays = loan.term_days) {
-  const interval = Math.max(1, loan.payment_interval_days);
-  const paymentCount = Math.max(1, Math.ceil(termDays / interval));
-  const scheduledBase = Math.max(1, Math.floor(loan.principal / paymentCount));
-  let remaining = outstanding;
-  let elapsed = 0;
-  let total = 0;
-  while (remaining > 0 && elapsed < termDays) {
-    const days = Math.min(interval, termDays - elapsed);
-    const principalPart = Math.min(remaining, scheduledBase);
-    total = addAssessmentAmounts(total, principalPart, interestForDays(remaining, rateAprBps, days));
-    remaining -= principalPart;
-    elapsed += days;
-  }
-  // Terms are a planning horizon, not permission to leave a balloon
-  // unaccounted for. Include any residual principal in the liquidity check.
-  return addAssessmentAmounts(total, remaining);
+function monthlyFromTotal(total, termDays) {
+  if (!Number.isSafeInteger(termDays) || termDays <= 0) throw new RangeError('termDays must be positive');
+  const numerator = BigInt(total) * BigInt(ASSESSMENT_MONTH_DAYS);
+  const denominator = BigInt(termDays);
+  return safeAssessmentNumber((numerator + denominator - 1n) / denominator);
 }
 
-async function observedBorrowerFlows(db, seasonId, ownerType, ownerId, asOf) {
+// Build a conservative debt-service projection in simulation days. The
+// original term determines the installment count; the remaining term determines
+// how much of that schedule is still owed. A final partial interval and any
+// residual principal are included rather than disappearing at the term boundary.
+function loanDebtService(loan, outstanding, rateAprBps, termDays, options = {}) {
+  if (!Number.isSafeInteger(termDays) || termDays <= 0) throw new RangeError('termDays must be positive');
+  if (!Number.isSafeInteger(outstanding) || outstanding < 0) throw new RangeError('outstanding must be nonnegative');
+  const interval = Math.max(1, loan.payment_interval_days);
+  const scheduleTerm = Math.max(1, options.paymentTermDays ?? loan.term_days ?? termDays);
+  const paymentCount = Math.max(1, Math.ceil(scheduleTerm / interval));
+  if (paymentCount > 10000) throw new RangeError('loan schedule exceeds supported range');
+  const scheduledBase = options.scheduledPrincipal !== null && options.scheduledPrincipal !== undefined
+    ? Math.max(1, Math.min(outstanding, options.scheduledPrincipal))
+    : Math.max(1, Math.floor(loan.principal / paymentCount));
+  const overduePayments = Array.isArray(options.overduePayments) ? options.overduePayments : [];
+  let remaining = outstanding;
+  let elapsed = 0;
+  let total = 0n;
+  let index = 0;
+  // Overdue rows are immutable evidence. Pay their stored principal and
+  // interest first instead of recalculating (and potentially losing) interest
+  // from a later variable-rate policy.
+  for (const payment of overduePayments) {
+    const principalPart = Math.min(remaining, Math.max(0, payment.principal));
+    const interest = Math.max(0, payment.interest);
+    total += BigInt(principalPart) + BigInt(interest);
+    remaining -= principalPart;
+  }
+  const lastOverdueDay = overduePayments.length > 0
+    ? Math.max(...overduePayments.map((payment) => payment.day))
+    : null;
+  const firstDelay = lastOverdueDay !== null
+    ? Math.max(0, lastOverdueDay + interval - (options.currentDay ?? 0))
+    : Math.max(0, options.firstIntervalDays ?? interval);
+  while (remaining > 0 && elapsed < termDays) {
+    // An overdue payment can be due now (delay zero). Principal still decreases
+    // on that iteration, and the following installment advances the clock.
+    if (index > paymentCount + 1) throw new RangeError('loan schedule did not converge');
+    const delay = index === 0 ? firstDelay : interval;
+    const days = Math.min(delay, termDays - elapsed);
+    const finalInHorizon = elapsed + days >= termDays;
+    const principalPart = finalInHorizon ? remaining : Math.min(remaining, scheduledBase);
+    const interest = days > 0 ? interestForDays(remaining, rateAprBps, days) : 0;
+    total += BigInt(principalPart) + BigInt(interest);
+    remaining -= principalPart;
+    elapsed += days;
+    index += 1;
+  }
+  // Terms are a planning horizon, not permission to omit a balloon payment.
+  if (remaining > 0) total += BigInt(remaining);
+  const totalNumber = safeAssessmentNumber(total, 'scheduled debt service');
+  return { total: totalNumber, monthly: monthlyFromTotal(totalNumber, termDays) };
+}
+
+async function observationThreshold(db, seasonId, asOf, policy) {
+  const asOfMs = Date.parse(asOf);
+  if (!Number.isFinite(asOfMs)) throw new TypeError('asOf must be a valid timestamp');
+  const clock = await db.get(
+    'SELECT last_completed_day, last_completed_at FROM simulation_clock WHERE season_id = ?',
+    [seasonId]
+  );
+  const currentDay = clock?.last_completed_day ?? 0;
+  const targetDay = Math.max(0, currentDay - ASSESSMENT_MONTH_DAYS);
+  if (targetDay > 0 && await hasTable(db, 'engine_runs')) {
+    const hasPeriodEnd = await hasColumn(db, 'engine_runs', 'period_ended_at');
+    const run = await db.get(
+      `SELECT ${hasPeriodEnd ? 'period_ended_at' : 'NULL AS period_ended_at'}, completed_at FROM engine_runs
+        WHERE season_id = ? AND day = ? AND status = 'completed'
+        ORDER BY completed_at DESC LIMIT 1`,
+      [seasonId, targetDay]
+    );
+    const periodEnd = run?.period_ended_at ?? run?.completed_at;
+    if (periodEnd) {
+      return { threshold: periodEnd, basis: 'simulation-day-record', day: targetDay };
+    }
+  }
+  const config = policy?.config ?? JSON.parse(policy?.config_json ?? '{}');
+  const realMs = realMillisecondsForSimulationDays({
+    days: ASSESSMENT_MONTH_DAYS,
+    daysPerRealDay: config.daysPerRealDay,
+    dayLengthHours: config.dayLengthHours
+  });
+  if (realMs > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError('observation window exceeds safe range');
+  const threshold = new Date(asOfMs - Number(realMs)).toISOString();
+  return { threshold, basis: 'policy-clock-conversion', day: targetDay };
+}
+
+function normalizedRecurringMemo(value) {
+  return String(value ?? '')
+    .replace(/on simulated day \d+/g, 'on simulated day #')
+    .replace(/\b\d{4}-\d{2}-\d{2}\b/g, '#');
+}
+
+function simulationDayForEntry(entry, clock, policy) {
+  if (Number.isSafeInteger(entry.engine_day)) return entry.engine_day;
+  const match = /(?:^|:)day:(\d+)(?::|$)/.exec(entry.idempotency_key ?? '');
+  if (match) return Number(match[1]);
+  const config = policy?.config ?? JSON.parse(policy?.config_json ?? '{}');
+  return simulationDayAtTimestamp({
+    timestamp: entry.occurred_at,
+    lastCompletedAt: clock?.last_completed_at,
+    lastCompletedDay: clock?.last_completed_day ?? 0,
+    daysPerRealDay: config.daysPerRealDay,
+    dayLengthHours: config.dayLengthHours
+  });
+}
+
+function eligibleIncomeLine(line, ownerType) {
+  const code = String(line.code ?? '').toLowerCase();
+  const description = String(line.description ?? '').toLowerCase();
+  if (ownerType === 'business') {
+    // Only actual sale revenue is recurring business operating income. Loan
+    // proceeds, capital, distributions, interest, and asset sales are not wages.
+    return code === 'revenue' && description === 'sale revenue';
+  }
+  if (['savings-income', 'interest-income', 'investment-income', 'distribution-income'].includes(code)) {
+    return false;
+  }
+  const source = `${code} ${description}`;
+  if (/savings|interest|investment|distribution|capital|contribution|loan|transfer|refund|asset|proceeds|sale/.test(source)) {
+    return false;
+  }
+  return code === 'income' || code === 'resident-income' || code === 'wage-income' ||
+    /wage|income earned|salary|employment/.test(description);
+}
+
+function recurringSourceKey(line, ownerType) {
+  if (ownerType === 'business') return `sale|${line.code}|${line.description}`;
+  const engineRule = line.engine_rule ? `engine:${line.engine_rule}` : 'ledger';
+  return `${line.code}|${line.description}|${engineRule}|${normalizedRecurringMemo(line.memo)}`;
+}
+
+async function observedBorrowerFlows(db, seasonId, ownerType, ownerId, asOf, policy) {
   const accounts = await db.all(
-    `SELECT id, category FROM accounts
+    `SELECT id, category, code FROM accounts
       WHERE season_id = ? AND owner_type = ? AND owner_id = ?
         AND category IN ('revenue', 'expense')`,
     [seasonId, ownerType, ownerId]
   );
-  if (accounts.length === 0) return { income: 0, expenses: 0, incomeDays: 0 };
-  const threshold = new Date(Date.parse(asOf) - 30 * 86400000).toISOString();
-  const placeholders = accounts.map(() => '?').join(', ');
+  const empty = {
+    income: 0, expenses: 0, incomeDays: 0, recurringIncome: 0, recurringIncomeDays: 0,
+    observationBasis: 'unavailable', observationDay: null
+  };
+  if (accounts.length === 0) return empty;
+  const observation = await observationThreshold(db, seasonId, asOf, policy);
+  const thresholdMs = Date.parse(observation.threshold);
+  const asOfMs = Date.parse(asOf);
+  const clock = await db.get(
+    'SELECT last_completed_day, last_completed_at FROM simulation_clock WHERE season_id = ?',
+    [seasonId]
+  );
+  const placeholders = accounts.map(() => '?').join(',');
+  const hasEngineEvents = await hasTable(db, 'engine_events');
+  const engineFields = hasEngineEvents
+    ? `(SELECT ee.day FROM engine_events ee WHERE ee.journal_entry_id = je.id ORDER BY ee.day, ee.id LIMIT 1) AS engine_day,
+       (SELECT ee.rule FROM engine_events ee WHERE ee.journal_entry_id = je.id ORDER BY ee.day, ee.id LIMIT 1) AS engine_rule`
+    : 'NULL AS engine_day, NULL AS engine_rule';
+  // Read immutable history so reversals can be matched even when the original
+  // entry and its reversal fall on opposite sides of the observation window.
   const lines = await db.all(
-    `SELECT a.category, jl.debit, jl.credit, je.occurred_at
+    `SELECT jl.id AS line_id, a.category, a.code, jl.debit, jl.credit, jl.description,
+            je.id AS entry_id, je.idempotency_key, je.memo, je.occurred_at, je.reverses_entry_id,
+            ${engineFields}
        FROM journal_lines jl
        JOIN journal_entries je ON je.id = jl.entry_id
        JOIN accounts a ON a.id = jl.account_id
-      WHERE je.season_id = ? AND jl.account_id IN (${placeholders})
-        AND je.occurred_at >= ?`,
-    [seasonId, ...accounts.map((account) => account.id), threshold]
+      WHERE je.season_id = ? AND jl.account_id IN (${placeholders})`,
+    [seasonId, ...accounts.map((account) => account.id)]
   );
+  const incomeKind = ownerType === 'venture' ? 'business' : ownerType;
+  const visible = lines.filter((line) => {
+    const occurred = Date.parse(line.occurred_at);
+    return Number.isFinite(occurred) && occurred <= asOfMs;
+  });
+  const cancelledEntryIds = new Set();
+  for (const line of visible) {
+    if (line.reverses_entry_id) {
+      cancelledEntryIds.add(line.entry_id);
+      cancelledEntryIds.add(line.reverses_entry_id);
+    }
+  }
   let income = 0n;
   let expenses = 0n;
-  const incomeDates = new Set();
-  for (const line of lines) {
-    if (line.category === 'revenue') {
-      income += BigInt(line.credit) - BigInt(line.debit);
-      if (line.credit > line.debit) incomeDates.add(line.occurred_at.slice(0, 10));
+  const incomeByDay = new Map();
+  const groups = new Map();
+  for (const line of visible) {
+    const occurred = Date.parse(line.occurred_at);
+    if (occurred < thresholdMs) continue;
+    const day = simulationDayForEntry(line, clock, policy);
+    const dayKey = day === null || day === undefined ? `real:${line.occurred_at.slice(0, 10)}` : `day:${day}`;
+    if (line.category === 'revenue' && eligibleIncomeLine(line, incomeKind)) {
+      const net = BigInt(line.credit) - BigInt(line.debit);
+      income += net;
+      incomeByDay.set(dayKey, (incomeByDay.get(dayKey) ?? 0n) + net);
+      // Reversed entries and their reversals are excluded from recurring
+      // evidence, while the observed totals above retain the net ledger flow.
+      if (!cancelledEntryIds.has(line.entry_id) && !cancelledEntryIds.has(line.reverses_entry_id)) {
+        const sourceKey = recurringSourceKey(line, incomeKind);
+        if (!groups.has(sourceKey)) groups.set(sourceKey, new Map());
+        const days = groups.get(sourceKey);
+        days.set(dayKey, (days.get(dayKey) ?? 0n) + net);
+      }
+    } else if (line.category === 'expense') {
+      // Interest and principal are represented by existingLoanObligations();
+      // counting them as essential expenses would count the same debt twice.
+      if (line.code === 'interest-expenses' || line.code === 'loan-principal' || line.code === 'principal-payment') continue;
+      expenses += BigInt(line.debit) - BigInt(line.credit);
     }
-    if (line.category === 'expense') expenses += BigInt(line.debit) - BigInt(line.credit);
+  }
+  let recurringIncome = 0n;
+  const recurringDays = new Set();
+  for (const days of groups.values()) {
+    const entries = [...days.entries()];
+    if (entries.length < 2 || entries.some(([, amount]) => amount <= 0n)) continue;
+    // Resident income must be consistent, not merely two arbitrary receipts.
+    // Business sales may vary in quantity, but need actual sale activity on at
+    // least two distinct simulated days and no reversed/negative day.
+    if (incomeKind !== 'business' && new Set(entries.map(([, amount]) => amount.toString())).size !== 1) continue;
+    const total = entries.reduce((sum, [, amount]) => sum + amount, 0n);
+    if (total <= 0n) continue;
+    recurringIncome += total;
+    for (const [day] of entries) recurringDays.add(day);
   }
   const toSafeNumber = (value) => {
     if (value > BigInt(Number.MAX_SAFE_INTEGER) || value < BigInt(Number.MIN_SAFE_INTEGER)) {
@@ -207,11 +393,47 @@ async function observedBorrowerFlows(db, seasonId, ownerType, ownerId, asOf) {
     }
     return Number(value);
   };
+  const positiveIncomeDays = [...incomeByDay.values()].filter((amount) => amount > 0n).length;
   return {
     income: toSafeNumber(income > 0n ? income : 0n),
     expenses: toSafeNumber(expenses > 0n ? expenses : 0n),
-    incomeDays: incomeDates.size
+    incomeDays: positiveIncomeDays,
+    recurringIncome: toSafeNumber(recurringIncome > 0n ? recurringIncome : 0n),
+    recurringIncomeDays: recurringDays.size,
+    observationBasis: observation.basis,
+    observationDay: observation.day,
+    observationStart: observation.threshold
   };
+}
+
+async function loanOriginationDay(db, loan, policy, currentDay) {
+  const interval = Math.max(1, loan.payment_interval_days);
+  const approval = await db.get(
+    "SELECT created_at FROM loan_events WHERE loan_id = ? AND event_type = 'approved' ORDER BY created_at, id LIMIT 1",
+    [loan.id]
+  );
+  if (approval?.created_at) {
+    const clock = await db.get(
+      'SELECT last_completed_day, last_completed_at FROM simulation_clock WHERE season_id = ?',
+      [loan.season_id]
+    );
+    const config = policy?.config ?? JSON.parse(policy?.config_json ?? '{}');
+    const day = simulationDayAtTimestamp({
+      timestamp: approval.created_at,
+      lastCompletedAt: clock?.last_completed_at,
+      lastCompletedDay: clock?.last_completed_day ?? 0,
+      daysPerRealDay: config.daysPerRealDay,
+      dayLengthHours: config.dayLengthHours
+    });
+    if (day !== null && day !== undefined) return Math.max(0, Math.min(currentDay, day));
+  }
+  const postedScheduled = await db.all(
+    "SELECT day FROM loan_payments WHERE loan_id = ? AND kind = 'scheduled' AND status = 'posted' ORDER BY day LIMIT 1",
+    [loan.id]
+  );
+  if (postedScheduled.length > 0) return Math.max(0, postedScheduled[0].day - interval);
+  // Before the first scheduled payment, last_payment_day is the approval day.
+  return Math.max(0, loan.last_payment_day ?? loan.next_payment_day - interval);
 }
 
 async function existingLoanObligations(db, seasonId, borrowerType, borrowerId, policy, excludeLoanId = null) {
@@ -223,6 +445,7 @@ async function existingLoanObligations(db, seasonId, borrowerType, borrowerId, p
       ORDER BY id`,
     [seasonId, borrowerType, borrowerId, excludeLoanId, excludeLoanId]
   );
+  const currentDay = await clockDay(db, seasonId);
   let principal = 0;
   let payments = 0;
   let totalPayments = 0;
@@ -230,11 +453,33 @@ async function existingLoanObligations(db, seasonId, borrowerType, borrowerId, p
     const outstanding = await outstandingPrincipal(db, loan.id);
     if (outstanding <= 0) continue;
     principal = addAssessmentAmounts(principal, outstanding);
-    const interval = Math.max(1, loan.payment_interval_days);
     const rate = rateForLoan(loan, policy);
-    const scheduledPrincipal = scheduledPrincipalForLoan(loan, outstanding);
-    payments = addAssessmentAmounts(payments, scheduledPrincipal, interestForDays(outstanding, rate, interval));
-    totalPayments = addAssessmentAmounts(totalPayments, totalScheduledPayments(loan, outstanding, rate));
+    const paymentRows = await db.all(
+      "SELECT day, status, principal_amount, interest_amount FROM loan_payments WHERE loan_id = ? AND kind = 'scheduled' ORDER BY day, id",
+      [loan.id]
+    );
+    const overduePayments = paymentRows
+      .filter((payment) => payment.status === 'overdue')
+      .map((payment) => ({
+        day: payment.day,
+        principal: payment.principal_amount,
+        interest: payment.interest_amount
+      }));
+    const originationDay = await loanOriginationDay(db, loan, policy, currentDay);
+    const elapsed = Math.max(0, currentDay - originationDay);
+    const adjustments = await effectiveAdjustmentTerms(db, loan, currentDay);
+    const adjustedTerm = Math.max(1, adjustments.termDays ?? loan.term_days);
+    const remainingTerm = Math.max(1, adjustedTerm - elapsed);
+    const firstIntervalDays = Math.max(0, loan.next_payment_day - currentDay);
+    const service = loanDebtService(loan, outstanding, rate, remainingTerm, {
+      firstIntervalDays,
+      paymentTermDays: adjustedTerm,
+      scheduledPrincipal: adjustments.scheduledPrincipal,
+      overduePayments,
+      currentDay
+    });
+    payments = addAssessmentAmounts(payments, service.monthly);
+    totalPayments = addAssessmentAmounts(totalPayments, service.total);
   }
   return { principal, payments, totalPayments };
 }
@@ -252,11 +497,14 @@ async function residentRepaymentCapacity(db, seasonId, borrowerId, residentId, p
   const configured = policy.config.paths?.[path] ?? {};
   const wage = configured.wage ?? 0;
   const essentialDaily = addAssessmentAmounts(configured.livingCost ?? 0, configured.rent ?? 0, configured.tax ?? 0);
-  const observed = await observedBorrowerFlows(db, seasonId, 'member', borrowerId, asOf);
+  const observed = await observedBorrowerFlows(db, seasonId, 'member', borrowerId, asOf, policy);
   const configuredMonthlyIncome = multiplyAssessmentAmounts(wage, ASSESSMENT_MONTH_DAYS);
+  // A configured wage is recurring evidence. Without it, only consistent
+  // same-source/same-amount receipts on distinct simulated days qualify;
+  // unrelated occasional receipts never become recurring income by count alone.
   const monthlyIncome = configuredMonthlyIncome > 0
-    ? (observed.incomeDays >= 2 ? Math.min(configuredMonthlyIncome, observed.income) : configuredMonthlyIncome)
-    : (observed.incomeDays >= 2 ? observed.income : 0);
+    ? configuredMonthlyIncome
+    : (observed.recurringIncomeDays >= 2 ? observed.recurringIncome : 0);
   const monthlyEssentialExpenses = Math.max(multiplyAssessmentAmounts(essentialDaily, ASSESSMENT_MONTH_DAYS), observed.expenses);
   return {
     monthlyIncome,
@@ -265,7 +513,11 @@ async function residentRepaymentCapacity(db, seasonId, borrowerId, residentId, p
     projectedExpenses: monthlyEssentialExpenses,
     observedIncome: observed.income,
     observedIncomeDays: observed.incomeDays,
-    basis: 'resident-policy-and-ledger-flows'
+    recurringIncome: observed.recurringIncome,
+    recurringIncomeDays: observed.recurringIncomeDays,
+    observationBasis: observed.observationBasis,
+    observationDay: observed.observationDay,
+    basis: configuredMonthlyIncome > 0 ? 'configured-resident-wage-and-ledger-flows' : 'consistent-ledger-flows'
   };
 }
 
@@ -275,63 +527,123 @@ async function businessRepaymentCapacity(db, seasonId, ventureId, policy, asOf) 
     "SELECT * FROM ventures WHERE season_id = ? AND status = 'active' ORDER BY id",
     [seasonId]
   );
-  const reputationEvents = await db.all(
-    'SELECT delta FROM venture_reputation_events WHERE venture_id = ?',
-    [ventureId]
-  );
-  const purchases = await db.all(
-    'SELECT capacity_delta FROM venture_investment_purchases WHERE venture_id = ?',
-    [ventureId]
-  );
-  const employees = await db.all(
-    'SELECT wage FROM venture_employees WHERE venture_id = ? AND active = 1',
-    [ventureId]
-  );
   const backgroundRow = await db.get(
     "SELECT COALESCE(SUM(spending_weight), 0) AS weight FROM residents WHERE season_id = ? AND population_tier = 'background' AND status = 'active'",
     [seasonId]
   );
   const backgroundWeight = backgroundRow?.weight ?? 0;
+  const treasury = await db.get(
+    "SELECT id FROM accounts WHERE season_id = ? AND owner_type = 'city' AND code = 'treasury-cash'",
+    [seasonId]
+  );
+  const householdCash = await db.get(
+    "SELECT id FROM accounts WHERE season_id = ? AND owner_type = 'member' AND owner_id = ? AND code = 'household-cash'",
+    [seasonId, `background-household:${seasonId}`]
+  );
+  const totalCustomerFunds = addAssessmentAmounts(
+    treasury ? await availableCashFromLedger(db, treasury.id) : 0,
+    householdCash ? await availableCashFromLedger(db, householdCash.id) : 0
+  );
+  const contexts = [];
+  for (const candidate of competitors) {
+    const [purchases, reputationEvents, employees, inventory] = await Promise.all([
+      db.all('SELECT capacity_delta FROM venture_investment_purchases WHERE venture_id = ?', [candidate.id]),
+      db.all('SELECT delta FROM venture_reputation_events WHERE venture_id = ?', [candidate.id]),
+      db.all('SELECT wage FROM venture_employees WHERE venture_id = ? AND active = 1', [candidate.id]),
+      db.get(
+        "SELECT id FROM accounts WHERE season_id = ? AND owner_type = 'venture' AND owner_id = ? AND code = 'inventory'",
+        [seasonId, candidate.id]
+      )
+    ]);
+    const inventoryValue = inventory ? await availableCashFromLedger(db, inventory.id) : 0;
+    const unitCost = candidate.inventory_unit_cost ?? candidate.unit_cost;
+    const inventoryBacked = ['food', 'retail', 'logistics'].includes(candidate.sector);
+    const inventoryUnits = inventoryBacked
+      ? (unitCost > 0 ? Math.floor(inventoryValue / unitCost) : 0)
+      : Number.MAX_SAFE_INTEGER;
+    const capacity = Math.max(0, Math.min(ventureCapacity(purchases), inventoryUnits));
+    const reputation = reputationFromEvents(reputationEvents);
+    const potential = estimateDailyDemand({
+      venture: candidate,
+      competitors,
+      reputation,
+      capacity,
+      backgroundWeight
+    });
+    contexts.push({
+      venture: candidate,
+      competitors,
+      reputation,
+      capacity,
+      unitCost,
+      inventoryUnits: inventoryBacked ? inventoryUnits : null,
+      wages: employees.reduce((sum, employee) => addAssessmentAmounts(sum, employee.wage), 0),
+      potential,
+      potentialCost: multiplyAssessmentAmounts(potential, candidate.price)
+    });
+  }
+  const target = contexts.find((context) => context.venture.id === ventureId) ?? {
+    venture, competitors, reputation: 50, capacity: 0, unitCost: venture.unit_cost,
+    inventoryUnits: null, wages: 0, potential: 0, potentialCost: 0
+  };
+  const totalPotentialCost = contexts.reduce((sum, context) => addAssessmentAmounts(sum, context.potentialCost), 0);
+  // Allocate the shared customer-cash pool across competing ventures. This
+  // prevents every business from projecting sales against the entire treasury.
+  const customerFunds = totalPotentialCost > 0 && target.potentialCost > 0
+    ? Math.min(target.potentialCost, safeAssessmentNumber(
+        (BigInt(totalCustomerFunds) * BigInt(target.potentialCost)) / BigInt(totalPotentialCost)
+      ))
+    : 0;
   const demand = policy.config.baselineDemandEnabled === true
     ? estimateDailyDemand({
-        venture,
-        competitors,
-        reputation: reputationFromEvents(reputationEvents),
-        capacity: ventureCapacity(purchases),
-        backgroundWeight
+        venture: target.venture,
+        competitors: target.competitors,
+        reputation: target.reputation,
+        capacity: target.capacity,
+        backgroundWeight,
+        customerFunds
       })
     : 0;
-  const wages = employees.reduce((sum, employee) => addAssessmentAmounts(sum, employee.wage), 0);
-  const unitCost = venture.inventory_unit_cost ?? venture.unit_cost;
-  const revenue = multiplyAssessmentAmounts(multiplyAssessmentAmounts(demand, venture.price), ASSESSMENT_MONTH_DAYS);
+  const revenue = multiplyAssessmentAmounts(multiplyAssessmentAmounts(demand, target.venture.price), ASSESSMENT_MONTH_DAYS);
   const dailyExpenses = addAssessmentAmounts(
-    venture.operating_costs,
-    wages,
-    multiplyAssessmentAmounts(demand, unitCost)
+    target.venture.operating_costs,
+    target.wages,
+    multiplyAssessmentAmounts(demand, target.unitCost)
   );
   const expenses = multiplyAssessmentAmounts(dailyExpenses, ASSESSMENT_MONTH_DAYS);
-  const observed = await observedBorrowerFlows(db, seasonId, 'venture', ventureId, asOf);
+  const observed = await observedBorrowerFlows(db, seasonId, 'venture', ventureId, asOf, policy);
+  const observedRecurringIncome = observed.recurringIncomeDays >= 2 ? observed.recurringIncome : 0;
+  // Use actual sale history when available; otherwise use only a projection
+  // bounded by funded customer cash, competition, capacity, and inventory.
   const monthlyIncome = revenue > 0
-    ? (observed.incomeDays >= 2 ? Math.min(revenue, observed.income) : revenue)
-    : (observed.incomeDays >= 2 ? observed.income : 0);
+    ? (observedRecurringIncome > 0 ? Math.min(revenue, observedRecurringIncome) : revenue)
+    : observedRecurringIncome;
   const monthlyEssentialExpenses = Math.max(expenses, observed.expenses);
   return {
     monthlyIncome,
     monthlyEssentialExpenses,
-    projectedRevenue: monthlyIncome,
-    projectedExpenses: monthlyEssentialExpenses,
+    projectedRevenue: revenue,
+    projectedExpenses: expenses,
     observedIncome: observed.income,
     observedIncomeDays: observed.incomeDays,
+    recurringIncome: observed.recurringIncome,
+    recurringIncomeDays: observed.recurringIncomeDays,
+    customerFunds,
+    totalCustomerFunds,
+    inventoryUnits: target.inventoryUnits,
+    observationBasis: observed.observationBasis,
+    observationDay: observed.observationDay,
     basis: policy.config.baselineDemandEnabled === true
-      ? 'venture-terms-demand-and-ledger-flows'
-      : 'venture-terms-and-ledger-flows'
+      ? 'funded-venture-demand-and-ledger-flows'
+      : 'venture-ledger-flows'
   };
 }
 
-// Repayment ability is deliberately separate from the borrowing limit. The
-// calculation uses integer storage units throughout and requires either a
-// 25% recurring-income buffer or enough liquid cash for all remaining
-// scheduled debt while recurring income covers essential expenses.
+// Repayment ability is deliberately separate from the borrowing limit. All
+// calculations use integer storage units. Recurring income must cover 125% of
+// monthly obligations. A separate liquid-cash fallback reserves every remaining
+// debt payment plus one month of essential expenses; cash is never also treated
+// as recurring income. Refinancing proceeds are offset before that fallback.
 export async function assessLoanRepayment({
   db, seasonId, borrowerType, borrowerId, residentId = null, principal,
   rateAprBps, rateType = 'fixed', termDays, paymentIntervalDays = DEFAULT_PAYMENT_INTERVAL_DAYS,
@@ -354,22 +666,47 @@ export async function assessLoanRepayment({
     term_days: termDays,
     payment_interval_days: paymentIntervalDays
   };
-  const scheduledPrincipal = scheduledPrincipalForLoan(applicationLoan, principal, termDays);
-  const newScheduledPayment = addAssessmentAmounts(scheduledPrincipal, interestForDays(principal, rateAprBps, paymentIntervalDays));
-  const newTotalScheduledPayment = totalScheduledPayments(applicationLoan, principal, rateAprBps, termDays);
+  const newService = loanDebtService(applicationLoan, principal, rateAprBps, termDays, {
+    firstIntervalDays: paymentIntervalDays,
+    paymentTermDays: termDays
+  });
   const baselineObligations = addAssessmentAmounts(capacity.monthlyEssentialExpenses, existing.payments);
-  const requiredMonthlyObligations = addAssessmentAmounts(baselineObligations, newScheduledPayment);
+  const requiredMonthlyObligations = addAssessmentAmounts(baselineObligations, newService.monthly);
   const recurringEligible = BigInt(capacity.monthlyIncome) * 10000n >=
     BigInt(requiredMonthlyObligations) * BigInt(AFFORDABILITY_BUFFER_BPS);
-  const liquidEligible = capacity.monthlyIncome >= capacity.monthlyEssentialExpenses &&
-    availableCash >= addAssessmentAmounts(newTotalScheduledPayment, existing.totalPayments);
+  let refinanceCashOffset = 0;
+  if (excludeLoanId) {
+    const oldLoan = await db.get('SELECT * FROM loans WHERE id = ? AND season_id = ?', [excludeLoanId, seasonId]);
+    if (oldLoan) {
+      const oldOutstanding = await outstandingPrincipal(db, oldLoan.id);
+      const currentDay = await clockDay(db, seasonId);
+      const oldInterest = interestForDays(
+        oldOutstanding,
+        rateForLoan(oldLoan, policy),
+        Math.max(0, currentDay - oldLoan.last_payment_day)
+      );
+      refinanceCashOffset = addAssessmentAmounts(oldOutstanding, oldInterest);
+    }
+  }
+  const fallbackCash = Math.max(0, availableCash - refinanceCashOffset);
+  const cashFallbackRequired = addAssessmentAmounts(
+    newService.total,
+    existing.totalPayments,
+    capacity.monthlyEssentialExpenses
+  );
+  const liquidEligible = fallbackCash >= cashFallbackRequired;
   const eligible = recurringEligible || liquidEligible;
   const reasons = [];
   if (!eligible) reasons.push('repayment_capacity_insufficient');
   if (capacity.monthlyIncome < baselineObligations) reasons.push('recurring_income_below_baseline_obligations');
+  const coverageBps = requiredMonthlyObligations > 0
+    ? safeAssessmentNumber((BigInt(capacity.monthlyIncome) * 10000n) / BigInt(requiredMonthlyObligations))
+    : null;
   return {
-    version: 1,
+    version: 2,
     eligible,
+    recurringEligible,
+    liquidEligible,
     basis: capacity.basis,
     currency: 'storage-minor-units',
     monthlyIncome: capacity.monthlyIncome,
@@ -378,15 +715,26 @@ export async function assessLoanRepayment({
     projectedExpenses: capacity.projectedExpenses,
     observedIncome: capacity.observedIncome,
     observedIncomeDays: capacity.observedIncomeDays,
+    recurringIncome: capacity.recurringIncome,
+    recurringIncomeDays: capacity.recurringIncomeDays,
+    observationBasis: capacity.observationBasis,
+    observationDay: capacity.observationDay,
     availableCash,
+    fallbackCash,
+    cashFallbackRequired,
+    refinanceCashOffset,
     existingDebtPrincipal: existing.principal,
     existingScheduledPayments: existing.payments,
     existingTotalScheduledPayments: existing.totalPayments,
-    newScheduledPayment,
-    newTotalScheduledPayment,
+    newScheduledPayment: newService.monthly,
+    newTotalScheduledPayment: newService.total,
     requiredMonthlyObligations,
-    disposableIncome: capacity.monthlyIncome - requiredMonthlyObligations,
+    debtServiceCoverageBps: coverageBps,
+    disposableIncome: safeAssessmentNumber(BigInt(capacity.monthlyIncome) - BigInt(requiredMonthlyObligations)),
     bufferBps: AFFORDABILITY_BUFFER_BPS,
+    customerFunds: capacity.customerFunds ?? null,
+    totalCustomerFunds: capacity.totalCustomerFunds ?? null,
+    inventoryUnits: capacity.inventoryUnits ?? null,
     reasons
   };
 }
@@ -748,8 +1096,12 @@ export async function requestRefinancing({
   const rateType = input.rateType ?? oldLoan.rate_type;
   if (!['fixed', 'variable'].includes(rateType)) throw new RangeError('rateType must be fixed or variable');
   const termDays = input.termDays ?? oldLoan.term_days;
+  const paymentIntervalDays = input.paymentIntervalDays ?? oldLoan.payment_interval_days;
   if (!Number.isSafeInteger(termDays) || !DEFAULT_TERM_DAYS.includes(termDays)) {
     throw new RangeError('Unsupported repayment period');
+  }
+  if (!Number.isSafeInteger(paymentIntervalDays) || paymentIntervalDays <= 0) {
+    throw new RangeError('paymentIntervalDays must be a positive integer');
   }
   const outstanding = await outstandingPrincipal(db, oldLoan.id);
   if (outstanding <= 0) throw operationError('loan is already repaid', 409, 'loan_not_open');
@@ -757,6 +1109,7 @@ export async function requestRefinancing({
   if (existing) {
     if (existing.refinance_of_id !== oldLoan.id || existing.principal !== outstanding ||
         existing.rate_type !== rateType || existing.term_days !== termDays ||
+        existing.payment_interval_days !== paymentIntervalDays ||
         (hasBinding && (existing.resident_id ?? null) !== (oldLoan.resident_id ?? null))) {
       throw operationError('idempotency_conflict', 409, 'idempotency_conflict');
     }
@@ -775,7 +1128,7 @@ export async function requestRefinancing({
         db, seasonId, borrowerType: oldLoan.borrower_type, borrowerId: oldLoan.borrower_id,
         residentId: oldLoan.resident_id ?? null,
         principal: outstanding, rateAprBps, rateType, termDays,
-        paymentIntervalDays: DEFAULT_PAYMENT_INTERVAL_DAYS, policy,
+        paymentIntervalDays, policy,
         excludeLoanId: oldLoan.id, asOf: timestamp
       })
     : null;
@@ -788,8 +1141,8 @@ export async function requestRefinancing({
     rate_apr_bps: 0,
     rate_type: rateType,
     term_days: termDays,
-    payment_interval_days: DEFAULT_PAYMENT_INTERVAL_DAYS,
-    next_payment_day: day + DEFAULT_PAYMENT_INTERVAL_DAYS,
+    payment_interval_days: paymentIntervalDays,
+    next_payment_day: day + paymentIntervalDays,
     last_payment_day: day,
     status: 'pending',
     idempotency_key: scoped,
@@ -988,13 +1341,15 @@ export async function applyForLoan({
   const rateType = input?.rateType ?? 'fixed';
   if (!['fixed', 'variable'].includes(rateType)) throw new RangeError('rateType must be fixed or variable');
   const termDays = input?.termDays ?? 90;
+  const paymentIntervalDays = input?.paymentIntervalDays ?? DEFAULT_PAYMENT_INTERVAL_DAYS;
   if (!Number.isSafeInteger(termDays) || !DEFAULT_TERM_DAYS.includes(termDays)) throw new RangeError('Unsupported repayment period');
+  if (!Number.isSafeInteger(paymentIntervalDays) || paymentIntervalDays <= 0) throw new RangeError('paymentIntervalDays must be a positive integer');
   const scoped = scopedKey(seasonId, borrowerId, actor.id, 'loan-application', key);
   const existing = await db.get('SELECT * FROM loans WHERE idempotency_key = ?', [scoped]);
   if (existing) {
     const hasBinding = await hasColumn(db, 'loans', 'resident_id');
     const sameSubject = !hasBinding || (existing.resident_id ?? null) === (subject.subjectResidentId ?? null);
-    if (!sameSubject || existing.borrower_id !== borrowerId || existing.principal !== principal || existing.rate_type !== rateType || existing.term_days !== termDays) {
+    if (!sameSubject || existing.borrower_id !== borrowerId || existing.principal !== principal || existing.rate_type !== rateType || existing.term_days !== termDays || existing.payment_interval_days !== paymentIntervalDays) {
       throw operationError('idempotency_conflict', 409, 'idempotency_conflict');
     }
     return { ...loanView(existing), duplicate: true };
@@ -1011,7 +1366,7 @@ export async function applyForLoan({
         db, seasonId, borrowerType, borrowerId,
         residentId: subject.subjectResidentId ?? null,
         principal, rateAprBps, rateType, termDays,
-        paymentIntervalDays: DEFAULT_PAYMENT_INTERVAL_DAYS, policy, asOf: timestamp
+        paymentIntervalDays, policy, asOf: timestamp
       })
     : null;
   const row = {
@@ -1023,8 +1378,8 @@ export async function applyForLoan({
     rate_apr_bps: 0,
     rate_type: rateType,
     term_days: termDays,
-    payment_interval_days: DEFAULT_PAYMENT_INTERVAL_DAYS,
-    next_payment_day: day + DEFAULT_PAYMENT_INTERVAL_DAYS,
+    payment_interval_days: paymentIntervalDays,
+    next_payment_day: day + paymentIntervalDays,
     last_payment_day: day,
     status: 'pending',
     idempotency_key: scoped,
@@ -1259,7 +1614,7 @@ export async function reviewLoanApplication({
         residentId: claimed.resident_id ?? null, principal: claimed.principal,
         rateAprBps: assessmentRate, rateType: claimed.rate_type, termDays: claimed.term_days,
         paymentIntervalDays: claimed.payment_interval_days, policy,
-        excludeLoanId: claimed.refinance_of_id ?? null
+        excludeLoanId: claimed.refinance_of_id ?? null, asOf: timestamp
       });
       if (!approvalAssessment.eligible) {
         throw operationError('repayment capacity is insufficient', 409, 'repayment_unaffordable');

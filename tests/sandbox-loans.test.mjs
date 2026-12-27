@@ -125,11 +125,11 @@ async function fundVenture(db, ventureId, amount, key) {
   });
 }
 
-async function fixture(t, { livingCost = 0, monetaryPolicy = {} } = {}) {
+async function fixture(t, { livingCost = 0, monetaryPolicy = {}, openingSupply = 1000 } = {}) {
   const db = createNodeSqliteDb({ migrations });
   t.after(() => db.sqlite.close());
   await initializeEconomy({
-    db, seasonId: 'season-1', openingSupply: 1000,
+    db, seasonId: 'season-1', openingSupply,
     paths: { earner: { ...zeroPath, livingCost } }, baselineDemandEnabled: true,
     monetaryPolicy, nowUtc: T0
   });
@@ -168,11 +168,11 @@ function balance(db, ownerType, ownerId, code) {
     : row.credit_total - row.debit_total;
 }
 
-async function applyAndApprove(call, { principal = 100, key = 'loan-1', db = null } = {}) {
+async function applyAndApprove(call, { principal = 100, key = 'loan-1', db = null, capacityIncome = 25000 } = {}) {
   // These legacy member-scoped fixtures intentionally use a zero-income path
   // for scheduler assertions. Temporarily record income for application and
   // approval, then reverse that exact journal entry before scheduled events.
-  const incomeEntryIds = db ? await fundRecurringMemberIncome(db, ADA, 25000, `${key}:capacity`) : [];
+  const incomeEntryIds = db ? await fundRecurringMemberIncome(db, ADA, capacityIncome, `${key}:capacity`) : [];
   try {
     const applied = await call('/api/sandbox/loans/applications', ADA, {
       method: 'POST', body: { borrowerType: 'resident', principal, rateType: 'fixed', termDays: 90, idempotencyKey: key }
@@ -231,8 +231,8 @@ test('resident loan origination, additional payment, early payoff, and supply re
 });
 
 test('essential living expenses precede scheduled loan payments and overdue retries are idempotent', async (t) => {
-  const { db, call } = await fixture(t, { livingCost: 90 });
-  const { applied } = await applyAndApprove(call, { key: 'loan-priority', db });
+  const { db, call } = await fixture(t, { livingCost: 90, openingSupply: 10000 });
+  const { applied } = await applyAndApprove(call, { key: 'loan-priority', db, capacityIncome: 200000 });
   const loanId = applied.body.loanId;
   db.sqlite.exec(`UPDATE loans SET next_payment_day = 1 WHERE id = '${loanId}'`);
   const nowUtc = new Date(Date.parse(T0) + 7 * 60 * 60 * 1000).toISOString();

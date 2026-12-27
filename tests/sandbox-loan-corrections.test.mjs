@@ -419,3 +419,16 @@ test('a one-time income receipt does not establish recurring repayment ability',
   await rejectsCode(review(db, leader, application.loanId), 'repayment_unaffordable');
   assert.equal(originationCount(db, application.loanId), 0);
 });
+
+test('applications persist and revalidate a custom payment interval', async (t) => {
+  const { db, actor, leader } = await fixture(t, { wage: 100 });
+  const application = await apply(db, actor, 'custom-interval-loan', {
+    principal: 100, termDays: 90, paymentIntervalDays: 90
+  });
+  assert.equal(application.paymentIntervalDays, 90);
+  assert.equal(application.repaymentAssessment.newScheduledPayment > 0, true);
+  const approved = await review(db, leader, application.loanId);
+  assert.equal(approved.status, 'active');
+  assert.equal(approved.paymentIntervalDays, 90);
+  assert.equal(db.get('SELECT next_payment_day FROM loans WHERE id = ?', [application.loanId]).next_payment_day, 90);
+});

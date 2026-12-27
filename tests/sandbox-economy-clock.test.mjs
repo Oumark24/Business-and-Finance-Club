@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { dueSimulationDays } from '../src/sandbox/domain/economy-clock.js';
+import {
+  dueSimulationDays,
+  realMillisecondsForSimulationDays,
+  simulationDayAtTimestamp
+} from '../src/sandbox/domain/economy-clock.js';
 import { createDailyEvents } from '../src/sandbox/domain/economic-events.js';
 import { postJournalEntry } from '../src/sandbox/server/ledger-service.js';
 import { runScheduledTick } from '../src/sandbox/server/scheduled.js';
@@ -173,6 +177,34 @@ test('dueSimulationDays uses UTC storage across New York DST transitions', () =>
       assert.equal(Date.parse(day.endUtc) - Date.parse(day.startUtc), DAY_MS, 'days stay 24h in UTC');
     }
   }
+});
+
+test('simulation-day conversion preserves the continuous fractional clock', () => {
+  const thirtyDays = realMillisecondsForSimulationDays({ days: 30, daysPerRealDay: 3.5 });
+  assert.equal(thirtyDays, 740571429n);
+  assert.equal(realMillisecondsForSimulationDays({ days: 30, dayLengthHours: 24 }), 30n * BigInt(DAY_MS));
+  // A continuous rate is authoritative when a compatibility dayLengthHours
+  // projection is also serialized in a policy.
+  assert.equal(
+    realMillisecondsForSimulationDays({ days: 1, daysPerRealDay: 3.5, dayLengthHours: 24 }),
+    24685715n
+  );
+
+  assert.equal(simulationDayAtTimestamp({
+    timestamp: iso(T0), lastCompletedAt: iso(T0), lastCompletedDay: 0, daysPerRealDay: 3.5
+  }), 0);
+  assert.equal(simulationDayAtTimestamp({
+    timestamp: iso(T0 + DAY_MS), lastCompletedAt: iso(T0), lastCompletedDay: 0, daysPerRealDay: 3.5
+  }), 3);
+  assert.equal(simulationDayAtTimestamp({
+    timestamp: iso(T0 + 2 * DAY_MS), lastCompletedAt: iso(T0), lastCompletedDay: 0, daysPerRealDay: 3.5
+  }), 7);
+  assert.equal(simulationDayAtTimestamp({
+    timestamp: iso(T0 + 24685714), lastCompletedAt: iso(T0), lastCompletedDay: 0, daysPerRealDay: 3.5
+  }), 0, 'the fractional half-day is not rounded away');
+  assert.equal(simulationDayAtTimestamp({
+    timestamp: iso(T0 + 24685715), lastCompletedAt: iso(T0), lastCompletedDay: 0, daysPerRealDay: 3.5
+  }), 1);
 });
 
 test('createDailyEvents returns deterministic ordered events with derived keys', () => {
