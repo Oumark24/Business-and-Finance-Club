@@ -154,12 +154,12 @@ test('real browser member journey persists the assigned resident financial life'
     console.log(`E2E allocation diagnostics ${JSON.stringify({ periods, calendar, periodLinks, allocationCounts, assignments, allocationBody })}`);
   }
   assert.equal(allocationResponse.status(), 200, `starting allocation failed: ${allocationResponse.status()} ${allocationBody}`);
+  const dayReviewResponsePromise = page.waitForResponse((response) => response.url().includes('/api/sandbox/onboarding/day-review'));
   await page.getByRole('button', { name: 'Complete guided day review' }).click();
-  await page.getByText('Onboarding complete — all sandbox destinations are now unlocked.').waitFor();
-  console.log('E2E step: onboarding complete');
-
-  await clickDestination(page, 'overview');
+  const dayReviewResponse = await dayReviewResponsePromise;
+  assert.equal(dayReviewResponse.status(), 200, `day review failed: ${dayReviewResponse.status()} ${await dayReviewResponse.text()}`);
   await page.getByText('Your cash', { exact: true }).waitFor();
+  console.log('E2E step: onboarding complete and Home loaded');
   assert.match(await page.locator('body').innerText(), /Available cash · derived from the immutable ledger/);
 
   await clickDestination(page, 'finances');
