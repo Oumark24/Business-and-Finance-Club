@@ -15,6 +15,7 @@
     "test": "node --max-old-space-size=4096 --test --test-concurrency=1 tests/*.test.mjs",
     "build:cloudflare": "vite build --config vite.cloudflare.config.js",
     "check:sandbox-artifact": "node scripts/check-build-artifact.mjs --sandbox",
+    "dev:migrate:local": "node scripts/sandbox-migrate-local.mjs",
     "benchmark:passwords": "node scripts/benchmark-passwords.mjs",
     "benchmark:passwords:worker": "node scripts/benchmark-passwords-worker.mjs"
   },

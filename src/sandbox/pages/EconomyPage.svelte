@@ -11,6 +11,12 @@
   let monetary = $state.raw(null);
   let monetaryError = $state('');
 
+  function formatBps(bps) {
+    if (bps === null || bps === undefined || !Number.isFinite(Number(bps))) return null;
+    const value = Number(bps);
+    return `${(value / 100).toFixed(2)}% (${value} bps)`;
+  }
+
   async function loadEconomy() {
     loading = true;
     error = null;
@@ -48,6 +54,25 @@
     <p role="alert">Could not load indicators: {error}</p>
     <button type="button" onclick={loadEconomy}>Try again</button>
   {:else if pulse}
+    <dl class="mh-kpi-grid panel" aria-label="Economy summary">
+      <div class="mh-kpi">
+        <dt class="mh-kpi__label">Economy day</dt>
+        <dd class="mh-kpi__value">Day {pulse.economyDay}</dd>
+      </div>
+      <div class="mh-kpi">
+        <dt class="mh-kpi__label">Orbs in circulation</dt>
+        <dd class="mh-kpi__value amount">{formatOrbs(pulse.supply.outstandingOrbs)}</dd>
+      </div>
+      <div class="mh-kpi">
+        <dt class="mh-kpi__label">Active businesses</dt>
+        <dd class="mh-kpi__value">{pulse.activeVentures}</dd>
+      </div>
+      <div class="mh-kpi">
+        <dt class="mh-kpi__label">Loan rate</dt>
+        <dd class="mh-kpi__value">{monetary?.policy?.loanAprBps !== null && monetary?.policy?.loanAprBps !== undefined ? `${(Number(monetary.policy.loanAprBps) / 100).toFixed(2)}%` : '—'}</dd>
+      </div>
+    </dl>
+
     <h3>Economy Pulse</h3>
     <p class="aggregate-note">
       Period metrics cover all posted history. Snapshot metrics are point-in-time readings of current state.
@@ -83,12 +108,12 @@
     {#if monetary}
       <dl class="pulse-grid panel">
         <dt>Active policy version</dt><dd>{monetary.policy?.version ?? '—'}</dd>
-        <dt>Loan APR</dt><dd>{monetary.policy?.loanAprBps ?? '—'} bps</dd>
-        <dt>Price inflation</dt><dd>{monetary.metrics?.inflationBps === null || monetary.metrics?.inflationBps === undefined ? 'Unavailable — no price-index observation' : `${monetary.metrics.inflationBps} bps`}</dd>
-        <dt>Money-supply growth</dt><dd>{monetary.metrics?.moneySupplyGrowthBps === null || monetary.metrics?.moneySupplyGrowthBps === undefined ? 'Unavailable' : `${monetary.metrics.moneySupplyGrowthBps} bps`}</dd>
+        <dt>Loan APR</dt><dd>{formatBps(monetary.policy?.loanAprBps) ?? '—'}</dd>
+        <dt>Price inflation</dt><dd>{formatBps(monetary.metrics?.inflationBps) ?? 'Unavailable — no price-index observation'}</dd>
+        <dt>Money-supply growth</dt><dd>{formatBps(monetary.metrics?.moneySupplyGrowthBps) ?? 'Unavailable'}</dd>
         <dt>Price index</dt><dd>{monetary.metrics?.priceIndex?.valueBps ?? 'Unavailable'} {#if monetary.metrics?.priceIndex?.baselineValueBps !== null && monetary.metrics?.priceIndex?.baselineValueBps !== undefined}(baseline {monetary.metrics.priceIndex.baselineValueBps}){/if}</dd>
-        <dt>Activity growth</dt><dd>{monetary.metrics?.activityGrowthBps ?? 'Unavailable'}</dd>
-        <dt>Demand growth</dt><dd>{monetary.metrics?.demandGrowthBps ?? 'Unavailable'}</dd>
+        <dt>Activity growth</dt><dd>{formatBps(monetary.metrics?.activityGrowthBps) ?? 'Unavailable'}</dd>
+        <dt>Demand growth</dt><dd>{formatBps(monetary.metrics?.demandGrowthBps) ?? 'Unavailable'}</dd>
       </dl>
       <p class="aggregate-note">Price inflation and money-supply growth are separate measurements. A missing price index is reported as unavailable, never inferred from Orb issuance.</p>
       {#if monetary.events?.length}

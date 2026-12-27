@@ -15,6 +15,7 @@
   let notifications = $state([]);
   let unreadCount = $state(0);
   let notificationError = $state('');
+  let sectionErrors = $state({ finances: '', pulse: '', ledger: '', ventures: '', notifications: '' });
 
   const timeZone = 'America/New_York';
   let cashAccountIds = $derived(new Set((ledger?.accounts ?? [])
@@ -66,6 +67,7 @@
     loading = true;
     error = null;
     notificationError = '';
+    const nextErrors = { finances: '', pulse: '', ledger: '', ventures: '', notifications: '' };
     const results = await Promise.allSettled([
       sandboxFetch('/api/sandbox/finances?owner=active', identity),
       sandboxFetch('/api/sandbox/economy/pulse', identity),
@@ -76,21 +78,35 @@
     const [financesResult, pulseResult, ledgerResult, venturesResult, notificationsResult] = results;
     const failures = [];
     if (financesResult.status === 'fulfilled') finances = financesResult.value;
-    else failures.push(`Financial summary: ${errorMessage(financesResult.reason)}`);
+    else {
+      nextErrors.finances = errorMessage(financesResult.reason);
+      failures.push(`Financial summary: ${nextErrors.finances}`);
+    }
     if (pulseResult.status === 'fulfilled') pulse = pulseResult.value;
-    else failures.push(`Economy pulse: ${errorMessage(pulseResult.reason)}`);
+    else {
+      nextErrors.pulse = errorMessage(pulseResult.reason);
+      failures.push(`Economy pulse: ${nextErrors.pulse}`);
+    }
     if (ledgerResult.status === 'fulfilled') ledger = ledgerResult.value;
-    else failures.push(`Transaction history: ${errorMessage(ledgerResult.reason)}`);
+    else {
+      nextErrors.ledger = errorMessage(ledgerResult.reason);
+      failures.push(`Transaction history: ${nextErrors.ledger}`);
+    }
     if (venturesResult.status === 'fulfilled') ventures = venturesResult.value.ventures;
-    else failures.push(`Businesses: ${errorMessage(venturesResult.reason)}`);
+    else {
+      nextErrors.ventures = errorMessage(venturesResult.reason);
+      failures.push(`Businesses: ${nextErrors.ventures}`);
+    }
     if (notificationsResult.status === 'fulfilled') {
       notifications = notificationsResult.value.notifications ?? [];
       unreadCount = notificationsResult.value.unreadCount ?? 0;
-    } else failures.push(`Notifications: ${errorMessage(notificationsResult.reason)}`);
+    } else {
+      nextErrors.notifications = errorMessage(notificationsResult.reason);
+      notificationError = `Notifications: ${nextErrors.notifications}`;
+    }
+    sectionErrors = nextErrors;
     if (financesResult.status === 'rejected' && ledgerResult.status === 'rejected') {
       error = failures.join(' · ');
-    } else if (failures.length > 0) {
-      notificationError = failures.join(' · ');
     }
     loading = false;
   }
@@ -137,7 +153,8 @@
           </div>
         </dl>
       {:else}
-        <p role="alert">Financial summary unavailable.</p>
+        <p role="alert">Financial summary unavailable{sectionErrors.finances ? `: ${sectionErrors.finances}` : '.'}</p>
+        <button type="button" onclick={loadOverview}>Retry</button>
       {/if}
       {#if ledger}
         <dl class="mh-kpi-grid">
@@ -151,7 +168,7 @@
           </div>
         </dl>
       {:else}
-        <p role="alert">Daily cash flow unavailable.</p>
+        <p role="alert">Daily cash flow unavailable{sectionErrors.ledger ? `: ${sectionErrors.ledger}` : '.'}</p>
       {/if}
     </section>
 
@@ -186,15 +203,23 @@
           {/each}
         </ul>
         <p class="pulse-note">Aggregate data only — personal statements stay private.</p>
+        <a href="#/economy">Open The Economy for full indicators</a>
+      </div>
+    {:else if sectionErrors.pulse}
+      <div class="panel notice" role="alert">
+        <h3>Economy Pulse</h3>
+        <p>Economy pulse unavailable: {sectionErrors.pulse}</p>
+        <button type="button" onclick={loadOverview}>Retry</button>
       </div>
     {/if}
 
     <div class="panel notice" role="note">
       <h3>Recent transactions</h3>
       {#if !ledger}
-        <p role="alert">Transaction history unavailable.</p>
+        <p role="alert">Transaction history unavailable{sectionErrors.ledger ? `: ${sectionErrors.ledger}` : '.'}</p>
+        <button type="button" onclick={loadOverview}>Retry</button>
       {:else if recentEntries.length === 0}
-        <p role="status">No transactions yet. Complete onboarding to receive starting Orbs.</p>
+        <p role="status">No transactions yet. Complete onboarding to receive your starting Orbs, then explore savings, transfers, and club businesses.</p>
       {:else}
         <ul>
           {#each recentEntries as entry (entry.entryId)}
@@ -213,8 +238,11 @@
 
     <div class="panel notice" role="note">
       <h3>Active ventures</h3>
-      {#if activeVentures.length === 0}
-        <p role="status">No active ventures yet.</p>
+      {#if sectionErrors.ventures}
+        <p role="alert">Businesses unavailable: {sectionErrors.ventures}</p>
+        <button type="button" onclick={loadOverview}>Retry</button>
+      {:else if activeVentures.length === 0}
+        <p role="status">No active ventures yet. Check back as club businesses launch or explore opportunities in Business.</p>
       {:else}
         <ul>
           {#each activeVentures as venture (venture.id)}
@@ -224,7 +252,7 @@
           {/each}
         </ul>
       {/if}
-      <a href="#/market">Open Market</a>
+      <a href="#/market">Open Business</a>
     </div>
   {/if}
 </section>
