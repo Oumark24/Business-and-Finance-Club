@@ -126,6 +126,7 @@ async function fundVenture(db, ventureId, amount, key) {
 }
 
 async function fixture(t, { livingCost = 0, monetaryPolicy = {}, openingSupply = 1000 } = {}) {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-20T00:00:00.000Z') });
   const db = createNodeSqliteDb({ migrations });
   t.after(() => db.sqlite.close());
   await initializeEconomy({
