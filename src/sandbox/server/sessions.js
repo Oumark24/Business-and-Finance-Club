@@ -8,7 +8,7 @@ import { randomToken, hashToken, newId } from './tokens.js';
 import { isDeployedRuntime } from './runtime.js';
 import { resolveSeasonId } from './authorization.js';
 import { getMoneyScale } from './money-scale.js';
-import { schoolColumnAvailable } from './tenant-service.js';
+import { schoolColumnAvailable, ensureBetaMembership } from './tenant-service.js';
 
 export const SESSION_COOKIE = 'sb_session';
 const DEFAULT_TTL_DAYS = 7;
@@ -180,6 +180,7 @@ export async function getActorFromSession(db, env, token, now = new Date()) {
   const member = await db.get('SELECT * FROM members WHERE id = ?', [session.member_id]);
   if (!member) return null;
 
+  await ensureBetaMembership(db, env, member.id);
   const hasSessionSeason = Object.prototype.hasOwnProperty.call(session, 'season_id');
   let seasonId = hasSessionSeason ? session.season_id : await resolveSeasonId(db, env);
   const memberships = await listMemberMemberships(db, member.id);

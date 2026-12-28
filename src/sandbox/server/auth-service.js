@@ -19,7 +19,7 @@
 import { hashPassword, verifyPassword, getDummyPasswordHash } from './passwords.js';
 import { randomToken, hashToken, newId } from './tokens.js';
 import { sendEmail, EmailNotConfiguredError, emailSetupInstructions, requireAppBaseUrl, assertEmailDeliveryConfigured } from './email.js';
-import { isDeployedRuntime } from './runtime.js';
+import { isDeployedRuntime, betaLinkVerificationEnabled } from './runtime.js';
 import {
   RATE_LIMIT_POLICIES,
   checkRateLimitBuckets,
@@ -38,6 +38,7 @@ import {
   clearSessionCookie
 } from './sessions.js';
 import { isSuspended, resolveSeasonId } from './authorization.js';
+import { ensureBetaMembership } from './tenant-service.js';
 import { getMoneyScale } from './money-scale.js';
 
 const USERNAME_PATTERN = /^[a-zA-Z0-9_.-]{3,30}$/;
@@ -478,9 +479,15 @@ function emailDeliveryError(error) {
   return error instanceof EmailNotConfiguredError ? error.message : 'email_delivery_failed';
 }
 
-async function deliverVerificationEmail(env, member, token) {
+function verificationLink(env, token) {
   const base = appBaseUrl(env);
-  const link = `${base}/sandbox/verify-email?token=${encodeURIComponent(token)}`;
+  // Query param on the app shell: Cloudflare static assets serve /sandbox/
+  // directly, so the link works without a server-side SPA fallback for deep
+  // paths. The app opens the verify-email route when it sees this param.
+  return `${base}/sandbox/?verify_email_token=${encodeURIComponent(token)}`;
+}
+async function deliverVerificationEmail(env, member, token) {
+  const link = verificationLink(env, token);
   await sendEmail(env, {
     to: member.email,
     subject: 'Verify your Business & Finance Club account',
@@ -630,7 +637,11 @@ export async function register({ db, env, body = {}, request, now = new Date() }
 
   let emailSent = false;
   let deliveryError = null;
-  try {
+  // Public beta without an email provider: return the one-time verification
+  // link to the browser that just registered the account. This is gated by an
+  // explicit beta-only flag and never applies to staging or production.
+  const betaVerificationUrl = betaLinkVerificationEnabled(env) ? verificationLink(env, verificationToken) : null;
+  if (!betaVerificationUrl) try {
     // Coordinate initial delivery with resend so a concurrent token rotation
     // cannot invalidate the link while it is being sent.
     const lock = await acquireVerificationLock(db, memberId, now);
@@ -668,6 +679,7 @@ export async function register({ db, env, body = {}, request, now = new Date() }
     emailVerified: false,
     verificationRequired: true,
     emailSent,
+    ...(betaVerificationUrl ? { verificationUrl: betaVerificationUrl, betaLinkVerification: true } : {}),
     ...(deliveryError ? { emailError: deliveryError, emailSetup: emailSetupInstructions() } : {})
   });
 }
@@ -717,11 +729,34 @@ export async function resendVerification({ db, env, body, request, now = new Dat
   if (!rateContext.rate.allowed) {
     return json(429, { error: 'rate_limited', retryAfterMs: rateContext.rate.retryAfterMs });
   }
-  const configurationFailure = emailConfigurationFailure(env);
-  if (configurationFailure) return configurationFailure;
+  const betaLinkMode = betaLinkVerificationEnabled(env);
+  if (!betaLinkMode) {
+    const configurationFailure = emailConfigurationFailure(env);
+    if (configurationFailure) return configurationFailure;
+  }
 
   const member = await findMemberByIdentifier(db, identifier);
   if (member && !member.email_verified_at && member.email) {
+    if (betaLinkMode) {
+      const lock = await acquireVerificationLock(db, member.id, now);
+      if (!lock) return json(503, { error: 'verification_in_progress', emailSent: false });
+      try {
+        const { token, verificationId } = await createEmailVerification(db, member, now);
+        await invalidateOtherEmailVerifications(db, member.id, verificationId, now);
+        return json(200, {
+          message: 'A new verification link is ready. It replaces earlier links.',
+          emailSent: false,
+          verificationUrl: verificationLink(env, token),
+          betaLinkVerification: true
+        });
+      } finally {
+        try {
+          await releaseVerificationLock(db, member.id, lock.ownerId);
+        } catch {
+          // The lease expires automatically; cleanup failure is not a delivery failure.
+        }
+      }
+    }
     const lock = await acquireVerificationLock(db, member.id, now);
     if (!lock) {
       return json(503, { error: 'verification_in_progress', emailSent: false });
@@ -786,6 +821,7 @@ export async function login({ db, env, body, request, now = new Date() }) {
   if (!member.email_verified_at) {
     return json(403, { error: 'email_not_verified', message: 'Verify your email address before signing in.' });
   }
+  await ensureBetaMembership(db, env, member.id);
   const memberships = await listMemberMemberships(db, member.id);
   const requestedSeasonId = typeof body.seasonId === 'string' ? body.seasonId.trim() : '';
   let membership = requestedSeasonId

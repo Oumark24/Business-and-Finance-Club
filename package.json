@@ -16,6 +16,7 @@
     "test:e2e": "node --max-old-space-size=4096 --test --test-concurrency=1 tests/e2e/*.test.mjs",
     "build:cloudflare": "vite build --config vite.cloudflare.config.js",
     "build:cloudflare:staging": "vite build --config vite.cloudflare.config.js --mode staging",
+    "build:cloudflare:beta": "vite build --config vite.cloudflare.config.js --mode beta",
     "build:cloudflare:production": "vite build --config vite.cloudflare.config.js --mode production",
     "check:sandbox-artifact": "node scripts/check-build-artifact.mjs --sandbox",
     "dev:migrate:local": "node scripts/sandbox-migrate-local.mjs",

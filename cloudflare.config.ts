@@ -150,8 +150,46 @@ function stagingConfig() {
   };
 }
 
+// Public beta: one Worker + one D1 database on the existing account. These are
+// beta-only identifiers (not secrets); the Turnstile secret stays outside source
+// control and is uploaded at deploy time.
+const betaConfig = {
+  accountId: String(process.env.SANDBOX_BETA_ACCOUNT_ID ?? developmentAccountId).trim(),
+  worker: {
+    name: String(process.env.SANDBOX_BETA_WORKER_NAME ?? 'mhs-orbs-beta').trim(),
+    compatibilityDate: '2026-12-16',
+    entrypoint: './src/sandbox/worker.js',
+    assets: {
+      notFoundHandling: 'single-page-application',
+      runWorkerFirst: ['/api/sandbox/*']
+    },
+    triggers: [
+      { type: 'scheduled', schedule: '0 * * * *' }
+    ],
+    env: {
+      DB: {
+        type: 'd1',
+        id: String(process.env.SANDBOX_BETA_DATABASE_ID ?? '96e13d1b-c405-49cf-9a17-dbf54571a2ca').trim(),
+        name: String(process.env.SANDBOX_BETA_DATABASE_NAME ?? 'mhs-orbs-beta').trim()
+      },
+      ENVIRONMENT: text('beta'),
+      SANDBOX_RUNTIME: text('beta'),
+      SANDBOX_SEASON_ID: text('season-beta-1'),
+      SANDBOX_MAX_CATCH_UP_DAYS: text('30'),
+      APP_BASE_URL: text(process.env.SANDBOX_BETA_APP_BASE_URL ?? 'https://mhs-orbs-beta.thecodeglobe2.workers.dev'),
+      TURNSTILE_SITE_KEY: text(process.env.SANDBOX_BETA_TURNSTILE_SITE_KEY ?? '0x4AAAAAAHE_26URQGAd7OWO'),
+      TURNSTILE_REQUIRED: text('true'),
+      // Beta-only flags: show the verification link in the browser instead of
+      // sending email, and auto-join verified accounts to the beta economy.
+      BETA_LINK_VERIFICATION: text('true'),
+      SANDBOX_BETA_AUTO_JOIN: text('true'),
+      TURNSTILE_SECRET_KEY: secret()
+    }
+  }
+};
 export default ({ mode }) => {
   if (mode === 'production') return productionConfig();
   if (mode === 'staging') return stagingConfig();
+  if (mode === 'beta') return betaConfig;
   return developmentConfig(mode);
 };

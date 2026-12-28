@@ -29,6 +29,8 @@
   let resending = $state(false);
   let resendMessage = $state('');
   let resendError = $state('');
+  let resendLink = $state('');
+  let betaLink = $state('');
 
   function turnstileCallback(token) {
     turnstileToken = String(token ?? '');
@@ -97,12 +99,14 @@
     resending = true;
     resendMessage = '';
     resendError = '';
+    resendLink = '';
     try {
       const body = await sandboxFetch('/api/sandbox/auth/resend-verification', null, {
         method: 'POST',
         body: { identifier: email }
       });
       resendMessage = body.message;
+      if (body.verificationUrl) resendLink = body.verificationUrl;
     } catch (cause) {
       resendError = cause.message;
     } finally {
@@ -141,6 +145,10 @@
         throw new Error(fields || body.error || `Request failed with status ${response.status}`);
       }
       result = body;
+      betaLink = body.verificationUrl || '';
+      resendLink = '';
+      resendMessage = '';
+      resendError = '';
       onRegistered?.(body);
     } catch (cause) {
       error = cause.message;
@@ -153,14 +161,26 @@
 <section class="auth-page" aria-labelledby="register-heading">
   <h2 id="register-heading">Create your account</h2>
   <p>
-    Registration is open to anyone. Creating an account does not join a school.
-    After verifying your email and signing in, join a school with its access code.
+    Registration is open to anyone. After verifying your email and signing in,
+    you can join the MHS ORBS public beta economy right away.
     Roles are assigned only by authorized administrators.
   </p>
   {#if result}
     <div class="auth-success" role="status">
       <h3>{result.duplicate ? 'Registration already received' : 'Account created'}</h3>
-      {#if result.emailSent === false}
+      {#if betaLink}
+        <p>
+          This public beta doesn't send email yet. Use this one-time link to verify
+          <strong>{email}</strong>, then sign in.
+        </p>
+        <p>
+          <a class="auth-beta-link" href={betaLink}>Verify my email</a>
+        </p>
+      {:else if result.duplicate && result.betaLinkVerification}
+        <p>
+          This registration was already received. Request a fresh verification link below if you still need to verify your email.
+        </p>
+      {:else if result.emailSent === false}
         <p class="auth-error" role="alert">
           Your account was created, but the verification email could not be sent: {result.emailError}
         </p>
@@ -177,10 +197,13 @@
       {/if}
       {#if result.emailSent === false || (result.duplicate && result.verificationRequired)}
         <button type="button" onclick={resendVerification} disabled={resending}>
-          {resending ? 'Sending…' : 'Resend verification email'}
+          {resending ? 'Sending…' : (result.betaLinkVerification ? 'Get a new verification link' : 'Resend verification email')}
         </button>
       {/if}
       {#if resendMessage}<p role="status">{resendMessage}</p>{/if}
+      {#if resendLink}
+        <p><a class="auth-beta-link" href={resendLink}>Verify my email</a></p>
+      {/if}
       {#if resendError}<p class="auth-error" role="alert">{resendError}</p>{/if}
       {#if result.emailSetup}
         <details>

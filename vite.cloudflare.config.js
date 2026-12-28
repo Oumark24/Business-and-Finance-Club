@@ -1,6 +1,26 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { cloudflare } from '@cloudflare/vite-plugin';
 import { defineConfig } from 'vite';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+// Because publicDir is false (to avoid copying legacy GitHub Pages PWA files),
+// emit sandbox/_headers explicitly so Cloudflare static asset responses receive
+// the required security headers.
+function sandboxHeadersPlugin() {
+  const headersPath = resolve(import.meta.dirname, 'sandbox/_headers');
+  return {
+    name: 'mhs-orbs-sandbox-headers',
+    generateBundle() {
+      if (this.environment?.name === 'client') {
+        this.emitFile({
+          type: 'asset',
+          fileName: '_headers',
+          source: readFileSync(headersPath, 'utf8')
+        });
+      }
+    }
+  };
+}
 
 // Isolated Cloudflare build for the NYC Economy Sandbox companion.
 // Kept separate from vite.config.js so the GitHub Pages build (base
@@ -23,6 +43,7 @@ export default defineConfig({
   publicDir: false,
   plugins: [
     svelte(),
+    sandboxHeadersPlugin(),
     cloudflare({
       config: (loaded) => ({
         ...loaded,

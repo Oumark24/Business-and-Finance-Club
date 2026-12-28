@@ -127,9 +127,10 @@
     // /sandbox/verify-email?token=... or /sandbox/reset-password?token=...
     const path = window.location.pathname;
     const params = new URLSearchParams(window.location.search);
-    if (path.includes('verify-email')) {
+    const verifyToken = params.get('verify_email_token') ?? params.get('token');
+    if (params.has('verify_email_token') || path.includes('verify-email')) {
       requestedRoute = 'verify-email';
-      authToken = params.get('token') ?? '';
+      authToken = verifyToken ?? '';
     } else if (path.includes('reset-password')) {
       requestedRoute = 'reset-password';
       authToken = params.get('token') ?? '';
