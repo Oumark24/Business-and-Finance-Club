@@ -102,3 +102,45 @@ test('Worker scheduled path continues to adapt the D1 binding', async (t) => {
   await worker.scheduled({}, { DB: rawD1Binding(db, calls) }, {});
   assert.ok(calls.some((call) => call.method === 'first'), 'scheduled tick must query through the D1 adapter');
 });
+
+function assertWorkerSecurityHeaders(response) {
+  assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(response.headers.get('x-frame-options'), 'DENY');
+  assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+  assert.equal(response.headers.get('permissions-policy'), 'camera=(), microphone=(), geolocation=()');
+  assert.equal(response.headers.get('cross-origin-opener-policy'), 'same-origin');
+}
+
+test('Worker applies security headers to health, error, API, and 404 responses without altering content', async (t) => {
+  const db = createNodeSqliteDb({ migrations: ['0001_sandbox_core.sql', '0003_sandbox_ventures.sql', '0005_sandbox_identity.sql'] });
+  t.after(() => db.sqlite.close());
+  seedDb(db);
+  const env = { DB: rawD1Binding(db, []), SANDBOX_SEASON_ID: 'season-1', SANDBOX_RUNTIME: 'test' };
+
+  const healthOk = await worker.fetch(new Request('https://sandbox.local/api/sandbox/health'), env, {});
+  assert.equal(healthOk.status, 200);
+  assert.equal(healthOk.headers.get('cache-control'), 'no-store');
+  assert.equal(healthOk.headers.get('content-type'), 'application/json');
+  assertWorkerSecurityHeaders(healthOk);
+  assert.equal((await healthOk.json()).status, 'ok');
+
+  const healthNoDb = await worker.fetch(new Request('https://sandbox.local/api/sandbox/health'), {}, {});
+  assert.equal(healthNoDb.status, 503);
+  assert.equal(healthNoDb.headers.get('cache-control'), 'no-store');
+  assertWorkerSecurityHeaders(healthNoDb);
+
+  const apiNoDb = await worker.fetch(request(), {}, {});
+  assert.equal(apiNoDb.status, 503);
+  assert.equal(apiNoDb.headers.get('cache-control'), 'no-store');
+  assertWorkerSecurityHeaders(apiNoDb);
+
+  const apiOk = await worker.fetch(request(), env, {});
+  assert.equal(apiOk.status, 200);
+  assert.match(apiOk.headers.get('content-type') ?? '', /application\/json/);
+  assertWorkerSecurityHeaders(apiOk);
+
+  const notFound = await worker.fetch(new Request('https://sandbox.local/not-a-route'), env, {});
+  assert.equal(notFound.status, 404);
+  assertWorkerSecurityHeaders(notFound);
+  assert.equal(await notFound.text(), 'Not found');
+});

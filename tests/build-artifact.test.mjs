@@ -145,6 +145,10 @@ async function createValidSandboxArtifact(t) {
   );
   await writeFile(path.join(assetsDir, 'sandbox.js'), 'export const sandboxReady = true;\n');
   await writeFile(path.join(assetsDir, 'sandbox.css'), 'body { color: #fff; }\n');
+  await writeFile(
+    path.join(distDir, '_headers'),
+    `/*\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: no-referrer\n`
+  );
   return { distDir, assetsDir };
 }
 
@@ -167,6 +171,12 @@ testWhenSandboxCheckerExists('rejects a sandbox artifact missing its entry HTML'
   const { distDir } = await createValidSandboxArtifact(t);
   await rm(path.join(distDir, 'sandbox', 'index.html'));
   assert.throws(() => validateSandboxArtifact({ distDir }), /Sandbox entry HTML/);
+});
+
+testWhenSandboxCheckerExists('rejects a sandbox artifact missing required _headers', async (t) => {
+  const { distDir } = await createValidSandboxArtifact(t);
+  await rm(path.join(distDir, '_headers'));
+  assert.throws(() => validateSandboxArtifact({ distDir }), /Cloudflare static asset _headers file/);
 });
 
 testWhenSandboxCheckerExists('rejects sandbox assets outside the root deployment base', async (t) => {
