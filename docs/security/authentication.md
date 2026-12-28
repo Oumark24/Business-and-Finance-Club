@@ -1,12 +1,18 @@
-# Sandbox authentication & account management — setup and configuration
+# MHS ORBS — Authentication, Authorization, and Secrets
 
-This document describes the authentication system on branch
-`vibe/mhs-orbs-unified` (PR #3), including migrations
-`0005_sandbox_identity.sql`, `0006_sandbox_auth_redemption.sql`, and
-`0007_sandbox_verification_lock.sql`. See `docs/sandbox-development.md` for the
-development/staging resource contract. No secrets, real email delivery, public
-Worker, staging deployment, or production deployment was created or verified by
-this work.
+**Status:** Implemented and tested locally (unit, local `workerd`/Miniflare D1,
+browser E2E). **Pending:** real Resend email delivery, live Turnstile
+verification, deployed Worker CPU validation, and hosted staging/production
+verification. No real secrets, live provider credentials, public MHS ORBS
+Worker, staging deployment, or production deployment have been verified.
+
+This document describes the authentication system in the unified application
+(including migrations `0005_sandbox_identity.sql`,
+`0006_sandbox_auth_redemption.sql`, and `0007_sandbox_verification_lock.sql`).
+See [`docs/development/local-setup.md`](../development/local-setup.md) for the
+development/staging resource contract and
+[`docs/deployment/environments.md`](../deployment/environments.md) for verified
+Cloudflare state.
 
 ## Architecture summary
 
@@ -36,6 +42,29 @@ this work.
   binding once for fetch and scheduled requests. `createD1Db` returns an
   existing application db port unchanged, so test adapters are not wrapped
   twice.
+
+## Authorization, school isolation, and privacy (verified in code)
+
+- `src/sandbox/server/authorization.js`: roles are `member`, `steward`,
+  `teacher`, and `admin`. `steward`/`teacher` access the Steward Room;
+  `admin` accesses account management. `canReadOwner` permits a member to read
+  only their own owner records. `requireActiveMembership` loads role/status
+  from the database membership row and rejects membership/school mismatches.
+- `src/sandbox/server/school-service.js` and `src/sandbox/domain/schools.js`:
+  six- or seven-digit school access codes select an isolated school economy;
+  account registration does not auto-enroll a member. School-code rotation is
+  stewardship-only.
+- `src/sandbox/server/privacy.js`: ledger responses pseudonymize other
+  members' lines while preserving statement-relevant debit/credit and category
+  information; private member financial records are not exposed to stewards
+  or unrelated members.
+- Business-owner/staff permissions are checked per venture in the business
+  services and are separate from club leadership permissions.
+- Suspended memberships are rejected globally at the API boundary.
+- Secrets remain in Worker secret bindings or ignored local files; no API
+  keys, tokens, or credentials are committed to source control or browser
+  bundles. `src/sandbox/server/environment.js` fails closed in deployed
+  runtimes and reports only missing variable names (`environment_not_ready`).
 
 ## Environment variables
 
@@ -151,7 +180,8 @@ the member's explanation; it does not include account IDs, raw ledger rows, or
 credentials. Empty/malformed provider responses and provider failures return a
 clearly labeled `verified-record-rules` fallback. The reflection service only
 writes a learning record and never executes a financial operation. See
-`docs/sandbox-browser-e2e.md` for the isolated browser verification boundary.
+[`../development/testing.md`](../development/testing.md) for the isolated
+browser verification boundary.
 
 ## Password-hashing performance
 
@@ -216,7 +246,8 @@ Admin (role `admin`): `GET /api/sandbox/admin/members`,
   unverified without their credentials. The rules-based AI fallback is labeled
   and cannot modify financial records.
 - Development/staging resource identifiers are configuration, not proof of a
-  current remote migration or deployment. No production or staging Worker,
-  D1 migration, or Cron execution was performed by this work; real
-  multi-device authentication and any public endpoint still require separate
-  owner approval; see `docs/sandbox-development.md`.
+  current remote migration or deployment. No staging or production MHS ORBS
+  Worker, D1 migration, or Cron execution has been verified; real multi-device
+  authentication and any public endpoint still require separate owner approval
+  and configuration; see
+  [`docs/deployment/environments.md`](../deployment/environments.md).

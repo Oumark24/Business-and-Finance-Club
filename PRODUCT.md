@@ -1,76 +1,97 @@
-# Product
+# MHS ORBS — Product Vision and Approved Decisions
 
-## Platform
+**Authority:** This is the single authoritative product vision for the unified MHS ORBS application. `SCOPE.md` records the feature inventory and status; [`docs/product/decision-register.md`](docs/product/decision-register.md) records the detailed founder-approved decision register with code evidence.
 
-MH Orbs is a Svelte 5 and Vite web application. GitHub Pages is the host, with `/Business-and-Finance-Club/` as the public base path.
+## Identity and purpose
 
-## Status
+The permanent product name is **MHS ORBS**. Its central idea:
 
-The live GitHub Pages site is the approved product:
+> Business is the art of money moving in and out.
 
-<https://oumark24.github.io/Business-and-Finance-Club/>
+MHS ORBS is a financial-learning environment for the school's Business & Finance Club. Members experience personal financial decisions, operate businesses, investigate economic activity, and understand how their decisions affect a shared simulated economy denominated in **Orbs**.
 
-This document describes what that product is and the boundaries it must keep. If a document conflicts with the shipped interface or source, the shipped interface and source are correct.
+**NYC Economy** is the shared-economy simulation concept and the development history behind the application, not a separate application that members have to use. **MH ORBS** was the earlier browser-local predecessor. Both histories are consolidated into one MHS ORBS platform.
 
-## Users
+MHS ORBS is **not** a generic club administration dashboard, attendance tracker, gradebook, or club calendar. It is educational simulation only: no real-money activity, deposits, withdrawals, payments, brokerage trading, live market feed, or financial advice.
 
-The product is built for Business & Finance Club participants and student leaders. It teaches personal finance and business concepts through fictional 19–20-year-old college students in New York City. The current build is a public practice environment; it does not identify, verify, or store real club participants.
+## Status vocabulary
 
-## Product purpose
+Every important product or technical claim in this documentation uses one or more of these labels:
 
-MH Orbs combines practical club tools with an age-appropriate business and finance learning simulation. A learner follows a fictional NYC life through jobs, housing, bills, savings, investing, business, and random events. Origins, family circumstances, starting resources, choices, opportunities, and luck can produce very different outcomes without promising a particular career, salary, or result.
+| Label | Meaning |
+|---|---|
+| **Approved** | A product decision has been made by the owner. |
+| **Implemented** | Functionality exists in source code. |
+| **Tested** | Automated or manual verification exists (state the scope: local unit, Miniflare, browser E2E, hosted CI). |
+| **Deployed** | Running in a real environment (state which: development, staging, production). |
+| **Pending** | Work, decision, or verification remains. |
+| **Deprecated** | Intentionally retired; preserved only as history. |
 
-## Shipped experience
+A configured environment variable, a passing local test, or a build artifact is **not** proof of deployment, a live external service, or a finalized product rule.
 
-- **Overview:** balance-first Home, recent activity, area previews, shared learning scenarios, budget stress test, and wallet actions.
-- **Monthly cash flow:** fictional jobs and career courses, housing and rent, household bills, taxes, and manual month advancement.
-- **Savings:** goals, progress, and a contribution planner.
-- **Investing:** a fictional classroom market with practice assets, trades, and portfolio views.
-- **Business:** planning, monthly P&L, ledger, and untradable draft launches.
-- **Activity:** a browser-local record of simulation actions.
-- **Profile:** active learning profile, setup status, learning progress, and a fictional wealth summary.
-- **Club administration:** a separate browser-local roster, aggregate simulation insights, and local-only safety guidance.
-- **Look Studio:** 14 appearance presets, page-level overrides, and dark, light, and system modes. Solid-first Minimalism is the default.
-- **Onboarding:** a required five-stage setup for student practice profiles.
+## Approved product direction
 
-## Learning goals
+### Navigation and experience
 
-The three approved goals are:
+- **Approved:** One application, one member identity, five primary destinations: **Home**, **My Finances**, **Business**, **The Economy**, and **My Profile**.
+- **Approved:** Additional role-gated and account areas include **Steward Room**, **Account management**, onboarding, and password management.
+- **Approved:** **Research** supports evidence-based learning and is documented as a learning/research area, not automatically as a sixth primary destination. Local tests cover all five primary destinations plus Research.
+- **Approved:** Home distinguishes available cash from net worth and shows recent financial change/activity without fabricating events.
+- **Approved:** Phone-first responsive experience using the shared design foundations adapted from the original MH ORBS design system.
 
-1. Keep monthly cash flow positive after the scenario's bills.
-2. Build a reserve equal to one month of those bills.
-3. Run an income-drop or cost-increase stress test and understand how the shortfall changes.
+### The shared economy
 
-Students may analyze their own data. Class-wide aggregates are visible only in the local Admin view and summarize fictional profiles in this browser.
+- **Approved:** The economy continues progressing when members are offline; it is driven by a server-side scheduled clock, not an open browser tab.
+- **Approved:** Economic progression is daily-variable, running at approximately **3.5 simulated days per real calendar day** (`DEFAULT_DAYS_PER_REAL_DAY = 3.5` in `src/sandbox/domain/economy-clock.js`).
+- **Approved:** Structured learning reviews occur approximately every two weeks. These are review checkpoints, not clock resets or pauses.
+- **Approved:** Currency is **Orbs**; **fractional Orbs** are allowed (for example `10.50 Orbs`). Authoritative calculations use exact integer hundredths, never floating-point arithmetic.
+- **Approved:** The economy is shared within each school's isolated environment. Simulated residents and businesses persist across student assignments; a new resident assignment does not transfer wealth.
+- **Approved:** Member assignments occur through approximately three assignments per school year, with persistent resident employment, housing, obligations, assets, liabilities, business interests, and history.
 
-## Operating mode and limits
+### Member finances
 
-- The app is public, no-login, and browser-local. Fictional balances, profiles, progress, roster entries, and simulation transactions are not shared or synced.
-- There is no connected account system, shared database, backend, server authorization, or secure identity mapping. Browser storage is not secure, private, or backed up.
-- The club roster is separate from the fictional simulation profiles. It starts blank and stores only public aliases and club roles in this browser.
-- Local role selection is an interface label only; it grants no real permissions.
-- Do not ask users to enter legal names, contact information, student IDs, real financial details, account credentials, or exact home addresses.
-- The app shows no install banner or install instructions. Browser-owned install controls may exist; installing does not sync browser-local data.
+- **Approved:** Personal financial records are private; members cannot view other members' personal financial records.
+- **Approved:** The ledger must remain traceable, with an immutable double-entry journal as the financial source of truth and derived balances reconciled to posted lines.
+- **Approved:** Existing banking functionality should be reused rather than creating a competing ordinary banking system; a separate monetary-authority role handles Central Bank lending, interest-rate decisions, and audited money-supply changes.
+- **Approved:** Savings, practice portfolios, and member transfers belong in My Finances. Features are documented as implemented only where they exist in code (see `SCOPE.md`).
 
-## Design direction
+### Business
 
-MH Orbs uses a deep navy and gold identity with solid-first surfaces and selective glass, gradients, and lighting. Manrope carries display and financial figures; DM Sans carries interface text. The interface is mobile-first, responsive from 320px phones through desktop, and supports reduced motion, reduced transparency, high contrast, forced colors, keyboard access, and visible focus. Look Studio owns appearance after onboarding.
+- **Approved:** Businesses are discoverable by members within their own school economy, not as a global public directory.
+- **Approved:** Business management is restricted to authorized owners and invited staff; ownership grants no club-wide administrative power.
+- **Approved:** Business applications require leadership approval before an active business is created.
+- **Approved:** Large or high-impact business closures require leadership oversight based on actual economic impact, not merely a size label. Obligations must be addressed and history preserved.
+- **Approved:** Simulated demand (grounded in the funded economy) and actual member interactions support the shared economy. Competition is limited to price, quality, reputation, and operational efficiency.
+- **Approved:** Business management stays appropriately scoped: predefined categories, owner-set prices, predefined investments, routine automated expenses, and simple employee/wage management.
 
-## Product principles
+### Learning flow
 
-1. Fictional simulation data is never presented as a real club record, financial account, market quote, job offer, or guaranteed outcome.
-2. Do not imply that a local action reached another person, changed a real permission, or was approved by the club.
-3. Make browser-local storage and its limits visible.
-4. Keep content appropriate for school-club participants.
-5. Favor understandable models, explicit trade-offs, safe failure behavior, and focused tests.
-6. Preserve existing routes, data contracts, accessibility, and the GitHub Pages delivery path when changing the product.
+The intended review flow is:
 
-## Out of scope
+1. Member investigates the evidence.
+2. Member explains what they believe happened.
+3. AI provides timely analysis and explanation.
+4. Member chooses what they would try next.
 
-The current product does not include a backend, authentication, shared or cross-device state, real identity mapping, real payment or banking, live market data, or custom install promotion. Adding any of these requires a separate, explicit product decision.
+- **Approved:** AI supports reflection and learning. It does **not** control the economy and does **not** independently modify financial records.
+- **Approved:** End-of-life assessment considers learning, investigation, and decision-making in context, not wealth alone. Learning history carries forward; resident money and assets do not.
 
-## Startover sandbox companion
+### School isolation and privacy
 
-The separate `/sandbox/` companion is an educational shared-economy simulation, not the approved Pages product above. It uses fictional integer Orbs and a server-backed immutable ledger. Its persistent onboarding, venture flows, financial statements, research snapshots, and aggregate Economy Pulse are intended to teach the learning loop: money moves, the ledger explains why, statements show the result, and members analyze the result.
+- **Approved:** Each school has its own isolated economy, membership, businesses, and data.
+- **Approved:** Members cannot access other schools' private data.
+- **Approved:** Personal financial records are not publicly exposed; detailed business transactions are restricted to authorized business personnel.
+- **Approved:** Leadership permissions are separate from business-owner permissions (roles: `member`, `steward`, `teacher`, `admin`).
+- **Approved:** School enrollment uses the invitation/code approach: account creation does not automatically grant school membership; a six- or seven-digit school access code selects and joins a school.
+- **Approved:** Public registration is allowed and must include bot protection (a specific provider remains an open decision).
 
-It does not provide real-money activity, live market data, or automatic approval of sensitive governance actions. Production identity/email policy, steward visibility into individual finances, and teacher/two-person approval rules remain owner decisions. Local tests and builds are not production verification.
+## Current implementation boundary (verified on `main`)
+
+- **Implemented / Tested (local, Miniflare, and browser E2E):** five-destination shell plus Research and role-gated areas, account registration and email verification flow, HttpOnly cookie sessions, school join/selection by six-/seven-digit code, school-scoped tenants and academic periods, integer-hundredth fractional Orbs, immutable ledger and balance reconciliation, continuous 3.5× clock and idempotent scheduled processing, ledger-backed member transfers, savings goals/transfers/interest, practice portfolios, resident/business loans and monetary policy, business applications/operations/governance, persistent residents and learning records/reflections/assessments, notifications, cash requests, and classroom calendar imports. See [`docs/product/decision-register.md`](docs/product/decision-register.md) and [`SCOPE.md`](SCOPE.md) for exact evidence and scope.
+- **Implemented with fallback:** reflection AI adapters exist in code, but with no external provider configured the active behavior is the labeled `verified-record-rules` rules fallback. No live external AI provider is configured or verified.
+- **Pending (do not describe as complete):** final production identity/email policy and bot-protection provider; exact monetary-policy, loan, hardship, and closure-impact thresholds; an actual bundled NYC school calendar dataset (the import capability is implemented and the 2026–27 NYC Public Schools dataset is checked in at `data/nycps-2026-27-calendar.json`, but no hosted import has been verified); deployed staging and production Cloudflare resources, Cron execution, live Resend delivery, live Turnstile verification, and backups.
+- **Deployed (verified):** GitHub Pages currently serves the **legacy browser-local MH ORBS** build from `main` (`.github/workflows/static.yml`). The unified MHS ORBS application has **no** deployed staging or production Worker/D1. A non-production development D1 (`nyc-economy-sandbox-dev`) and a pre-existing `mh-orbs-club` Worker (not verified as a unified MHS ORBS deployment) exist in the Cloudflare account; see [`docs/deployment/environments.md`](docs/deployment/environments.md).
+
+## Design references
+
+`DESIGN.md` and `DESIGN_RULEBOOK.md` are retained legacy MH Orbs design references. The unified MHS ORBS interface reuses the shared design token foundations (`src/styles/tokens.css`, Manrope/DM Sans, midnight-navy canvas, solid-first surfaces), but those documents are not product authority for MHS ORBS and their browser-local/MH Orbs statements do not describe the unified architecture.

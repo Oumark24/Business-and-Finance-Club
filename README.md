@@ -1,105 +1,130 @@
-# MH Orbs — Business & Finance Club
+# MHS ORBS — Business & Finance Club
 
-MH Orbs is a fictional, browser-local Business & Finance Club learning app with an NYC-focused personal finance simulation. The approved live site is:
+**MHS ORBS** is the unified financial-learning environment for the school's Business & Finance Club. Its central idea is:
 
-<https://oumark24.github.io/Business-and-Finance-Club/>
+> Business is the art of money moving in and out.
 
-## What the app includes
+Members experience personal financial decisions, operate businesses, investigate economic activity, and see how their choices affect a shared simulated economy denominated in **Orbs**. It is an educational simulation: Orbs have no cash value, and there are no real deposits, withdrawals, payments, trades, or live market data.
 
-- **Overview** — a balance-first Home with recent activity, area previews, shared learning scenarios, a budget stress test, and wallet actions.
-- **Monthly cash flow** — fictional jobs and career courses, housing and rent, household bills, taxes, and manual month advancement.
-- **Savings** — savings goals, progress, and a contribution planner.
-- **Investing** — a fictional classroom market with practice assets, trades, and portfolio views.
-- **Business** — business planning, a monthly P&L, a ledger, and untradable draft launches.
-- **Activity** — a local record of simulation actions and results.
-- **Profile** — the active learning profile, setup status, learning progress, and a fictional wealth summary.
-- **Club administration** — a separate browser-local roster, aggregate simulation insights, and local-only safety settings.
-- **Look Studio** — appearance controls with 14 presets, page-level overrides, and dark, light, and system modes. The default preset is solid-first Minimalism.
-- **Onboarding** — a required five-stage setup for student practice profiles: Welcome, Personalization, Goals and interests, Preferences, and Review.
+**NYC Economy** is the underlying shared-economy simulation concept and the name of the original backend-oriented development project. It is not a separate application that members use. The earlier browser-local **MH ORBS** project and the **NYC Economy** project have been consolidated into this single application, MHS ORBS.
 
-## Local-only by design
+## What the application does
 
-The app has no login, account system, connected database, backend service, remote data API, shared records, real money, or live market connection. Everything runs in the browser.
+- **Home** — available cash versus net worth, recent financial change and activity, attention items, and Economy KPI summary.
+- **My Finances** — ledger-backed available cash and net worth, statements, transaction history, member transfers, savings goals and interest, practice portfolio trades, loans, and simulated cash requests.
+- **Business** — discover businesses in the school economy, apply to start a business, and (for authorized owners/staff) manage sales, offerings, prices, employees, expenses, inventory, investments, reputation, ownership transfers, and closure requests.
+- **The Economy** — shared aggregate indicators, Economy Pulse, monetary policy status, and school-level activity. Personal financial records remain private.
+- **My Profile** — account, school join/selection, resident assignment, and learning progress.
+- **Research** — evidence-based case notes and snapshots supporting the learning loop: investigate evidence, explain what happened, receive timely reflection, then choose what to try next.
+- **Role-gated areas** — **Steward Room** (steward/teacher leadership oversight) and **Account management** (admin), plus onboarding and password management.
 
-- Simulation balances, profiles, progress, and activity stay in this browser and do not sync across devices.
-- The club roster is separate from the fictional simulation profiles. It starts blank and stores only public aliases and club roles in this browser.
-- Local role selection is a label only. It grants no real permissions.
-- Browser storage is not secure account storage; anyone using the same browser profile can read or change it.
-- Do not enter legal names, contact details, student IDs, financial account data, or exact addresses.
+Required three-stage onboarding (alias/path, recorded starting allocation, simulated-day review) and school enrollment with a six- or seven-digit school code gate normal navigation. See [`PRODUCT.md`](PRODUCT.md) and [`SCOPE.md`](SCOPE.md) for approved decisions and implementation status.
 
-**Reset simulation data:** open **Edit setup** on Overview, then **Profile and data options → Reset this browser’s data**. Saved scenario plans and Look Studio settings are kept.
+## Architecture at a glance
 
-There are no install banners or install instructions. If a browser exposes its own install or **Add to Home Screen** control, that control is browser-owned, and installing does not sync browser-local learning data.
+The permanent unified application is the **Cloudflare-oriented build**:
 
-## Run locally
+| Concern | Unified MHS ORBS |
+|---|---|
+| Frontend entry | `sandbox/index.html` → `src/sandbox/main.js` → `src/sandbox/App.svelte` |
+| Worker entry | `src/sandbox/worker.js` (fetch + scheduled handler) |
+| API namespace | `/api/sandbox/*` |
+| Build config | `vite.cloudflare.config.js`, `cloudflare.config.ts` |
+| Build output | `dist-cloudflare/` (and plugin-managed `.cloudflare/output/`) |
+| Database | Cloudflare D1 via forward-only SQL files in `migrations/` |
 
-Requirements: Node.js 22.12+ (or 24+) and npm.
+The path prefix `/sandbox/` and the `/api/sandbox/*` namespace are historical internal identifiers retained for compatibility; they are **not** a separate product.
+
+The repository also retains the **legacy browser-local MH ORBS** application, which is a separate build and is **not** the permanent public application:
+
+| Concern | Legacy MH ORBS (preserved) |
+|---|---|
+| Frontend entry | `index.html` → `src/main.js` → `src/App.svelte`, with `app.js` local state |
+| Build config | `vite.config.js` (GitHub Pages base `/Business-and-Finance-Club/`) |
+| Build output | `dist/` |
+| Storage | Browser-local storage only; no backend, accounts, or shared economy |
+
+See [`docs/architecture/application.md`](docs/architecture/application.md) for the full code-grounded architecture and [`docs/history/README.md`](docs/history/README.md) for the original projects' history.
+
+## Install and run the unified application
+
+Requirements: Node.js `^22.12.0 || >=24` and npm (see `package.json`).
 
 ```sh
 npm ci
-npm test
-npm run verify:build
-npm run dev
 ```
 
-`npm test` runs test files sequentially because several suites launch real headless Chromium, which avoids DevTools target contention on CI runners.
+Start the unified Cloudflare-oriented local application (Worker + Vite):
 
-GitHub Pages is the host, with `/Business-and-Finance-Club/` as the Vite base path. The static workflow builds and tests the app before publishing the `dist/` artifact.
+```sh
+./node_modules/.bin/vite --config vite.cloudflare.config.js --host 127.0.0.1 --port 5173
+```
 
-## Project structure
+For local-only persistent D1 (no remote database), set `SANDBOX_REMOTE_D1=false` and apply the local migrations:
 
-- `src/` — Svelte shell, product pages, navigation, design system, and Look Studio.
-- `app.js` — local state, persistence, routes, and interactive simulation operations.
-- `src/features/look-studio/` — appearance presets and saved looks, persisted separately in local storage.
-- `scripts/check-build-artifact.mjs` — verifies the Pages base path and rejects backend connector references in the published bundle.
-- `tests/` — route, simulation, UI contract, accessibility, Look Studio, browser, and build-artifact checks.
+```sh
+SANDBOX_REMOTE_D1=false ./node_modules/.bin/vite --config vite.cloudflare.config.js --host 127.0.0.1 --port 5174
+# In another terminal, once local Miniflare state exists:
+npm run dev:migrate:local
+```
+
+See [`docs/development/local-setup.md`](docs/development/local-setup.md) for remote-versus-local D1 setup, synthetic development identities, bootstrap, and health checks.
+
+**Do not use `npm run dev` when you mean to work on unified MHS ORBS.** `npm run dev`, `npm run build`, `npm run verify:build`, and `npm run preview` all target the legacy browser-local GitHub Pages application (`dist/`), not the unified Cloudflare application.
+
+## Tests and builds
+
+```sh
+npm test                     # node:test suite (sequential; includes Chromium browser suites)
+npm run test:e2e             # isolated real-browser MHS ORBS journey (needs Playwright Chromium)
+npx playwright install --with-deps chromium
+
+npm run build:cloudflare              # unified default Cloudflare build
+npm run build:cloudflare:staging      # unified staging-mode build (needs SANDBOX_STAGING_* vars)
+npm run build:cloudflare:production   # unified production-mode build (needs SANDBOX_PRODUCTION_* vars)
+npm run check:sandbox-artifact        # validates the unified Cloudflare artifact
+
+npm run verify:build         # legacy Pages build + dist/ artifact check only
+```
+
+`npm run build:cloudflare:*` performs a **build only**; no command in `package.json` deploys a Worker, applies remote migrations, or creates Cloudflare resources. See [`docs/development/testing.md`](docs/development/testing.md) for the CI workflows and verification boundaries.
+
+## Deployment status
+
+- On `main`, `.github/workflows/static.yml` still builds and publishes the **legacy browser-local** `dist/` artifact to GitHub Pages on every push to `main`.
+- `.github/workflows/startover.yml` runs tests, builds, artifact checks, and browser E2E on `Startover` and `vibe/mhs-orbs-unified` (adding `main` is pending in PR #5). It does **not** deploy MHS ORBS.
+- Unified MHS ORBS **staging and production Workers/D1 databases do not exist yet**. Only a non-production development D1 and a pre-existing `mh-orbs-club` Worker (not verified as a unified MHS ORBS deployment) have been verified in the Cloudflare account.
+
+Development → Staging → Approval → Production is documented in [`docs/deployment/environments.md`](docs/deployment/environments.md), with the separate staging-readiness and Cloudflare inspection plan in `docs/staging-readiness-plan.md` (PR #5, pending merge and owner approval).
 
 ## Documentation
 
-- [`PRODUCT.md`](PRODUCT.md) — product purpose, users, and principles.
-- [`SCOPE.md`](SCOPE.md) — shipped scope and explicit boundaries.
-- [`DESIGN_RULEBOOK.md`](DESIGN_RULEBOOK.md) — visual authority and non-negotiable design rules.
-- [`DESIGN.md`](DESIGN.md) — design implementation guidance and token usage.
-- [`blocker.md`](blocker.md) — known limits and operating constraints.
-- [`QA_CHECKLIST.md`](QA_CHECKLIST.md) — current verification evidence.
+Start at [`docs/README.md`](docs/README.md) for the full index and authoritative-source map.
 
-## NYC Economy Sandbox companion (PR #3 integration branch)
+| Document | Authority |
+|---|---|
+| [`PRODUCT.md`](PRODUCT.md) | Product identity, vision, and approved product decisions |
+| [`SCOPE.md`](SCOPE.md) | Feature inventory and Approved / Implemented / Tested / Deployed / Pending status |
+| [`docs/product/decision-register.md`](docs/product/decision-register.md) | Detailed founder-approved decision register with code evidence |
+| [`docs/architecture/application.md`](docs/architecture/application.md) | Current code-grounded architecture |
+| [`docs/development/local-setup.md`](docs/development/local-setup.md) | Local development setup for the unified application |
+| [`docs/development/testing.md`](docs/development/testing.md) | Test commands, E2E harness, and CI checks |
+| [`docs/database/schema-and-migrations.md`](docs/database/schema-and-migrations.md) | D1 schema, money representation, ledger, and migrations |
+| [`docs/security/authentication.md`](docs/security/authentication.md) | Authentication, sessions, roles, privacy, and secrets |
+| [`docs/deployment/environments.md`](docs/deployment/environments.md) | Development, staging, production, and verified Cloudflare state |
+| [`blocker.md`](blocker.md) | Known limits, open decisions, and unverified items |
+| [`QA_CHECKLIST.md`](QA_CHECKLIST.md) | Current verification evidence |
+| [`docs/history/README.md`](docs/history/README.md) | Archived legacy and Startover-era documents |
 
-The `vibe/mhs-orbs-unified` integration branch adds an isolated companion app at `/sandbox/` (entry
-`sandbox/index.html`, sources in `src/sandbox/`): a shared fictional NYC
-economy using simulated Orbs with an immutable double-entry ledger, financial
-statements, ventures, research notes, and a server-run economy clock. It is a
-financial-literacy sandbox — not the club admin dashboard, a bank, or a
-real-money product — and it is **not** part of the approved GitHub Pages
-product above.
+`DESIGN.md` and `DESIGN_RULEBOOK.md` are retained legacy MH Orbs design references for shared visual tokens, not product authority for unified MHS ORBS. A raw legacy session transcript (`handoff.md`) is preserved only on `archive/local-wip-2026-12-08`, not on `main`, and is not documentation.
 
-- The root MH Orbs app, its Pages base `/Business-and-Finance-Club/`, and its
-  `dist/` artifact contract are unchanged (`npm run build` /
-  `npm run verify:build` still validate only the Pages app).
-- A separate Cloudflare build (`npm run build:cloudflare`, verified with
-  `npm run check:sandbox-artifact`) targets Cloudflare Workers + D1 with
-  SQLite semantics, using the official `@cloudflare/vite-plugin`. Explicit
-  `npm run build:cloudflare:staging` and `npm run build:cloudflare:production`
-  commands select the corresponding isolated configuration modes; no build
-  command deploys or migrates a remote resource.
-- Synthetic local test identities are restricted to tests and explicitly
-  enabled local development; production and staging requests fail closed. No
-  real members, emails, Cloudflare resources, or deployment without explicit
-  owner approval.
-- The sandbox includes persistent three-stage onboarding with a recorded
-  Treasury allocation and write-once day-review snapshot; atomic ledger
-  posting with idempotency, cache reconciliation, and an authorized reversal
-  service; venture sales/COGS, restocking, operating expenses, equity
-  contributions, and pro-rata distributions; aggregate Economy Pulse,
-  research snapshots, and server-restricted stewardship.
-- First-season path defaults are configurable in
-  `src/sandbox/server/initialization.js` (`DEFAULT_PATH_CONFIG`), not browser
-  balances. They require season review before live use.
-- Local tests and builds do not prove deployed Worker/D1/Cron behavior. Current
-  hosted and isolated browser evidence, migration boundaries, and external
-  blockers are recorded in PR #3 and `docs/sandbox-development.md`.
+## Branch structure
 
-See [`docs/sandbox-implementation-notes.md`](docs/sandbox-implementation-notes.md),
-[`docs/sandbox-development.md`](docs/sandbox-development.md),
-[`docs/sandbox-auth-setup.md`](docs/sandbox-auth-setup.md), and
-[`NYC_Economy_Sandbox_Blueprint.md`](NYC_Economy_Sandbox_Blueprint.md).
+| Branch | Purpose |
+|---|---|
+| `main` | Permanent unified MHS ORBS application |
+| `legacy-main` | Preserved original MH ORBS (`7b261ee`) |
+| `legacy-startover` | Preserved original NYC Economy (`856c495`) |
+| `Startover` | Preserved original branch (`856c495`) |
+
+The unified consolidation baseline on `main` is `d83a318c10e980e9f79a1b8b0872c30f1413ddc9`. PR #3 and PR #4 were closed after their work was integrated; PR #4 added the Economy KPI summary, improved Home error states/retry controls and empty-state messaging, MHS ORBS branding updates, and the local D1 migration helper.

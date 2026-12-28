@@ -1,5 +1,10 @@
 # NYC Economy Sandbox — implementation notes (Startover branch)
 
+> **Historical record (archived).** Startover-era implementation mapping and
+> evidence; preserved for history, **not** current technical authority for
+> unified MHS ORBS. See [`../README.md`](../README.md) and
+> [`../architecture/application.md`](../architecture/application.md).
+
 Companion to `docs/superpowers/plans/2026-12-18-nyc-economy-sandbox.md` and
 `NYC_Economy_Sandbox_Blueprint.md`. Records the mapping from the plan's file
 structure to actual repo files and every path/configuration adjustment made

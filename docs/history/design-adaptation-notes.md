@@ -1,5 +1,11 @@
 # NYC Economy sandbox — MH ORBS design adaptation
 
+> **Historical record (archived).** Written during the Startover-era
+> companion-app work. It is preserved for implementation history, **not** as
+> current product or technical authority for unified MHS ORBS. See
+> [`../README.md`](../README.md), [`../../PRODUCT.md`](../../PRODUCT.md), and
+> [`../architecture/application.md`](../architecture/application.md).
+
 ## Scope and recovery
 
 - Branch: `Startover` only. `main` is a read-only design reference and was not changed.

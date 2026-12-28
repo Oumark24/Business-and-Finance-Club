@@ -1,5 +1,10 @@
 # NYC Economy Sandbox Implementation Plan
 
+> **Historical record (archived).** Original Startover-era task plan, preserved
+> for history only. It is **not** the current plan or technical authority for
+> unified MHS ORBS. See [`../../README.md`](../../README.md) and
+> [`../../development/local-setup.md`](../../development/local-setup.md).
+
 **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox ( - [ ] ) syntax for tracking.
 
 **Goal:** Add a phone-first, shared fictional NYC economy sandbox with a traceable double-entry Orb ledger, statements, ventures, research notes, and a server-run economy clock, while preserving the current MH Orbs app.

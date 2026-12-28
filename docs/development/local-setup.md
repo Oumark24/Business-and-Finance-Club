@@ -1,11 +1,16 @@
-# NYC Economy Sandbox — development environment
+# MHS ORBS — local development setup
 
-Status: **non-production development and isolated verification only**, on branch
-`vibe/mhs-orbs-unified` (PR #3).
-This guide covers the dedicated Cloudflare development resources, an explicit
-staging configuration contract, and the local Worker. It does not authorize a
-production deployment, a production migration, a DNS change, real email
+Status: **local and non-production development only**, based on the unified
+`main` application (`d83a318`). This guide covers the dedicated Cloudflare
+development resources, the staging/production configuration contract in
+`cloudflare.config.ts`, and the local Worker. It does not authorize a staging
+or production deployment, a remote migration, a DNS change, real email
 delivery, or real member data.
+
+For environment strategy and verified Cloudflare account state, see
+[`docs/deployment/environments.md`](../deployment/environments.md). For
+verification commands and CI, see
+[`docs/development/testing.md`](testing.md).
 
 ## Current verification boundary
 
@@ -32,10 +37,12 @@ commands against production without separate reviewed authorization.
 | Development season | `season-dev-1` |
 | Scheduled trigger in the development config | hourly, `0 * * * *` |
 
-The pre-existing Worker `mh-orbs-club` was not changed by this work. No
-public development URL is created by this guide; confirm any existing deployment
-with the Cloudflare CLI rather than assuming its state. The root GitHub Pages
-application and `main`/`Startover` branches remain separate and untouched.
+The pre-existing Worker `mh-orbs-club` (deployed 2026-12-14) is not verified as
+a unified MHS ORBS deployment and was not changed by this documentation. No `nyc-economy-sandbox-dev` Worker
+is currently deployed. The legacy browser-local GitHub Pages application
+(`index.html`, `dist/`) remains a separate build published by
+`.github/workflows/static.yml`; original branches are preserved as
+`legacy-main` and `legacy-startover` / `Startover`.
 
 `cloudflare.config.ts` contains non-secret development, staging, and production
 configuration. Staging uses `SANDBOX_STAGING_*` resource variables and does not
@@ -123,12 +130,27 @@ Stop any server using that local state first. Then:
 cd /path/to/Business-and-Finance-Club
 export CLOUDFLARE_ACCOUNT_ID=f25150f3dcbb3d8d5507672e8f0694e1
 
+# First start the server once to initialize .cloudflare/state/v3/ local D1 state,
+# then stop it and apply migrations locally:
+SANDBOX_REMOTE_D1=false ./node_modules/.bin/vite \
+  --config vite.cloudflare.config.js --host 127.0.0.1 --port 5174
+
 cf d1 migrations apply db10f037-4ee4-4c5d-ab01-18fea657e3a5 --local --dir ./migrations
+# Or use the local migration helper from PR #4 for an isolated local preview DB:
+npm run dev:migrate:local
+
 node scripts/sandbox-dev-bootstrap.mjs --local
 
 SANDBOX_REMOTE_D1=false ./node_modules/.bin/vite \
   --config vite.cloudflare.config.js --host 127.0.0.1 --port 5174
 ```
+
+`npm run dev:migrate:local` (`scripts/sandbox-migrate-local.mjs`) applies
+unapplied files from `migrations/` directly to the single local Miniflare
+SQLite file under `.cloudflare/state/v3/d1/miniflare-D1DatabaseObject/` and
+records them in `d1_migrations`. It requires that local state to exist and
+fails if zero or multiple local database files are present. It never touches
+remote D1.
 
 Open <http://127.0.0.1:5174/sandbox/>. The bootstrap uses the same Miniflare
 persistence root and D1 binding identity as the Vite plugin. Do not run two
@@ -236,14 +258,18 @@ has been performed by this documentation.
 
 ## Migrations and scheduled processing
 
-All checked-in migrations are applied by the fresh-database test harness and
-by the upgraded-database regression tests. That is local evidence, not proof
-of remote state. For an explicitly authorized development D1, inspect
-`cf d1 migrations list <database-id>` before applying anything; applying an
-already-applied chain is a no-op, but migration `0016` and later require the
-separate authorization described in the project instructions. Local-only
-migrations use the explicit `--local` flag above. No production or staging
-migration has been performed by this work.
+All checked-in migrations (`0001`–`0032` and `0040`–`0048`, 41 SQL files) are
+applied by the fresh-database test harness and by the upgraded-database
+regression tests. That is local evidence, not proof of remote state. The
+verified remote development D1 `nyc-economy-sandbox-dev` currently has 45
+tables and 13 applied migrations recorded in `d1_migrations` (`0001`–`0013`);
+`cf d1 migrations list` reports the remaining 28 as pending. See
+[`docs/database/schema-and-migrations.md`](../database/schema-and-migrations.md).
+For an explicitly authorized development D1, inspect the `d1_migrations`
+table and `cf d1 migrations list <database-id>` before applying anything;
+applying an already-applied chain is a no-op. Local-only migrations use the
+explicit `--local` flag above or `npm run dev:migrate:local`. No staging or
+production migration has been performed.
 
 The scheduled handler is configured for an hourly trigger in the development,
 staging, and production Worker configs, but **no deployed Cron has been
@@ -341,8 +367,10 @@ git diff --check
 ```
 
 The full `npm test`, root `npm run verify:build`, Cloudflare build, artifact
-check, and browser suite belong to the existing GitHub Actions workflow after
-an authorized push. Browser tests use GitHub-hosted runners because they build
-the real app and launch Chromium. A local build or a green hosted run is not
-production verification; current evidence and external blockers are recorded
-in PR #3 rather than inferred from an older Actions run.
+check, and browser suite run in `.github/workflows/startover.yml` on
+`Startover` and `vibe/mhs-orbs-unified`; adding `main` to that workflow is
+pending in PR #5. Browser
+tests use GitHub-hosted runners because they build the real app and launch
+Chromium. A local build or a green hosted run is not production verification;
+current evidence is recorded in [`QA_CHECKLIST.md`](../../QA_CHECKLIST.md) and
+open items in [`blocker.md`](../../blocker.md).

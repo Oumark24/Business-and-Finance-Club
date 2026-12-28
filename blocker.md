@@ -1,55 +1,80 @@
-# Known limits and operating constraints
+# MHS ORBS — Known Limits, Open Decisions, and Verification Boundaries
 
-Last updated: 2026-12-14
+**Status:** Current for unified `main` (`d83a318`). These are standing limits
+and unverified items, not design approvals or proof of deployment.
 
-These are standing limits of the approved live product, not open design or approval questions.
+## Deployment and infrastructure (unverified / pending)
 
-## Browser-local only
+- **No unified MHS ORBS staging or production Worker or D1 database exists.**
+  Only a non-production development D1 (`nyc-economy-sandbox-dev`, 45 tables,
+  13 applied migrations `0001`–`0013`) and a pre-existing `mh-orbs-club`
+  Worker (not verified as a unified MHS ORBS deployment) have been verified.
+- GitHub Pages currently publishes the **legacy browser-local** `dist/`
+  artifact on pushes to `main`. Public hosting transition to unified MHS ORBS
+  is not confirmed complete.
+- No GitHub Actions workflow deploys MHS ORBS to Cloudflare staging or
+  production. `.github/workflows/startover.yml` runs checks only.
+- `cloudflare.config.ts` declares an hourly Cron trigger (`0 * * * *`), but
+  **no deployed Cron has been verified**. Local scheduler tests and
+  `/cdn-cgi/local/scheduled` are not deployed Cron proof.
+- No backups or recovery exports have been verified. Backup/Time Travel
+  procedures are planned, not established.
 
-MH Orbs has no account system, backend, shared database, or cross-device sync. Simulation data, profiles, scenario progress, and the club roster live in the current browser. Browser storage is not secure, private, or backed up; anyone using the same browser profile can read or change it.
+## External services (pending credentials)
 
-Local role selection is a label only and grants no real permissions. The roster is separate from fictional simulation profiles and starts blank.
+- **Email delivery:** the Resend adapter is implemented and mocked-tested,
+  but no real Resend key or verified sender is configured. Unconfigured
+  delivery fails closed with `email_not_configured` (503); no real member
+  email has been sent.
+- **Bot protection:** public registration requires bot protection as an
+  approved direction, but no provider is selected or configured. Turnstile
+  is a candidate. Staging/production config sets `TURNSTILE_REQUIRED=true`,
+  yet live Turnstile verification is untested.
+- **AI reflection:** optional HTTP adapters exist, but with no external
+  provider configured the active behavior is the labeled
+  `verified-record-rules` rules fallback. AI never modifies financial
+  records. No live external AI provider is configured or verified.
+- **PBKDF2 CPU viability:** the default 100000 iterations are verified by local
+  Node and local `workerd` benchmarks only, not by a deployed Worker plan.
+  Do not silently lower iterations.
 
-## Reset coverage
+## Owner decisions still open
 
-Reset is available to student profiles from **Overview → Edit setup → Profile and data options → Reset this browser’s data**. It preserves saved scenario plans and Look Studio settings. The `test-admin` fixture does not show the student setup card, so it has no reset control.
+- Final identity/email eligibility policy and bot-protection provider.
+- Whether stewards may inspect individual member finances or only aggregate
+  data (currently aggregate-only in code).
+- Approval matrix for sensitive operations (teacher/two-person confirmations,
+  policy/supply changes, season reset/close). Sensitive HTTP mutation routes
+  remain fail-closed_pending owner approval; server-side authorized services
+  exist for some operations.
+- Final monetary-policy, loan, hardship, and business-closure impact
+  thresholds. Values in code are configurable implementation assumptions, not
+  approved product rules.
+- Final production starting-path allocations and season configuration.
+- Actual NYC school calendar source/year for hosted use. The leadership
+  calendar-import capability is implemented and
+  `data/nycps-2026-27-calendar.json` validates locally, but no hosted import
+  has been verified.
 
-## No install promotion
+## Verification boundaries
 
-The app intentionally provides no install banner, `beforeinstallprompt` interception, Add to Home Screen instructions, or install interstitial. A browser may still expose its own install control; that control is browser-owned. Installing does not sync browser-local data.
+- Automated tests run against in-memory SQLite, D1-shaped adapters, and local
+  `workerd`/Miniflare D1; local Chromium E2E runs against an isolated
+  `workerd` instance. Passing tests do **not** prove deployed Cloudflare
+  behavior, live Cron, live external services, or production plan limits.
+- Physical iOS/Android devices, real assistive technology, and non-Chromium
+  browser engines have not been certified.
+- No real member accounts, real email delivery, live financial transactions,
+  or production data have been processed.
 
-## Verification coverage
+## Legacy browser-local MH ORBS constraints (Deprecated as public product)
 
-- Automated checks use headless Chromium on Linux, including phone-sized viewports and injected safe-area values.
-- Physical iOS and Android devices, real assistive technology, and other browser engines have not been certified.
-- Visual checks are measurement-based; human review of rendered screens is still recommended before major visual changes.
+The preserved legacy application (`index.html`, `src/main.js`, `app.js`,
+`dist/`) remains browser-local with no accounts, backend, shared database, or
+cross-device sync. Browser storage is not secure, private, or backed up; local
+role selection grants no permissions. GitHub Pages does not apply
+repository-configured custom response headers. These constraints do **not**
+describe the unified MHS ORBS application.
 
-## GitHub Pages headers
-
-GitHub Pages does not apply repository-configured custom response headers. The live response does not send a project-specific CSP, X-Frame-Options, Referrer-Policy, Permissions-Policy, or COOP policy. Do not claim those headers are active while GitHub Pages remains the host.
-
-## Not real financial activity
-
-Balances, prices, jobs, rent, taxes, investments, and business results are fictional. The app does not process payments, connect to a bank or brokerage, fetch live market data, or provide financial advice.
-
-## NYC Economy Sandbox companion limits
-
-- Hosted Phase 4 run `50573217397` remains unresolved: 588 tests ran with three browser/onboarding failures. It was not manually rerun during the Phases 5–8 mission and must not be described as passed.
-- Migrations `0009_sandbox_financial_integrity.sql`, `0010_sandbox_onboarding.sql`, and `0011_sandbox_audit_integrity.sql` are local files only; no production D1 migration has been applied.
-- No deployed Worker, D1, Cron, email provider, or production identity flow has been verified. Local SQLite and Miniflare/workerd checks are not production proof.
-- The authorized reversal service exists, but no public reversal route is enabled while the owner’s sensitive-operation approval matrix is undecided. Season reset/close, policy mutation, balance adjustment, and approval-dependent operations remain disabled.
-- Owner decisions still required: school-email versus any invited email; whether stewards may see individual member finances; and which actions require teacher or second-person approval.
-- Configurable starting-path defaults in `src/sandbox/server/initialization.js` require season review before live use. Baseline City Market demand remains disabled because it is not implemented.
-- Browser/preview and physical assistive-technology coverage must be recorded separately; no physical-device or screen-reader certification is claimed.
-
-## Autonomous correction cycle (Phases 4–8)
-
-- Forward-only migrations `0012_sandbox_ledger_corrections.sql` and `0013_sandbox_ownership_consent.sql` are local files only. They add canonical request/metadata evidence, reconciliation/repair audit records, and append-only ownership consent records. Existing ledger, ownership, note, and user rows are preserved; legacy rows without canonical payloads remain unknown and fail closed on ambiguous replay rather than being backfilled or guessed.
-- Venture creation now requires an idempotency key and uses server-generated venture IDs. The former unilateral equity route is replaced by the ownership-grant consent flow; existing `venture_owners` rows are not rewritten by migration.
-- Scheduled reconciliation records timestamped results and pauses only the affected season on cache mismatch. Repair is an authorized, atomic server service with audit and post-rebuild verification; no public repair route is enabled while the sensitive-action approval matrix remains undecided. Reconciliation evidence is bounded to prevent evidence-write failures. The controlled out-of-band procedure is to invoke `repairBalanceCache` from an authorized server/operator context with an active steward, teacher, or administrator membership in the affected season; it records the pre-repair result, rebuilds and audits in one batch, then verifies reconciliation. Do not use a browser or direct SQL to repair the cache.
-- Reversal and balance-repair services remain unreachable through public routes. Legacy entries without complete canonical request evidence cannot be replayed safely and return `idempotency_conflict`.
-- Once `onboarding_progress` exists, protected member routes require all three onboarding stages. Members must use the onboarding flow; synthetic test identities remain confined to authorized test runtimes.
-- Economy Pulse labels period metrics separately from point-in-time snapshots. Research references use opaque handles and immutable snapshots; ambiguous cash-flow projections are shown as explicit errors rather than invented totals.
-- Research note/comment submission guards are client-side; server-side idempotency for those non-financial writes is not implemented in this correction cycle.
-- Hosted Phase 4 run `50573217397` remains historically unresolved and was not manually rerun. New automatic verification must be reported separately. No deployed Worker, D1, Cron, email, identity, physical-device, Firefox, or real assistive-technology certification is claimed.
-- Owner decisions remain open for email eligibility, steward visibility into individual member finances, teacher/second-person approvals, and production starting-path defaults. Baseline City Market demand remains disabled.
+Historical QA logs, older blocker notes, and Startover-era implementation
+records are preserved in [`docs/history/README.md`](docs/history/README.md).
