@@ -58,7 +58,7 @@
     <div class="page-heading-copy">
       <p class="page-kicker">Required setup · saved to your account</p>
       <h2 id="onboarding-heading" tabindex="-1">Welcome to MHS ORBS</h2>
-      <p class="page-subtitle">Three required steps unlock the sandbox. Your progress is saved to your club account; normal navigation stays locked until all steps are complete.</p>
+      <p class="page-subtitle">Three required steps unlock MHS ORBS. Your progress is saved to your club account; normal navigation stays locked until all steps are complete.</p>
     </div>
     <span class="pill">Guided setup</span>
   </div>

@@ -483,11 +483,11 @@ async function deliverVerificationEmail(env, member, token) {
   const link = `${base}/sandbox/verify-email?token=${encodeURIComponent(token)}`;
   await sendEmail(env, {
     to: member.email,
-    subject: 'Verify your Business & Finance Club account',
+    subject: 'Verify your MHS ORBS account',
     text: [
       `Hi ${member.alias},`,
       '',
-      'Thanks for registering for the Business & Finance Club NYC Economy Sandbox.',
+      'Thanks for registering for MHS ORBS.',
       `Verify your email address: ${link}`,
       '',
       'This link expires in 24 hours and can only be used once.'
@@ -911,7 +911,7 @@ export async function forgotPassword({ db, env, body, request, now = new Date() 
       const link = `${base}/sandbox/reset-password?token=${encodeURIComponent(token)}`;
       await sendEmail(env, {
         to: member.email,
-        subject: 'Reset your Business & Finance Club password',
+        subject: 'Reset your MHS ORBS password',
         text: [
           `Hi ${member.alias},`,
           '',

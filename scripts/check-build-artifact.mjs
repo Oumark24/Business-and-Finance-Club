@@ -167,7 +167,10 @@ export function validateSandboxArtifact({
   for (const directive of [
     'X-Content-Type-Options: nosniff',
     'X-Frame-Options: DENY',
-    'Referrer-Policy: no-referrer'
+    'Referrer-Policy: no-referrer',
+    'Permissions-Policy: camera=(), microphone=(), geolocation=()',
+    'Cross-Origin-Opener-Policy: same-origin',
+    'Content-Security-Policy: default-src \'self\'; script-src \'self\' https://challenges.cloudflare.com; style-src \'self\' \'unsafe-inline\'; connect-src \'self\' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; img-src \'self\' data:; font-src \'self\' data:; base-uri \'self\'; frame-ancestors \'none\'; form-action \'self\'; object-src \'none\''
   ]) {
     if (!headersContent.includes(directive)) {
       fail(`Cloudflare _headers file is missing required directive: ${directive}`);
