@@ -487,7 +487,10 @@ function verificationLink(env, token) {
   return `${base}/sandbox/?verify_email_token=${encodeURIComponent(token)}`;
 }
 async function deliverVerificationEmail(env, member, token) {
-  const link = verificationLink(env, token);
+  // Email links keep the original deep-link path; only the in-browser beta
+  // link uses the app-shell query parameter (see verificationLink above).
+  const base = appBaseUrl(env);
+  const link = `${base}/sandbox/verify-email?token=${encodeURIComponent(token)}`;
   await sendEmail(env, {
     to: member.email,
     subject: 'Verify your Business & Finance Club account',
