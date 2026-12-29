@@ -53,3 +53,17 @@ test('package scripts keep existing contracts and add sandbox build/check script
     'missing @cloudflare/vite-plugin devDependency'
   );
 });
+
+test('Cloudflare build emits sandbox/_headers with required security directives', () => {
+  const headers = read('sandbox/_headers');
+  assert.match(headers, /X-Content-Type-Options:\s*nosniff/);
+  assert.match(headers, /X-Frame-Options:\s*DENY/);
+  assert.match(headers, /Referrer-Policy:\s*no-referrer/);
+
+  const viteConfig = read('vite.cloudflare.config.js');
+  assert.match(viteConfig, /sandbox\/_headers/);
+  assert.match(viteConfig, /fileName:\s*'_headers'/);
+
+  const checker = read('scripts/check-build-artifact.mjs');
+  assert.match(checker, /Cloudflare static asset _headers file/);
+});

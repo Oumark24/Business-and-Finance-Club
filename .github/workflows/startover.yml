@@ -2,9 +2,9 @@ name: Startover sandbox checks
 
 on:
   push:
-    branches: ["Startover", "vibe/mhs-orbs-unified"]
+    branches: ["main", "Startover", "vibe/mhs-orbs-unified"]
   pull_request:
-    branches: ["Startover"]
+    branches: ["main", "Startover"]
   workflow_dispatch:
     inputs:
       checks:

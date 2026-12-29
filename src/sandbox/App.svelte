@@ -317,11 +317,11 @@
   <main id="sandbox-main" class="wrap sandbox-main" tabindex="-1">
     <details class="demo-banner">
       <summary><strong>Shared fictional economy · simulated Orbs only.</strong> Privacy and data limits</summary>
-      <p>NYC Economy is an educational financial-literacy sandbox. Members share one persistent fictional economy; personal finances remain private and aggregate steward views do not expose individual member balances. No real-money deposits, withdrawals, payments, trades, or cash value are involved.</p>
+      <p>MHS ORBS is an educational financial-learning simulation. Members share one persistent fictional economy; personal finances remain private and aggregate steward views do not expose individual member balances. No real-money deposits, withdrawals, payments, trades, or cash value are involved.</p>
     </details>
 
-    <section id="portal-view" aria-label="NYC Economy tools">
-      <nav class="portal-nav sandbox-nav" id="portal-nav" aria-label="Sandbox destinations" data-open={navigationOpen} bind:this={navigationPanel}>
+    <section id="portal-view" aria-label="MHS ORBS tools">
+      <nav class="portal-nav sandbox-nav" id="portal-nav" aria-label="Main navigation" data-open={navigationOpen} bind:this={navigationPanel}>
         <button class="nav-close" type="button" data-nav-close onclick={() => closeNavigation()}>Close menu</button>
         {#if !unlocked && !requiresSchoolAccess && !PUBLIC_AUTH_ROUTES.includes(resolved.route)}
           <div class="nav-group">
@@ -415,7 +415,7 @@
 
       {#if !authLoaded}
         <section class="portal-page">
-          <p class="status-box" role="status">Loading your sandbox session…</p>
+          <p class="status-box" role="status">Loading your MHS ORBS session…</p>
         </section>
       {:else if !realMember && !isDev && !PUBLIC_AUTH_ROUTES.includes(resolved.route)}
         <section class="portal-page auth-page">
